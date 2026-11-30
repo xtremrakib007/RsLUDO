@@ -12,6 +12,7 @@ var local_match: LocalMatch
 var captures_played: int = 0
 var last_capture_style: int = -1
 var _rng := RandomNumberGenerator.new()
+var _bot_rng := RandomNumberGenerator.new()
 
 
 func build() -> void:
@@ -34,8 +35,8 @@ func build() -> void:
 	resized.connect(_fit_board)
 	_fit_board()
 	board.sync(local_match.state)
-	_refresh_ui()
-	_start_dice_pulse()
+	_bot_rng.randomize()
+	_after_events()
 
 
 func _fit_board() -> void:
@@ -50,6 +51,12 @@ func _pausable() -> Node:
 # --- Turn flow ----------------------------------------------------------
 
 func _on_dice_pressed() -> void:
+	if _is_bot(local_match.state.current_seat()):
+		return
+	_roll_turn()
+
+
+func _roll_turn() -> void:
 	if _busy or is_paused() or local_match.state.phase != MatchState.Phase.AWAITING_ROLL:
 		return
 	_busy = true
@@ -64,7 +71,7 @@ func _on_dice_pressed() -> void:
 
 
 func _on_pawn_tapped(seat: int, pawn: int) -> void:
-	if _busy or is_paused():
+	if _busy or is_paused() or _is_bot(seat):
 		return
 	for candidate in local_match.legal_moves():
 		if candidate.seat == seat and candidate.pawn == pawn:
@@ -89,9 +96,15 @@ func _after_events() -> void:
 		_finish_match(local_match.ranking())
 		return
 	if state.phase == MatchState.Phase.AWAITING_ROLL:
-		_start_dice_pulse()
+		if _is_bot(state.current_seat()):
+			_bot_roll()
+		else:
+			_start_dice_pulse()
 		return
 	var moves := local_match.legal_moves()
+	if _is_bot(state.current_seat()):
+		_bot_move(moves)
+		return
 	if _all_same_move(moves):
 		# Only one real choice: move it automatically.
 		_busy = true
@@ -105,6 +118,31 @@ func _after_events() -> void:
 
 
 ## True when every legal move ends the same way (e.g. several pawns in base and a six).
+func _is_bot(seat: int) -> bool:
+	return _config.is_bot(seat)
+
+
+func _bot_roll() -> void:
+	_busy = true
+	_refresh_ui()
+	await _wait(_bot_rng.randf_range(0.55, 1.0))
+	_busy = false
+	_roll_turn()
+
+
+func _bot_move(moves: Array[LudoMove]) -> void:
+	if moves.is_empty():
+		return
+	_busy = true
+	var choice := LudoBot.choose_move(local_match.state, local_match.rules, moves, _bot_rng)
+	_refresh_ui()
+	await _wait(_bot_rng.randf_range(0.65, 1.15))
+	if not _all_same_move(moves):
+		board.set_selectable([Vector2i(choice.seat, choice.pawn)] as Array[Vector2i])
+		await _wait(0.25)
+	_perform_move(choice)
+
+
 func _all_same_move(moves: Array[LudoMove]) -> bool:
 	for candidate in moves:
 		if candidate.from != moves[0].from or candidate.to != moves[0].to:
@@ -161,9 +199,9 @@ func _refresh_ui() -> void:
 	_refresh_panels(state.current_seat(), state.phase == MatchState.Phase.GAME_OVER)
 	match state.phase:
 		MatchState.Phase.AWAITING_ROLL:
-			_hint_label.text = "Tap the dice to roll"
+			_hint_label.text = "Bot is thinking..." if _is_bot(state.current_seat()) else "Tap the dice to roll"
 		MatchState.Phase.AWAITING_MOVE:
-			_hint_label.text = "Tap a glowing pawn to move it %d" % state.last_roll
+			_hint_label.text = "Bot is choosing a pawn..." if _is_bot(state.current_seat()) else "Tap a glowing pawn to move it %d" % state.last_roll
 		_:
 			_hint_label.text = "Match over"
 
