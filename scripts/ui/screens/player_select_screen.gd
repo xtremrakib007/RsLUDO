@@ -34,7 +34,7 @@ func build() -> void:
 	content.add_child(options_row)
 	_refresh_options()
 
-	content.add_child(UIKit.label("All players share this device and take turns (pass and play).", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	content.add_child(UIKit.label("Play locally with friends or add computer-controlled bot players in the lobby.", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	content.add_child(UIKit.spacer())
 
 	var next := UIKit.button("Continue")
