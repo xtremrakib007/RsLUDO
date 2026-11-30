@@ -58,6 +58,9 @@ func record_match(config: MatchConfig, ranking: Array[int]) -> void:
 		"players": players,
 		"ranking": Array(ranking),
 		"winner_name": winner.display_name if winner != null else "",
+		"match_type": "team" if config.is_team_play() else "individual",
+		"teams": config.team_by_seat.duplicate(true),
+		"friendly_kill": config.friendly_kill,
 	}
 	history.push_front(entry)
 	if history.size() > MAX_HISTORY:
