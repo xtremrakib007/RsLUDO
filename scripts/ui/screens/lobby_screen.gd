@@ -80,6 +80,9 @@ func _player_row(index: int) -> Control:
 	edit.select_all_on_focus = true
 	edit.text_submitted.connect(func(_text: String) -> void: edit.release_focus())
 	fields.add_child(edit)
+	if _config.is_team_play():
+		var team_name := "TEAM A" if _config.team_for_seat(player.seat) == 0 else "TEAM B"
+		fields.add_child(UIKit.label(team_name, 20, Palette.ACCENT if _config.team_for_seat(player.seat) == 0 else Palette.CLASSIC_ACCENT))
 	_name_edits.append(edit)
 	row.add_child(fields)
 
@@ -151,6 +154,9 @@ func _keep_typed_names() -> void:
 
 func _start() -> void:
 	_keep_typed_names()
+	if _config.is_team_play() and not _config.validate_team_setup():
+		_message.text = "Team Play needs exactly two players on each team."
+		return
 	for player in _config.players:
 		if player.display_name.strip_edges().is_empty():
 			player.display_name = MatchConfig.default_name(player.seat, player.control_type)
