@@ -325,6 +325,27 @@ func test_bringing_all_four_home_wins() -> void:
 	assert_true(_roll(m, 6).is_empty(), "no rolls after the game ends")
 
 
+func test_play_until_one_left_keeps_original_first_finisher_as_winner() -> void:
+	var m := _new_match()
+	m.rules.play_until_one_left = true
+	for seat in [0, 1]:
+		for pawn in BoardLayout.PAWNS_PER_PLAYER:
+			m.state.set_pawn_progress(seat, pawn, FINISH)
+			if pawn == 0:
+				pass
+	m.state.finish_order = [0, 1] as Array[int]
+	for pawn in 3:
+		m.state.set_pawn_progress(2, pawn, FINISH)
+	m.state.set_pawn_progress(2, 3, 55)
+	m.state.turn_index = 2
+	_roll(m, 1)
+	var events := _move(m, 3)
+	var over := GameEvent.first(events, GameEvent.Type.GAME_OVER)
+	assert_not_null(over)
+	if over != null:
+		assert_eq(over.data["winner"], 0, "the first finisher remains the winner")
+
+
 func test_three_pawns_home_is_not_a_win() -> void:
 	var m := _new_match()
 	for pawn in 2:
