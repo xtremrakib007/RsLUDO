@@ -73,11 +73,11 @@ func _process(delta: float) -> void:
 ## Hop curve for one step: t goes 0 -> 1 over the step.
 func set_hop(t: float) -> void:
 	var clamped := clampf(t, 0.0, 1.0)
-	lift = sin(clamped * PI) * radius * 0.35
+	lift = sin(clamped * PI) * radius * 0.24
 	walk_t = clamped if clamped < 1.0 else 0.0
 	# A little squash as the foot lands.
 	var landing := clampf((clamped - 0.85) / 0.15, 0.0, 1.0)
-	squash = Vector2(1.0 + 0.08 * sin(landing * PI), 1.0 - 0.08 * sin(landing * PI))
+	squash = Vector2(1.0 + 0.12 * sin(landing * PI), 1.0 - 0.12 * sin(landing * PI))
 
 
 ## Called once before each step so legs alternate.
@@ -117,7 +117,7 @@ func _body_transform() -> Transform2D:
 		bob = sin(_time * 2.4) * r * 0.03
 	elif _walking():
 		bob = -absf(sin(walk_t * TAU)) * r * 0.06
-	var lean := 0.1 * facing if _walking() else 0.0
+	var lean := 0.16 * facing if _walking() else 0.0
 	return Transform2D(lean, Vector2(facing * squash.x, squash.y), 0.0, Vector2(0, r * 0.95 - lift + bob))
 
 
@@ -220,7 +220,7 @@ func _draw_leg(side: float, r: float) -> void:
 	var bend := 0.0
 	if _walking():
 		var forward := side * _stride()
-		swing = -cos(walk_t * PI) * 0.45 * forward
+		swing = -cos(walk_t * PI) * 0.58 * forward
 		bend = sin(walk_t * PI) * 0.8 if forward > 0.0 else 0.0
 	var thigh_dir := Vector2.from_angle(PI * 0.5 - swing)
 	var knee := hip + thigh_dir * r * 0.32
