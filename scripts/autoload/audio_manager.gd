@@ -1,0 +1,170 @@
+extends Node
+## Central SFX service. Sounds are synthesized at runtime so Android exports do
+## not depend on missing/imported audio assets. Each effect is cached as WAV PCM.
+
+const SAMPLE_RATE := 22050
+const SETTINGS_PATH := "user://audio.cfg"
+
+var sfx_enabled := true
+var sfx_volume := 0.85
+var _cache: Dictionary = {}
+
+
+func _ready() -> void:
+	_load_settings()
+
+
+func set_sfx_enabled(enabled: bool) -> void:
+	sfx_enabled = enabled
+	_save_settings()
+
+
+func set_sfx_volume(volume: float) -> void:
+	sfx_volume = clampf(volume, 0.0, 1.0)
+	_save_settings()
+
+
+func play_ui() -> void:
+	_play("ui")
+
+
+func play_dice_roll() -> void:
+	_play("dice_roll")
+
+
+func play_dice_land(value: int = 1) -> void:
+	_play("dice_land", 0.92 + float(clampi(value, 1, 6)) * 0.025)
+
+
+func play_pawn_step() -> void:
+	_play("step", randf_range(0.94, 1.06))
+
+
+func play_capture() -> void:
+	_play("capture")
+
+
+func play_pawn_home() -> void:
+	_play("home")
+
+
+func play_ladder() -> void:
+	_play("ladder")
+
+
+func play_snake() -> void:
+	_play("snake")
+
+
+func play_win() -> void:
+	_play("win")
+
+
+func _play(effect: String, pitch: float = 1.0) -> void:
+	if not sfx_enabled or sfx_volume <= 0.001:
+		return
+	if not _cache.has(effect):
+		_cache[effect] = _build_stream(effect)
+	var player := AudioStreamPlayer.new()
+	player.stream = _cache[effect]
+	player.volume_db = linear_to_db(sfx_volume) - 4.0
+	player.pitch_scale = pitch
+	player.finished.connect(player.queue_free)
+	add_child(player)
+	player.play()
+
+
+func _build_stream(effect: String) -> AudioStreamWAV:
+	var duration := 0.12
+	var f0 := 440.0
+	var f1 := 220.0
+	var noise := 0.0
+	var harmonics := 0.0
+	match effect:
+		"ui":
+			duration = 0.075
+			f0 = 880.0
+			f1 = 620.0
+		"dice_roll":
+			duration = 0.48
+			f0 = 180.0
+			f1 = 90.0
+			noise = 0.82
+		"dice_land":
+			duration = 0.18
+			f0 = 520.0
+			f1 = 250.0
+			harmonics = 0.45
+		"step":
+			duration = 0.09
+			f0 = 260.0
+			f1 = 150.0
+			noise = 0.22
+		"capture":
+			duration = 0.42
+			f0 = 190.0
+			f1 = 75.0
+			noise = 0.55
+			harmonics = 0.7
+		"home":
+			duration = 0.32
+			f0 = 660.0
+			f1 = 990.0
+			harmonics = 0.6
+		"ladder":
+			duration = 0.42
+			f0 = 360.0
+			f1 = 920.0
+			harmonics = 0.35
+		"snake":
+			duration = 0.52
+			f0 = 240.0
+			f1 = 95.0
+			noise = 0.65
+		"win":
+			duration = 0.9
+			f0 = 523.25
+			f1 = 1046.5
+			harmonics = 0.8
+
+	var frames := int(SAMPLE_RATE * duration)
+	var pcm := PackedByteArray()
+	pcm.resize(frames * 2)
+	var phase := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = abs(hash(effect))
+	for i in frames:
+		var t := float(i) / float(maxi(frames - 1, 1))
+		var envelope := pow(maxf(0.0, 1.0 - t), 1.35)
+		if t < 0.06:
+			envelope *= t / 0.06
+		var frequency := lerpf(f0, f1, t)
+		phase += TAU * frequency / float(SAMPLE_RATE)
+		var fundamental := sin(phase)
+		var harmonic := sin(phase * 2.01) * harmonics
+		var hiss := rng.randf_range(-1.0, 1.0) * noise
+		var sample := clampf((fundamental * 0.72 + harmonic * 0.22 + hiss * 0.28) * envelope * 0.72, -1.0, 1.0)
+		pcm.encode_s16(i * 2, int(sample * 32767.0))
+
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = pcm
+	return stream
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		sfx_enabled = bool(cfg.get_value("audio", "sfx_enabled", true))
+		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "sfx_enabled", sfx_enabled)
+	cfg.set_value("audio", "sfx_volume", sfx_volume)
+	var error := cfg.save(SETTINGS_PATH)
+	if error != OK:
+		push_warning("Could not save audio settings (error %d)." % error)
