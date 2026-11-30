@@ -17,20 +17,25 @@ var team_by_seat: Dictionary = {}
 ## Team Ludo only: when true, teammates may capture one another.
 var friendly_kill: bool = true
 
+
 func is_team_play() -> bool:
 	return mode_id == TeamLudoMode.ID
+
 
 func team_for_seat(seat: int) -> int:
 	return int(team_by_seat.get(seat, -1))
 
+
 func same_team(a: int, b: int) -> bool:
 	return is_team_play() and team_for_seat(a) >= 0 and team_for_seat(a) == team_for_seat(b)
+
 
 func set_team_for_seat(seat: int, team_id: int) -> bool:
 	if not is_team_play() or not BoardLayout.is_valid_seat(seat) or team_id not in [0, 1]:
 		return false
 	team_by_seat[seat] = team_id
 	return true
+
 
 func randomize_teams(seed_value: int = 0) -> void:
 	var seats := seats_for_count(4)
@@ -39,7 +44,11 @@ func randomize_teams(seed_value: int = 0) -> void:
 		rng.randomize()
 	else:
 		rng.seed = seed_value
-	seats.shuffle()
+	for i in range(seats.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var temp := seats[i]
+		seats[i] = seats[j]
+		seats[j] = temp
 	team_by_seat.clear()
 	team_by_seat[seats[0]] = 0
 	team_by_seat[seats[1]] = 0
