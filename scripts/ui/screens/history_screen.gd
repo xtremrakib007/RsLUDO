@@ -47,6 +47,7 @@ func _entry_card(entry: Dictionary) -> Control:
 	for p in entry.get("players", []):
 		names[int(p.get("seat", 0))] = str(p.get("name", ""))
 	var ranking: Array = entry.get("ranking", [])
+	var teams: Dictionary = entry.get("teams", {})
 	for i in ranking.size():
 		var seat := int(ranking[i])
 		var row := HBoxContainer.new()
@@ -56,6 +57,9 @@ func _entry_card(entry: Dictionary) -> Control:
 		row.add_child(place)
 		row.add_child(UIKit.color_dot(Palette.seat_color(seat), 24))
 		row.add_child(UIKit.label(names.get(seat, Palette.seat_name(seat)), 22, Palette.TEXT))
+		if str(entry.get("match_type", "individual")) == "team":
+			var team_id := int(teams.get(seat, -1))
+			row.add_child(UIKit.label("Team A" if team_id == 0 else "Team B", 18, Palette.ACCENT if team_id == 0 else Palette.CLASSIC_ACCENT))
 		box.add_child(row)
 	card.add_child(box)
 	return card

@@ -219,6 +219,69 @@ func test_blocks_stop_opponents_when_enabled() -> void:
 	assert_eq(GameEvent.count(events, GameEvent.Type.NO_MOVES), 1, "the block cannot be passed")
 
 
+func _team_match(friendly_kill: bool = true) -> LocalMatch:
+	var config := MatchConfig.create(TeamLudoMode.ID, 4)
+	config.friendly_kill = friendly_kill
+	return LocalMatch.new(config, Dice.new(17))
+
+
+func test_team_mates_are_protected_when_friendly_kill_is_disabled() -> void:
+	var m := _team_match(false)
+	# Seat 2 is seat 0's teammate; progress 41 places it on track square 15.
+	m.state.set_pawn_progress(2, 0, 41)
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 0)
+	assert_eq(m.state.pawn_progress(2, 0), 41, "teammate remains on the shared square")
+
+
+func test_friendly_kill_enabled_allows_teammate_capture() -> void:
+	var m := _team_match(true)
+	m.state.set_pawn_progress(2, 0, 41)
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 1)
+	assert_eq(m.state.pawn_progress(2, 0), BASE, "teammate returns to base")
+
+
+func test_team_mode_still_allows_opponent_capture_when_friendly_kill_is_disabled() -> void:
+	var m := _team_match(false)
+	m.state.set_pawn_progress(1, 0, 2)
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 1, "opponent is still captured")
+
+
+func test_team_wins_only_when_all_eight_team_pawns_are_home() -> void:
+	var m := _team_match(false)
+	for pawn in BoardLayout.PAWNS_PER_PLAYER:
+		m.state.set_pawn_progress(0, pawn, FINISH)
+	for pawn in 3:
+		m.state.set_pawn_progress(2, pawn, FINISH)
+	m.state.set_pawn_progress(2, 3, 55)
+	m.state.turn_index = 2
+	_roll(m, 1)
+	var events := _move(m, 3)
+	assert_eq(GameEvent.count(events, GameEvent.Type.GAME_OVER), 1, "team completes eight pawns")
+	assert_eq(m.state.winning_team, 0)
+	assert_eq(m.state.team_finished_pawns(0), 8)
+	assert_eq(m.state.phase, MatchState.Phase.GAME_OVER)
+
+
+func test_one_player_finishing_does_not_end_team_match() -> void:
+	var m := _team_match(false)
+	for pawn in 3:
+		m.state.set_pawn_progress(0, pawn, FINISH)
+	m.state.set_pawn_progress(0, 3, 55)
+	_roll(m, 1)
+	var events := _move(m, 3)
+	assert_eq(GameEvent.count(events, GameEvent.Type.GAME_OVER), 0, "partner still has four pawns to finish")
+	assert_eq(m.state.current_seat(), 1, "next active seat takes its turn")
+
+
 # --- Turns --------------------------------------------------------------
 
 func test_two_player_turns_alternate_between_opposite_seats() -> void:
@@ -260,6 +323,27 @@ func test_bringing_all_four_home_wins() -> void:
 	assert_eq(m.ranking()[0], 0, "winner ranked first")
 	assert_eq(m.ranking().size(), 4, "everyone is ranked")
 	assert_true(_roll(m, 6).is_empty(), "no rolls after the game ends")
+
+
+func test_play_until_one_left_keeps_original_first_finisher_as_winner() -> void:
+	var m := _new_match()
+	m.rules.play_until_one_left = true
+	for seat in [0, 1]:
+		for pawn in BoardLayout.PAWNS_PER_PLAYER:
+			m.state.set_pawn_progress(seat, pawn, FINISH)
+			if pawn == 0:
+				pass
+	m.state.finish_order = [0, 1] as Array[int]
+	for pawn in 3:
+		m.state.set_pawn_progress(2, pawn, FINISH)
+	m.state.set_pawn_progress(2, 3, 55)
+	m.state.turn_index = 2
+	_roll(m, 1)
+	var events := _move(m, 3)
+	var over := GameEvent.first(events, GameEvent.Type.GAME_OVER)
+	assert_not_null(over)
+	if over != null:
+		assert_eq(over.data["winner"], 0, "the first finisher remains the winner")
 
 
 func test_three_pawns_home_is_not_a_win() -> void:

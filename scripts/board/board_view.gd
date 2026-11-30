@@ -7,7 +7,7 @@ extends Control
 
 signal pawn_tapped(seat: int, pawn: int)
 
-const HOP_TIME := 0.15
+const HOP_TIME := 0.14
 const RETURN_TIME := 0.45
 
 var active_seats: Array[int] = [0, 1, 2, 3]
@@ -216,6 +216,8 @@ func _draw() -> void:
 	draw_style_box(UIKit.flat_style(Color(0, 0, 0, 0.3), int(cs * 0.6)), Rect2(frame.position + Vector2(0, cs * 0.18), frame.size))
 	draw_style_box(UIKit.flat_style(Palette.BOARD_FRAME, int(cs * 0.6)), frame)
 	draw_rect(Rect2(origin, Vector2(side, side)), Palette.BOARD_BG)
+	# Fine inset rim gives the board a layered, finished tabletop appearance.
+	draw_rect(Rect2(origin, Vector2(side, side)).grow(-cs * 0.08), Color(1, 1, 1, 0.72), false, maxf(1.0, cs * 0.045))
 	for seat in BoardLayout.SEAT_COUNT:
 		_draw_base(seat, cs)
 	_draw_track(cs)
@@ -245,9 +247,11 @@ func _draw_track(cs: float) -> void:
 		if owner_seat >= 0:
 			fill = _seat_color(owner_seat)
 		draw_rect(rect, fill)
+		draw_rect(rect.grow(-cs * 0.055), Color(1, 1, 1, 0.42), false, maxf(1.0, cs * 0.035))
 		draw_rect(rect, Palette.BOARD_LINE, false, maxf(1.0, cs * 0.04))
 		if BoardLayout.is_safe_index(i):
 			var star_color := Palette.STAR if owner_seat < 0 else Color(1, 1, 1, 0.9)
+			draw_circle(rect.get_center() + Vector2(0, cs * 0.025), cs * 0.39, Color(0, 0, 0, 0.08))
 			_draw_star(rect.get_center(), cs * 0.34, star_color)
 	# Arrow on each seat's last track square, pointing into its home column.
 	for seat in BoardLayout.SEAT_COUNT:
@@ -263,6 +267,7 @@ func _draw_home_columns(cs: float) -> void:
 		for cell in BoardLayout.home_column_cells(seat):
 			var rect := cell_rect(cell)
 			draw_rect(rect, color)
+			draw_rect(rect.grow(-cs * 0.055), Color(1, 1, 1, 0.24), false, maxf(1.0, cs * 0.035))
 			draw_rect(rect, Palette.BOARD_LINE, false, maxf(1.0, cs * 0.04))
 
 
@@ -274,6 +279,12 @@ func _draw_centre(cs: float) -> void:
 		draw_colored_polygon(points, _seat_color(seat))
 		points.append(points[0])
 		draw_polyline(points, Color(1, 1, 1, 0.7), maxf(1.0, cs * 0.05), true)
+	# Small centre medallion adds a focal point without obscuring the four lanes.
+	var centre := grid_to_local(Vector2(7.5, 7.5))
+	draw_circle(centre + Vector2(0, cs * 0.035), cs * 0.43, Color(0, 0, 0, 0.16))
+	draw_circle(centre, cs * 0.39, Palette.BOARD_FRAME)
+	draw_arc(centre, cs * 0.33, 0.0, TAU, 40, Color(1, 1, 1, 0.88), maxf(1.5, cs * 0.055), true)
+	_draw_star(centre, cs * 0.22, Palette.ACCENT)
 
 
 func _draw_star(centre: Vector2, outer_radius: float, color: Color) -> void:

@@ -92,7 +92,9 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 			events.append(GameEvent.new(GameEvent.Type.PLAYER_FINISHED, {"seat": seat, "place": state.finish_order.size()}))
 			if _is_game_over(state, rules):
 				state.phase = MatchState.Phase.GAME_OVER
-				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": state.finish_order[0], "ranking": ranking(state)}))
+				var winner_seat := state.finish_order[0] if not state.finish_order.is_empty() else seat
+				state.winning_team = state.team_for_seat(winner_seat) if state.team_play else -1
+				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": winner_seat, "winner_team": state.winning_team, "ranking": ranking(state)}))
 				return events
 			extra_turn = false
 
@@ -117,6 +119,8 @@ static func ranking(state: MatchState) -> Array[int]:
 
 
 static func _is_game_over(state: MatchState, rules: LudoRulesConfig) -> bool:
+	if state.team_play:
+		return state.team_has_won(state.team_for_seat(state.current_seat()))
 	if not rules.play_until_one_left:
 		return true
 	return state.seats.size() - state.finish_order.size() <= 1
@@ -129,6 +133,8 @@ static func _capture(state: MatchState, rules: LudoRulesConfig, seat: int, pawn:
 	var captured := false
 	for occupant in state.pawns_at_track_index(track_index):
 		if occupant.x == seat:
+			continue
+		if state.team_play and not state.friendly_kill and state.same_team(seat, occupant.x):
 			continue
 		state.set_pawn_progress(occupant.x, occupant.y, MatchState.IN_BASE)
 		events.append(GameEvent.new(GameEvent.Type.PAWN_CAPTURED, {

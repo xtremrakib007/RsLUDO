@@ -159,7 +159,10 @@ func _play_events(events: Array[GameEvent]) -> void:
 			GameEvent.Type.PLAYER_FINISHED:
 				Sfx.play("win")
 				Sfx.play("yay", -3.0)
-				_show_banner("%s brought all pawns home!" % _name(d["seat"]), Palette.seat_color(d["seat"]))
+				var finished_text := "%s brought all pawns home!" % _name(d["seat"])
+				if _config.is_team_play():
+					finished_text = "%s finished all four pawns!" % _name(d["seat"])
+				_show_banner(finished_text, Palette.seat_color(d["seat"]))
 				for pawn in BoardLayout.PAWNS_PER_PLAYER:
 					CaptureAnimator.celebrate(board, board.pawn_node(d["seat"], pawn), board.cell_size())
 				await _wait(1.0)
@@ -208,4 +211,7 @@ func _refresh_ui() -> void:
 
 
 func _panel_status(seat: int) -> String:
+	if _config.is_team_play():
+		var team_id := _config.team_for_seat(seat)
+		return "Team %s · Home %d/8" % ["A" if team_id == 0 else "B", local_match.state.team_finished_pawns(team_id)]
 	return "Home %d/4" % local_match.state.pawns_finished(seat)

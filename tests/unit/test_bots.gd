@@ -71,6 +71,17 @@ func test_bot_captures() -> void:
 	assert_eq(pick.pawn, 0, "takes the capture")
 
 
+func test_team_bot_prefers_not_to_capture_teammate_when_alternative_exists() -> void:
+	var config := MatchConfig.create(TeamLudoMode.ID, 4)
+	config.friendly_kill = true
+	var m := LocalMatch.new(config, Dice.new(11))
+	m.state.set_pawn_progress(2, 0, 41) # teammate on track 15
+	m.state.set_pawn_progress(0, 0, 12) # can capture teammate with a 3
+	m.state.set_pawn_progress(0, 1, 30) # alternative move is available
+	var pick := _bot_pick(m, 3)
+	assert_eq(pick.pawn, 1, "bot chooses the alternative over friendly capture")
+
+
 func test_bot_runs_from_danger() -> void:
 	var m := _match()
 	m.state.set_pawn_progress(0, 0, 20)  # track 20

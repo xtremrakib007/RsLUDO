@@ -61,7 +61,11 @@ static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 	if to_index >= 0 and not (rules.safe_squares_enabled and BoardLayout.is_safe_index(to_index)):
 		for occupant in state.pawns_at_track_index(to_index):
 			if occupant.x != seat:
-				score += CAPTURE + state.pawn_progress(occupant.x, occupant.y) * CAPTURE_PROGRESS
+				if state.team_play and state.same_team(seat, occupant.x):
+					if state.friendly_kill:
+						score -= CAPTURE * 0.8
+				else:
+					score += CAPTURE + state.pawn_progress(occupant.x, occupant.y) * CAPTURE_PROGRESS
 
 	# Escaping danger where the pawn stands now.
 	if from_index >= 0:
@@ -90,6 +94,8 @@ static func danger(state: MatchState, rules: LudoRulesConfig, seat: int, track_i
 	var safe_chance := 1.0
 	for other in state.seats:
 		if other == seat or state.finish_order.has(other):
+			continue
+		if state.team_play and not state.friendly_kill and state.same_team(seat, other):
 			continue
 		for pawn in BoardLayout.PAWNS_PER_PLAYER:
 			var p := state.pawn_progress(other, pawn)

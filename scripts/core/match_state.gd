@@ -17,17 +17,44 @@ var last_roll: int = 0
 var consecutive_sixes: int = 0
 ## Seats in the order they brought all four pawns home.
 var finish_order: Array[int] = []
+var team_play: bool = false
+var team_by_seat: Dictionary = {}
+var friendly_kill: bool = true
+var winning_team: int = -1
 
 
-static func create(p_seats: Array[int]) -> MatchState:
+static func create(p_seats: Array[int], p_team_play: bool = false, p_team_by_seat: Dictionary = {}, p_friendly_kill: bool = true) -> MatchState:
 	var state := MatchState.new()
 	state.seats = p_seats.duplicate()
+	state.team_play = p_team_play
+	state.team_by_seat = p_team_by_seat.duplicate(true)
+	state.friendly_kill = p_friendly_kill
 	for seat in state.seats:
 		var pawns: Array = []
 		for i in BoardLayout.PAWNS_PER_PLAYER:
 			pawns.append(IN_BASE)
 		state.progress[seat] = pawns
 	return state
+
+
+func team_for_seat(seat: int) -> int:
+	return int(team_by_seat.get(seat, -1))
+
+
+func same_team(a: int, b: int) -> bool:
+	return team_play and team_for_seat(a) >= 0 and team_for_seat(a) == team_for_seat(b)
+
+
+func team_finished_pawns(team_id: int) -> int:
+	var total := 0
+	for seat in seats:
+		if team_for_seat(seat) == team_id:
+			total += pawns_finished(seat)
+	return total
+
+
+func team_has_won(team_id: int) -> bool:
+	return team_play and team_finished_pawns(team_id) == BoardLayout.PAWNS_PER_PLAYER * 2
 
 
 func current_seat() -> int:

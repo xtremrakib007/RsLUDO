@@ -14,14 +14,18 @@ enum Wave { SINE, SQUARE, SAW, TRIANGLE, NOISE }
 ## Vibrato wobbles the pitch (kazoo, party horn, spring); tremolo pulses the volume (giggles).
 const RECIPES := {
 	"click": [[Wave.SINE, 1100, 900, 0.0, 0.045, 0.35, 0.002]],
-	"step": [[Wave.SINE, 260, 170, 0.0, 0.07, 0.35, 0.003], [Wave.NOISE, 0, 0, 0.0, 0.04, 0.12, 0.001, 0.25]],
-	# Smooth, soft roll: a muffled swell with a few gentle wooden knocks.
+	# A light, rounded wooden tap with a soft high-frequency tick.
+	"step": [[Wave.SINE, 310, 175, 0.0, 0.085, 0.27, 0.002], [Wave.TRIANGLE, 620, 420, 0.0, 0.045, 0.09, 0.001], [Wave.NOISE, 0, 0, 0.0, 0.035, 0.075, 0.001, 0.18]],
+	# Premium dice roll: a short textured rattle, three uneven table taps and a soft tail.
 	"dice": [
-		[Wave.NOISE, 0, 0, 0.00, 0.55, 0.16, 0.18, 0.06],
-		[Wave.SINE, 360, 300, 0.06, 0.07, 0.1, 0.012], [Wave.SINE, 340, 290, 0.21, 0.07, 0.08, 0.012],
-		[Wave.SINE, 330, 280, 0.36, 0.07, 0.06, 0.012],
+		[Wave.NOISE, 0, 0, 0.00, 0.62, 0.18, 0.035, 0.12],
+		[Wave.SINE, 420, 260, 0.035, 0.075, 0.12, 0.002],
+		[Wave.SINE, 350, 230, 0.19, 0.085, 0.105, 0.002],
+		[Wave.SINE, 390, 210, 0.37, 0.09, 0.09, 0.002],
+		[Wave.TRIANGLE, 760, 520, 0.08, 0.045, 0.035, 0.001],
 	],
-	"dice_land": [[Wave.SINE, 120, 85, 0.0, 0.18, 0.22, 0.012], [Wave.NOISE, 0, 0, 0.0, 0.1, 0.06, 0.01, 0.08]],
+	# A crisp but restrained wooden-plastic die landing on the board.
+	"dice_land": [[Wave.SINE, 155, 78, 0.0, 0.2, 0.3, 0.001], [Wave.NOISE, 0, 0, 0.0, 0.075, 0.1, 0.001, 0.16], [Wave.TRIANGLE, 920, 620, 0.012, 0.055, 0.045, 0.001]],
 	"dice_move": [[Wave.NOISE, 0, 0, 0.0, 0.3, 0.18, 0.12, 0.35]],
 	"charge": [[Wave.SINE, 180, 1300, 0.0, 0.45, 0.35, 0.05], [Wave.TRIANGLE, 360, 2600, 0.0, 0.45, 0.12, 0.05]],
 	"zap": [[Wave.SQUARE, 1500, 180, 0.0, 0.35, 0.3, 0.005], [Wave.SAW, 900, 120, 0.0, 0.3, 0.2, 0.005], [Wave.NOISE, 0, 0, 0.0, 0.15, 0.2, 0.002, 0.8]],
@@ -46,7 +50,8 @@ const RECIPES := {
 	"swish": [[Wave.NOISE, 0, 0, 0.0, 0.18, 0.45, 0.03, 0.9], [Wave.SINE, 900, 300, 0.0, 0.15, 0.12, 0.02]],
 	"bonk": [[Wave.SINE, 220, 55, 0.0, 0.25, 0.75, 0.002], [Wave.SQUARE, 600, 300, 0.0, 0.05, 0.2, 0.001], [Wave.NOISE, 0, 0, 0.0, 0.12, 0.35, 0.001, 0.35]],
 	"poof": [[Wave.NOISE, 0, 0, 0.0, 0.45, 0.5, 0.02, 0.2], [Wave.SINE, 500, 1400, 0.0, 0.2, 0.15, 0.01]],
-	"impact": [[Wave.SINE, 110, 40, 0.0, 0.35, 0.8, 0.002], [Wave.NOISE, 0, 0, 0.0, 0.3, 0.45, 0.001, 0.25]],
+	# Friendly cartoon capture: a rounded thump and a quick airy pop, not a harsh hit.
+	"impact": [[Wave.SINE, 145, 58, 0.0, 0.25, 0.62, 0.001], [Wave.NOISE, 0, 0, 0.0, 0.16, 0.22, 0.001, 0.2], [Wave.TRIANGLE, 520, 220, 0.018, 0.11, 0.12, 0.001]],
 	"ko": [[Wave.SAW, 420, 300, 0.0, 0.22, 0.25, 0.01], [Wave.SAW, 320, 140, 0.25, 0.45, 0.25, 0.01], [Wave.SINE, 210, 70, 0.25, 0.45, 0.25, 0.01]],
 	"whoosh": [[Wave.NOISE, 0, 0, 0.0, 0.6, 0.35, 0.25, 0.5], [Wave.SINE, 300, 900, 0.0, 0.6, 0.06, 0.2]],
 	"thud": [[Wave.SINE, 120, 50, 0.0, 0.18, 0.55, 0.002], [Wave.NOISE, 0, 0, 0.0, 0.1, 0.25, 0.001, 0.2]],
@@ -58,7 +63,8 @@ const RECIPES := {
 	"pop": [[Wave.SINE, 380, 1100, 0.0, 0.1, 0.5, 0.002]],
 	"extra": [[Wave.TRIANGLE, 1319, 1319, 0.0, 0.1, 0.3, 0.003], [Wave.TRIANGLE, 1760, 1760, 0.09, 0.22, 0.3, 0.003]],
 	"no_move": [[Wave.SQUARE, 220, 180, 0.0, 0.14, 0.18, 0.005], [Wave.SQUARE, 180, 140, 0.16, 0.2, 0.18, 0.005]],
-	"home": [[Wave.TRIANGLE, 1047, 1047, 0.0, 0.12, 0.3, 0.003], [Wave.TRIANGLE, 1319, 1319, 0.1, 0.12, 0.3, 0.003], [Wave.TRIANGLE, 1568, 1568, 0.2, 0.3, 0.3, 0.003]],
+	# Three-note bright arrival chime for a pawn reaching its home.
+	"home": [[Wave.TRIANGLE, 784, 784, 0.0, 0.12, 0.24, 0.003], [Wave.TRIANGLE, 988, 988, 0.105, 0.13, 0.25, 0.003], [Wave.TRIANGLE, 1319, 1568, 0.21, 0.34, 0.28, 0.003], [Wave.SINE, 2638, 1976, 0.22, 0.22, 0.045, 0.003]],
 	# Winner: bouncy "ta-da-da-DAAA" on a kazoo with a drum, a spring boing and a party horn.
 	"win": [
 		[Wave.NOISE, 0, 0, 0.00, 0.08, 0.35, 0.002, 0.3], [Wave.NOISE, 0, 0, 0.18, 0.08, 0.35, 0.002, 0.3],
