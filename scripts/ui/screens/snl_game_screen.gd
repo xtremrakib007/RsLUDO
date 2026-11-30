@@ -54,8 +54,10 @@ func _on_dice_pressed() -> void:
 		return
 	_busy = true
 	_stop_dice_pulse()
+	AudioManager.play_dice_roll()
 	var events := snl_match.roll()
 	await _animate_dice(snl_match.state.last_roll)
+	AudioManager.play_dice_land(snl_match.state.last_roll)
 	await _play_events(events)
 	_busy = false
 	_refresh_ui()
@@ -70,15 +72,19 @@ func _play_events(events: Array[GameEvent]) -> void:
 		var d := event.data
 		match event.type:
 			GameEvent.Type.PAWN_MOVED:
+				AudioManager.play_pawn_step()
 				await board.animate_walk(d["seat"], d["from"], d["to"])
 			GameEvent.Type.LADDER_CLIMB:
+				AudioManager.play_ladder()
 				_show_banner("Ladder! Up to %d" % d["to"], Palette.ACCENT)
 				await _wait(0.25)
 				await board.animate_climb(d["seat"], d["to"])
 			GameEvent.Type.SNAKE_SLIDE:
+				AudioManager.play_snake()
 				_show_banner("GULP! Down to %d" % d["to"], Palette.SNAKE_BODY)
 				await board.animate_slide(d["seat"], d["from"], d["to"])
 			GameEvent.Type.PLAYER_FINISHED:
+				AudioManager.play_win()
 				_show_banner("%s reached 100!" % _name(d["seat"]), Palette.seat_color(d["seat"]))
 				await CaptureAnimator.celebrate(board, board.pawn_node(d["seat"]), board.cell_size())
 				await _wait(0.4)
