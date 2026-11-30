@@ -26,7 +26,7 @@ static func seats_for_count(count: int) -> Array[int]:
 
 
 ## Returns null when the mode is unknown or the player count is not supported.
-static func create(p_mode_id: String, count: int) -> MatchConfig:
+static func create(p_mode_id: String, count: int, bots: int = 0) -> MatchConfig:
 	var mode := ModeRegistry.get_mode(p_mode_id)
 	if mode == null or not (count in SUPPORTED_PLAYER_COUNTS):
 		return null
@@ -34,8 +34,12 @@ static func create(p_mode_id: String, count: int) -> MatchConfig:
 	config.mode_id = p_mode_id
 	config.rules = mode.default_rules()
 	config.board_id = SnlBoards.all()[0].id
-	for seat in seats_for_count(count):
-		config.players.append(LudoPlayer.new(seat, "%s Player" % Palette.seat_name(seat)))
+	var seats := seats_for_count(count)
+	var bot_count := clampi(bots, 0, count - 1)
+	for i in seats.size():
+		var is_computer := i >= count - bot_count
+		var control := LudoPlayer.ControlType.COMPUTER if is_computer else LudoPlayer.ControlType.LOCAL_HUMAN
+		config.players.append(LudoPlayer.new(seats[i], default_name(seats[i], control), control))
 	return config
 
 
@@ -55,3 +59,40 @@ func player_at_seat(seat: int) -> LudoPlayer:
 		if player.seat == seat:
 			return player
 	return null
+
+
+
+static func default_name(seat: int, control: int) -> String:
+	if control == LudoPlayer.ControlType.COMPUTER:
+		return "%s Bot" % Palette.seat_name(seat)
+	return "%s Player" % Palette.seat_name(seat)
+
+
+func set_player_control(index: int, control: int) -> bool:
+	if index < 0 or index >= players.size():
+		return false
+	var player: LudoPlayer = players[index]
+	if control == LudoPlayer.ControlType.COMPUTER and not player.is_bot() and human_count() <= 1:
+		return false
+	var had_default := player.display_name == default_name(player.seat, player.control_type)
+	player.control_type = control
+	if had_default:
+		player.display_name = default_name(player.seat, control)
+	return true
+
+
+func human_count() -> int:
+	var count := 0
+	for player in players:
+		if not player.is_bot():
+			count += 1
+	return count
+
+
+func bot_count() -> int:
+	return players.size() - human_count()
+
+
+func is_bot(seat: int) -> bool:
+	var player := player_at_seat(seat)
+	return player != null and player.is_bot()
