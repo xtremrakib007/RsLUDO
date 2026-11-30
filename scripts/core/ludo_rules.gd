@@ -92,8 +92,9 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 			events.append(GameEvent.new(GameEvent.Type.PLAYER_FINISHED, {"seat": seat, "place": state.finish_order.size()}))
 			if _is_game_over(state, rules):
 				state.phase = MatchState.Phase.GAME_OVER
-				state.winning_team = state.team_for_seat(seat) if state.team_play else -1
-				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": seat, "winner_team": state.winning_team, "ranking": ranking(state)}))
+				var winner_seat := state.finish_order[0] if not state.finish_order.is_empty() else seat
+				state.winning_team = state.team_for_seat(winner_seat) if state.team_play else -1
+				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": winner_seat, "winner_team": state.winning_team, "ranking": ranking(state)}))
 				return events
 			extra_turn = false
 
