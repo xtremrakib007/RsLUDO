@@ -122,7 +122,7 @@ func _refresh_team_buttons() -> void:
 		var color := Palette.ACCENT if team_id == 0 else Palette.CLASSIC_ACCENT
 		UIKit.style_button(button, Color(color, 0.2), Palette.TEXT, 3, 24, color)
 	if _team_buttons.size() == 4:
-		var valid := counts[0] == 2 and counts[1] == 2
+		var valid: bool = counts[0] == 2 and counts[1] == 2
 		# The Continue button is validated again on submit; this label gives immediate feedback.
 		if not valid:
 			show_toast("Assign exactly two players to each team.")
