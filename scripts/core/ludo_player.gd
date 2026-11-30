@@ -23,3 +23,7 @@ func color() -> Color:
 
 func color_name() -> String:
 	return Palette.seat_name(seat)
+
+
+func is_bot() -> bool:
+	return control_type == ControlType.COMPUTER
