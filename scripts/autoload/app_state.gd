@@ -61,6 +61,7 @@ func record_match(config: MatchConfig, ranking: Array[int]) -> void:
 		"match_type": "team" if config.is_team_play() else "individual",
 		"teams": config.team_by_seat.duplicate(true),
 		"friendly_kill": config.friendly_kill,
+		"winning_team": config.team_for_seat(ranking[0]) if config.is_team_play() else -1,
 	}
 	history.push_front(entry)
 	if history.size() > MAX_HISTORY:
@@ -82,7 +83,17 @@ func matches_played(mode_id: String = "") -> int:
 func wins() -> int:
 	var count := 0
 	for entry in history:
-		if not guest_name.is_empty() and entry.get("winner_name", "") == guest_name:
+		if guest_name.is_empty():
+			continue
+		if str(entry.get("match_type", "individual")) == "team":
+			var winner_team := int(entry.get("winning_team", -1))
+			var teams: Dictionary = entry.get("teams", {})
+			for player in entry.get("players", []):
+				var seat := int(player.get("seat", -1))
+				if str(player.get("name", "")) == guest_name and int(teams.get(seat, -1)) == winner_team:
+					count += 1
+					break
+		elif entry.get("winner_name", "") == guest_name:
 			count += 1
 	return count
 
