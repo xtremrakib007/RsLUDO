@@ -1,0 +1,86 @@
+class_name LudoBot
+extends RefCounted
+## Deterministic rule-aware scoring for an offline Classic Ludo opponent.
+
+const CAPTURE_SCORE := 125.0
+const FINISH_SCORE := 105.0
+const HOME_COLUMN_SCORE := 58.0
+const START_SCORE := 42.0
+const SAFE_SCORE := 24.0
+const DANGER_PENALTY := 92.0
+const PROGRESS_WEIGHT := 0.42
+
+
+static func choose_move(state: MatchState, rules: LudoRulesConfig, moves: Array[LudoMove], rng: RandomNumberGenerator = null) -> LudoMove:
+	if moves.is_empty():
+		return null
+	var chosen: LudoMove = moves[0]
+	var best_score := -INF
+	for move in moves:
+		var score := score_move(state, rules, move)
+		if rng != null:
+			score += rng.randf() * 0.75
+		if score > best_score:
+			best_score = score
+			chosen = move
+	return chosen
+
+
+static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove) -> float:
+	var score := 0.0
+	var from_index := BoardLayout.progress_to_track_index(move.seat, move.from)
+	var to_index := BoardLayout.progress_to_track_index(move.seat, move.to)
+	if move.from == MatchState.IN_BASE:
+		score += START_SCORE
+		if _pawns_out(state, move.seat) == 0:
+			score += 24.0
+	if move.to == BoardLayout.FINISH_PROGRESS:
+		score += FINISH_SCORE
+	elif move.to > BoardLayout.LAST_TRACK_PROGRESS and move.from <= BoardLayout.LAST_TRACK_PROGRESS:
+		score += HOME_COLUMN_SCORE
+	if to_index >= 0 and not (rules.safe_squares_enabled and BoardLayout.is_safe_index(to_index)):
+		for occupant in state.pawns_at_track_index(to_index):
+			if occupant.x != move.seat:
+				score += CAPTURE_SCORE + float(state.pawn_progress(occupant.x, occupant.y)) * 1.1
+	if from_index >= 0:
+		score += 65.0 * danger(state, rules, move.seat, from_index) * (0.5 + float(move.from) / 100.0)
+	if to_index >= 0:
+		if rules.safe_squares_enabled and BoardLayout.is_safe_index(to_index):
+			score += SAFE_SCORE
+		else:
+			score -= DANGER_PENALTY * danger(state, rules, move.seat, to_index) * (0.6 + float(move.to) / 80.0)
+	score += float(move.to - maxi(move.from, 0)) * PROGRESS_WEIGHT
+	if move.to > BoardLayout.LAST_TRACK_PROGRESS and move.to < BoardLayout.FINISH_PROGRESS:
+		score += float(move.to - BoardLayout.LAST_TRACK_PROGRESS) * 3.0
+	return score
+
+
+static func danger(state: MatchState, rules: LudoRulesConfig, seat: int, track_index: int) -> float:
+	if rules.safe_squares_enabled and BoardLayout.is_safe_index(track_index):
+		return 0.0
+	var survival := 1.0
+	for other in state.seats:
+		if other == seat or state.finish_order.has(other):
+			continue
+		for pawn in BoardLayout.PAWNS_PER_PLAYER:
+			var progress := state.pawn_progress(other, pawn)
+			if progress == MatchState.IN_BASE:
+				if track_index == BoardLayout.start_index(other):
+					survival *= 1.0 - float(rules.start_rolls.size()) / 6.0
+				continue
+			if progress > BoardLayout.LAST_TRACK_PROGRESS:
+				continue
+			var other_index := BoardLayout.progress_to_track_index(other, progress)
+			var distance := posmod(track_index - other_index, BoardLayout.TRACK_LENGTH)
+			if distance >= 1 and distance <= 6 and progress + distance <= BoardLayout.LAST_TRACK_PROGRESS:
+				survival *= 5.0 / 6.0
+	return 1.0 - survival
+
+
+static func _pawns_out(state: MatchState, seat: int) -> int:
+	var count := 0
+	for pawn in BoardLayout.PAWNS_PER_PLAYER:
+		var progress := state.pawn_progress(seat, pawn)
+		if progress != MatchState.IN_BASE and progress != BoardLayout.FINISH_PROGRESS:
+			count += 1
+	return count
