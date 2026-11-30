@@ -55,6 +55,8 @@ func _finish_setup() -> void:
 
 
 func _subtitle() -> String:
+	if _config.is_team_play():
+		return "2 vs 2 · Friendly Kill %s" % ("On" if _config.friendly_kill else "Off")
 	var bots := _config.bot_count()
 	if bots == 0:
 		return "%d players - pass and play" % _config.player_count()
@@ -98,7 +100,10 @@ func _player_panel(seat: int) -> Control:
 	row.add_child(UIKit.color_dot(player.color(), 32))
 	var texts := VBoxContainer.new()
 	texts.add_theme_constant_override("separation", 0)
-	var name_label := UIKit.title(player.display_name, 24)
+	var shown_name := player.display_name
+	if _config.is_team_play():
+		shown_name = "TEAM %s · %s" % ["A" if _config.team_for_seat(seat) == 0 else "B", player.display_name]
+	var name_label := UIKit.title(shown_name, 24)
 	name_label.custom_minimum_size = Vector2(128, 0)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
