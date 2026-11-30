@@ -101,12 +101,14 @@ func animate_move(seat: int, pawn: int, from: int, to: int) -> void:
 	node.radius = cell_size() * 0.52
 	move_child(node, get_child_count() - 1)
 	for p in steps:
+		AudioManager.play_pawn_step()
 		var target := grid_to_local(BoardLayout.progress_point(seat, p)) + _pawn_offset()
 		node.next_step(target.x - node.position.x)
 		var tween := create_tween()
 		tween.tween_property(node, "position", target, HOP_TIME).set_trans(Tween.TRANS_SINE)
 		tween.parallel().tween_method(node.set_hop, 0.0, 1.0, HOP_TIME)
 		await tween.finished
+		AudioManager.play_pawn_land()
 	node.set_hop(0.0)
 
 

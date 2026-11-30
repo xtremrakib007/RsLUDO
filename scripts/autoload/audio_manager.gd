@@ -37,11 +37,32 @@ func play_dice_land(value: int = 1) -> void:
 
 
 func play_pawn_step() -> void:
-	_play("step", randf_range(0.94, 1.06))
+	# Small pitch changes keep repeated footsteps from sounding like a loop.
+	_play("step", randf_range(0.86, 1.14))
 
 
 func play_capture() -> void:
-	_play("capture")
+	_play("capture_start")
+
+
+func play_capture_impact(style_name: String) -> void:
+	match style_name:
+		"ZAP!":
+			_play("capture_zap", randf_range(0.96, 1.04))
+		"SWISH!":
+			_play("capture_slash", randf_range(0.94, 1.06))
+		"BONK!":
+			_play("capture_bonk", randf_range(0.94, 1.06))
+		_:
+			_play("capture_poof", randf_range(0.96, 1.04))
+
+
+func play_capture_launch() -> void:
+	_play("capture_launch")
+
+
+func play_pawn_land() -> void:
+	_play("step_land", randf_range(0.94, 1.06))
 
 
 func play_pawn_home() -> void:
@@ -100,12 +121,48 @@ func _build_stream(effect: String) -> AudioStreamWAV:
 			f0 = 260.0
 			f1 = 150.0
 			noise = 0.22
-		"capture":
-			duration = 0.42
-			f0 = 190.0
-			f1 = 75.0
-			noise = 0.55
-			harmonics = 0.7
+		"capture_start":
+			duration = 0.28
+			f0 = 260.0
+			f1 = 520.0
+			noise = 0.32
+			harmonics = 0.65
+		"capture_zap":
+			duration = 0.34
+			f0 = 980.0
+			f1 = 180.0
+			noise = 0.72
+			harmonics = 0.9
+		"capture_slash":
+			duration = 0.25
+			f0 = 760.0
+			f1 = 120.0
+			noise = 0.88
+			harmonics = 0.45
+		"capture_bonk":
+			duration = 0.38
+			f0 = 145.0
+			f1 = 55.0
+			noise = 0.4
+			harmonics = 1.0
+		"capture_poof":
+			duration = 0.46
+			f0 = 420.0
+			f1 = 170.0
+			noise = 0.7
+			harmonics = 0.75
+		"capture_launch":
+			duration = 0.3
+			f0 = 220.0
+			f1 = 880.0
+			noise = 0.58
+			harmonics = 0.8
+		"step_land":
+			duration = 0.11
+			f0 = 180.0
+			f1 = 95.0
+			noise = 0.42
+			harmonics = 0.25
 		"home":
 			duration = 0.32
 			f0 = 660.0

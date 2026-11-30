@@ -71,12 +71,14 @@ func animate_walk(seat: int, from: int, to: int) -> void:
 	move_child(node, get_child_count() - 1)
 	node.radius = _pawn_radius(1)
 	for square in range(maxi(from + 1, 1), to + 1):
+		AudioManager.play_pawn_step()
 		var target := square_center(square) + _pawn_offset()
 		node.next_step(target.x - node.position.x)
 		var tween := create_tween()
 		tween.tween_property(node, "position", target, HOP_TIME).set_trans(Tween.TRANS_SINE)
 		tween.parallel().tween_method(node.set_hop, 0.0, 1.0, HOP_TIME)
 		await tween.finished
+		AudioManager.play_pawn_land()
 	node.set_hop(0.0)
 
 

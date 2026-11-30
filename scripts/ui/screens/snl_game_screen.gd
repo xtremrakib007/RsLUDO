@@ -72,7 +72,6 @@ func _play_events(events: Array[GameEvent]) -> void:
 		var d := event.data
 		match event.type:
 			GameEvent.Type.PAWN_MOVED:
-				AudioManager.play_pawn_step()
 				await board.animate_walk(d["seat"], d["from"], d["to"])
 			GameEvent.Type.LADDER_CLIMB:
 				AudioManager.play_ladder()

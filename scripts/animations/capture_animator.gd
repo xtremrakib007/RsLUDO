@@ -36,6 +36,7 @@ static func prop_for(style: int) -> int:
 
 ## `home` is where the opponent lands (its base slot), in the host's coordinates.
 static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: int, cell: float, home: Vector2) -> void:
+	AudioManager.play_capture()
 	var centre := victim.position
 	var gap := Vector2(cell * 0.9, 0)
 	var big := cell * 0.75
@@ -141,6 +142,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 
 ## Sends a pawn flying in a high, spinning arc to `home`, zooming the camera back out.
 static func knockback(host: Control, pawn: PawnToken, home: Vector2, cell: float, zoom_out: bool) -> void:
+	AudioManager.play_capture_launch()
 	var start := pawn.position
 	_effect(host, CaptureEffect.Kind.BURST, start + Vector2(0, -cell), start + Vector2(0, -cell), Color("ff5d5d"), cell * 2.2, "K.O.!", 1.0)
 	var flight := host.create_tween().set_parallel()
@@ -166,6 +168,7 @@ static func knockback(host: Control, pawn: PawnToken, home: Vector2, cell: float
 
 ## Impact: flash, shockwave, debris, comic burst and a board shake.
 static func _impact(host: Control, at: Vector2, color: Color, cell: float, word: String, strength: float) -> void:
+	AudioManager.play_capture_impact(word)
 	_effect(host, CaptureEffect.Kind.FLASH, at, at, Color.WHITE, cell * strength, "", 0.25)
 	_effect(host, CaptureEffect.Kind.SHOCKWAVE, at, at, color, cell * strength, "", 0.45)
 	_effect(host, CaptureEffect.Kind.DEBRIS, at, at, color, cell * strength, "", 0.8)

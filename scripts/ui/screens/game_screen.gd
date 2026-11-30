@@ -117,7 +117,6 @@ func _play_events(events: Array[GameEvent]) -> void:
 		var d := event.data
 		match event.type:
 			GameEvent.Type.PAWN_MOVED:
-				AudioManager.play_pawn_step()
 				await board.animate_move(d["seat"], d["pawn"], d["from"], d["to"])
 			GameEvent.Type.PAWN_CAPTURED:
 				await _play_capture(d["seat"], d["pawn"], d["victim_seat"], d["victim_pawn"])
@@ -150,7 +149,6 @@ func _play_capture(seat: int, pawn: int, victim_seat: int, victim_pawn: int) -> 
 	var victim := board.pawn_node(victim_seat, victim_pawn)
 	if attacker == null or victim == null:
 		return
-	AudioManager.play_capture()
 	last_capture_style = CaptureAnimator.pick_style(_rng, last_capture_style)
 	captures_played += 1
 	_show_banner("%s captured %s!" % [_name(seat), _name(victim_seat)], Palette.seat_color(seat))
