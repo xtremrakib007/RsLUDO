@@ -8,6 +8,7 @@ const NON_BOARD_HEIGHT := 680.0
 
 var board: SnlBoardView
 var snl_match: SnlMatch
+var _bot_rng := RandomNumberGenerator.new()
 
 
 func build() -> void:
@@ -28,7 +29,8 @@ func build() -> void:
 	_fit_board()
 	board.sync(snl_match.state)
 	_refresh_ui()
-	_start_dice_pulse()
+	_bot_rng.randomize()
+	_maybe_bot_roll()
 
 
 func _subtitle() -> String:
@@ -50,6 +52,12 @@ func _pausable() -> Node:
 
 
 func _on_dice_pressed() -> void:
+	if _config.is_bot(snl_match.state.current_seat()):
+		return
+	_roll_turn()
+
+
+func _roll_turn() -> void:
 	if _busy or is_paused() or snl_match.state.phase != SnlState.Phase.AWAITING_ROLL:
 		return
 	_busy = true
@@ -63,6 +71,17 @@ func _on_dice_pressed() -> void:
 	_refresh_ui()
 	if snl_match.state.phase == SnlState.Phase.GAME_OVER:
 		_finish_match(snl_match.ranking())
+	else:
+		_maybe_bot_roll()
+
+
+func _maybe_bot_roll() -> void:
+	if snl_match.state.phase == SnlState.Phase.AWAITING_ROLL and _config.is_bot(snl_match.state.current_seat()):
+		_busy = true
+		_hint_label.text = "Bot is thinking..."
+		await _wait(_bot_rng.randf_range(0.55, 1.0))
+		_busy = false
+		_roll_turn()
 	else:
 		_start_dice_pulse()
 
@@ -102,7 +121,7 @@ func _play_events(events: Array[GameEvent]) -> void:
 func _refresh_ui() -> void:
 	var state := snl_match.state
 	_refresh_panels(state.current_seat(), state.phase == SnlState.Phase.GAME_OVER)
-	_hint_label.text = "Match over" if state.phase == SnlState.Phase.GAME_OVER else "Tap the dice to roll"
+	_hint_label.text = "Match over" if state.phase == SnlState.Phase.GAME_OVER else ("Bot is thinking..." if _config.is_bot(state.current_seat()) else "Tap the dice to roll")
 
 
 func _panel_status(seat: int) -> String:
