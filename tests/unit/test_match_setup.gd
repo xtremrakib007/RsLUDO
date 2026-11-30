@@ -37,7 +37,7 @@ func test_team_assignment_validation_and_randomization() -> void:
 	var config := MatchConfig.create(TeamLudoMode.ID, 4)
 	config.set_team_for_seat(0, 1)
 	assert_false(config.validate_team_setup(), "3 vs 1 assignment is invalid")
-	config.set_team_for_seat(2, 1)
+	config.set_team_for_seat(1, 0)
 	assert_true(config.validate_team_setup(), "two per team is valid")
 	config.randomize_teams(123)
 	assert_true(config.validate_team_setup(), "random assignment always keeps two per team")
