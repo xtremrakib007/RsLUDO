@@ -13,6 +13,7 @@ func build() -> void:
 		_add_buttons(config != null)
 		return
 
+	AudioManager.play_win()
 	var winner := config.player_at_seat(ranking[0])
 	var hero := CenterContainer.new()
 	var preview := PawnPreview.new(winner.seat)

@@ -54,8 +54,10 @@ func _on_dice_pressed() -> void:
 		return
 	_busy = true
 	_stop_dice_pulse()
+	AudioManager.play_dice_roll()
 	var events := local_match.roll()
 	await _animate_dice(local_match.state.last_roll)
+	AudioManager.play_dice_land(local_match.state.last_roll)
 	await _play_events(events)
 	_busy = false
 	_after_events()
@@ -115,13 +117,16 @@ func _play_events(events: Array[GameEvent]) -> void:
 		var d := event.data
 		match event.type:
 			GameEvent.Type.PAWN_MOVED:
+				AudioManager.play_pawn_step()
 				await board.animate_move(d["seat"], d["pawn"], d["from"], d["to"])
 			GameEvent.Type.PAWN_CAPTURED:
 				await _play_capture(d["seat"], d["pawn"], d["victim_seat"], d["victim_pawn"])
 			GameEvent.Type.PAWN_FINISHED:
+				AudioManager.play_pawn_home()
 				_show_banner("Pawn home!", Palette.seat_color(d["seat"]))
 				await _wait(0.4)
 			GameEvent.Type.PLAYER_FINISHED:
+				AudioManager.play_win()
 				_show_banner("%s brought all pawns home!" % _name(d["seat"]), Palette.seat_color(d["seat"]))
 				for pawn in BoardLayout.PAWNS_PER_PLAYER:
 					CaptureAnimator.celebrate(board, board.pawn_node(d["seat"], pawn), board.cell_size())
@@ -145,6 +150,7 @@ func _play_capture(seat: int, pawn: int, victim_seat: int, victim_pawn: int) -> 
 	var victim := board.pawn_node(victim_seat, victim_pawn)
 	if attacker == null or victim == null:
 		return
+	AudioManager.play_capture()
 	last_capture_style = CaptureAnimator.pick_style(_rng, last_capture_style)
 	captures_played += 1
 	_show_banner("%s captured %s!" % [_name(seat), _name(victim_seat)], Palette.seat_color(seat))
