@@ -19,6 +19,6 @@ func test_audio_settings_can_be_muted_and_restored() -> void:
 	AudioManager.set_sfx_enabled(false)
 	assert_false(AudioManager.sfx_enabled, "mute disables sound effects")
 	AudioManager.set_sfx_volume(0.4)
-	assert_almost_eq(AudioManager.sfx_volume, 0.4, 0.001, "volume is clamped and applied")
+	assert_true(absf(AudioManager.sfx_volume - 0.4) < 0.001, "volume is clamped and applied")
 	AudioManager.sfx_enabled = previous_enabled
 	AudioManager.sfx_volume = previous_volume
