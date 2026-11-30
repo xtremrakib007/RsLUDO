@@ -49,7 +49,7 @@ Show this setting on the Team Play setup screen before the match starts. It is i
 
 Keep team data serializable and moves deterministic. A later online implementation must validate room membership, turn ownership, legal moves and team victory authoritatively on the server, and support reconnects and anti-cheat checks. This is an architectural constraint, not a deliverable of the offline release.
 
-## Acceptance criteria
+## Current implementation status\n\nThe first offline implementation is now present in the feature branch: Team Ludo is registered as a separate mode, setup allows custom 2+2 seat teams and a pre-game Friendly Kill toggle, the rules protect teammates when disabled, team victory waits for all eight pawns, and the match HUD/results/history include team information. Bot scoring penalizes optional teammate captures. This status is code-level only; Godot headless tests and Android device verification remain required.\n\n## Acceptance criteria
 
 1. Classic mode regression tests continue to pass.
 2. A four-player Team Play match cannot start without two players on each team.
