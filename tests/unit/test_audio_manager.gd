@@ -3,7 +3,7 @@ extends "res://tests/test_case.gd"
 ## relying on imported files, and mute/volume settings must remain controllable.
 
 func test_all_game_effects_build_valid_wav_streams() -> void:
-	var effects := ["ui", "dice_roll", "dice_land", "step", "capture", "home", "ladder", "snake", "win"]
+	var effects := ["ui", "dice_roll", "dice_land", "step", "capture_start", "capture_zap", "capture_slash", "capture_bonk", "capture_poof", "capture_launch", "step_land", "home", "ladder", "snake", "win"]
 	for effect in effects:
 		var stream: AudioStreamWAV = AudioManager._build_stream(effect)
 		assert_true(stream != null, "%s stream exists" % effect)
