@@ -9,6 +9,11 @@ var _bots: int = 0
 var _options: Dictionary = {}
 var _bot_row: HBoxContainer
 var _bot_options: Dictionary = {}
+var _team_by_seat: Dictionary = {0: 0, 2: 0, 1: 1, 3: 1}
+var _team_buttons: Dictionary = {}
+var _friendly_kill := true
+var _friendly_enabled: Button
+var _friendly_disabled: Button
 
 
 func build() -> void:
@@ -27,14 +32,20 @@ func build() -> void:
 	about.add_child(about_row)
 	content.add_child(about)
 
-	content.add_child(UIKit.section_label("How many players?"))
-	var options_row := HBoxContainer.new()
-	options_row.add_theme_constant_override("separation", 18)
-	for count in MatchConfig.SUPPORTED_PLAYER_COUNTS:
-		var option := _count_option(count)
-		options_row.add_child(option)
-		_options[count] = option
-	content.add_child(options_row)
+	if _mode.id == TeamLudoMode.ID:
+		_count = 4
+		content.add_child(UIKit.section_label("Team match · 4 players"))
+		content.add_child(UIKit.label("Two teams of two. Each player controls their own four pawns.", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+		_add_team_setup()
+	else:
+		content.add_child(UIKit.section_label("How many players?"))
+		var options_row := HBoxContainer.new()
+		options_row.add_theme_constant_override("separation", 18)
+		for count in MatchConfig.SUPPORTED_PLAYER_COUNTS:
+			var option := _count_option(count)
+			options_row.add_child(option)
+			_options[count] = option
+		content.add_child(options_row)
 
 	content.add_child(UIKit.section_label("How many are computer players?"))
 	_bot_row = HBoxContainer.new()
@@ -48,6 +59,87 @@ func build() -> void:
 	var next := UIKit.button("Continue")
 	next.pressed.connect(_continue)
 	content.add_child(next)
+
+
+func _add_team_setup() -> void:
+	content.add_child(UIKit.section_label("Choose teams"))
+	var team_card := UIKit.card()
+	var team_list := VBoxContainer.new()
+	team_list.add_theme_constant_override("separation", 12)
+	for seat in [0, 1, 2, 3]:
+		var row := HBoxContainer.new()
+		var player_label := UIKit.label("%s Player" % Palette.seat_name(seat), 25, Palette.TEXT)
+		player_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(UIKit.color_dot(Palette.seat_color(seat), 28))
+		row.add_child(player_label)
+		var team_button := UIKit.button("", UIKit.ButtonKind.SECONDARY, 92)
+		team_button.pressed.connect(_toggle_team.bind(seat))
+		row.add_child(team_button)
+		team_list.add_child(row)
+		_team_buttons[seat] = team_button
+	team_card.add_child(team_list)
+	content.add_child(team_card)
+	var randomize := UIKit.button("Randomize Teams", UIKit.ButtonKind.SECONDARY)
+	randomize.pressed.connect(_randomize_teams)
+	content.add_child(randomize)
+	_refresh_team_buttons()
+	content.add_child(UIKit.section_label("Friendly Kill"))
+	content.add_child(UIKit.label("Choose whether teammates can capture each other's pawns. This setting cannot change after the match starts.", 22, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var friendly_row := HBoxContainer.new()
+	friendly_row.add_theme_constant_override("separation", 12)
+	_friendly_enabled = UIKit.button("Enabled", UIKit.ButtonKind.SECONDARY)
+	_friendly_disabled = UIKit.button("Disabled", UIKit.ButtonKind.SECONDARY)
+	_friendly_enabled.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_friendly_disabled.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_friendly_enabled.pressed.connect(_set_friendly_kill.bind(true))
+	_friendly_disabled.pressed.connect(_set_friendly_kill.bind(false))
+	friendly_row.add_child(_friendly_enabled)
+	friendly_row.add_child(_friendly_disabled)
+	content.add_child(friendly_row)
+	_refresh_friendly_buttons()
+
+
+func _toggle_team(seat: int) -> void:
+	_team_by_seat[seat] = 1 - int(_team_by_seat.get(seat, 0))
+	_refresh_team_buttons()
+
+
+func _randomize_teams() -> void:
+	var seats: Array[int] = [0, 1, 2, 3]
+	seats.shuffle()
+	_team_by_seat = {seats[0]: 0, seats[1]: 0, seats[2]: 1, seats[3]: 1}
+	_refresh_team_buttons()
+
+
+func _refresh_team_buttons() -> void:
+	var counts := [0, 0]
+	for seat in [0, 1, 2, 3]:
+		var team_id := int(_team_by_seat.get(seat, -1))
+		if team_id in [0, 1]:
+			counts[team_id] += 1
+		var button: Button = _team_buttons[seat]
+		button.text = "Team A" if team_id == 0 else "Team B"
+		var color := Palette.ACCENT if team_id == 0 else Palette.CLASSIC_ACCENT
+		UIKit.style_button(button, Color(color, 0.2), Palette.TEXT, 3, 24, color)
+	if _team_buttons.size() == 4:
+		var valid := counts[0] == 2 and counts[1] == 2
+		# The Continue button is validated again on submit; this label gives immediate feedback.
+		if not valid:
+			show_toast("Assign exactly two players to each team.")
+
+
+func _set_friendly_kill(enabled: bool) -> void:
+	_friendly_kill = enabled
+	_refresh_friendly_buttons()
+
+
+func _refresh_friendly_buttons() -> void:
+	if _friendly_enabled == null or _friendly_disabled == null:
+		return
+	for pair in [[_friendly_enabled, true], [_friendly_disabled, false]]:
+		var button: Button = pair[0]
+		var selected: bool = pair[1] == _friendly_kill
+		UIKit.style_button(button, Color(Palette.ACCENT, 0.2) if selected else Palette.PANEL, Palette.TEXT, 3 if selected else 2, 24, Palette.ACCENT if selected else Palette.PANEL_BORDER)
 
 
 func _count_option(count: int) -> Button:
@@ -119,6 +211,15 @@ func _refresh_options() -> void:
 
 func _continue() -> void:
 	AppState.match_config = MatchConfig.create(_mode.id, _count, _bots)
+	if AppState.match_config == null:
+		show_toast("Could not create this match.")
+		return
+	if _mode.id == TeamLudoMode.ID:
+		AppState.match_config.team_by_seat = _team_by_seat.duplicate(true)
+		AppState.match_config.friendly_kill = _friendly_kill
+		if not AppState.match_config.validate_team_setup():
+			show_toast("Assign exactly two players to each team.")
+			return
 	SceneRouter.goto("board_select" if _mode.has_board_choice else "lobby")
 
 
