@@ -6,7 +6,7 @@ extends RefCounted
 ##   3. a random attack with charge-up, impact flash, shockwave, debris and board shake:
 ##      toy blaster (ZAP!), sword combo (SWISH!), hammer smash (BONK!) or magic wand (POOF!)
 ##   4. a short freeze on impact, then the opponent is knocked flying, spinning, back
-##      to its base while the camera zooms out, with a big K.O.!
+##      to its base while the camera zooms out, with no text popup.
 ## celebrate() is the attacker's happy jump afterwards. Family-friendly: no blood.
 
 enum Style { BLASTER, SWORD, HAMMER, WAND }
@@ -79,7 +79,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			tween.tween_property(attacker, "position", centre - gap, 0.18)
 			_effect(host, CaptureEffect.Kind.FLASH, attacker.hand_position(), attacker.hand_position(), Color.WHITE, cell * 0.6, "", 0.2)
 			await _effect(host, CaptureEffect.Kind.BEAM, attacker.hand_position(), target, beam_color, cell, "", 0.35)
-			_impact(host, target, beam_color, cell, "ZAP!", 1.0)
+			_impact(host, target, beam_color, cell, "", 1.0)
 		Style.SWORD:
 			_effect(host, CaptureEffect.Kind.SPEEDLINES, centre, centre, Color.WHITE, cell, "", 0.4)
 			tween = host.create_tween()
@@ -94,7 +94,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 				_run(host, slash, 0.3)
 				_shake(host, 0.012, 0.12)
 				await tween.finished
-			_impact(host, target, Color("ffe066"), cell, "SWISH!", 0.8)
+			_impact(host, target, Color("ffe066"), cell, "", 0.8)
 			tween = host.create_tween()
 			tween.tween_property(attacker, "position", centre - gap, 0.15)
 		Style.HAMMER:
@@ -108,7 +108,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			attacker.squash = Vector2.ONE
 			victim.squash = Vector2(1.7, 0.3)
 			_effect(host, CaptureEffect.Kind.SHOCKWAVE, victim.position, victim.position, Color("ffcf70"), cell * 1.2, "", 0.5)
-			_impact(host, target, Color("ff9f43"), cell, "BONK!", 1.3)
+			_impact(host, target, Color("ff9f43"), cell, "", 1.3)
 		_:
 			tween = host.create_tween()
 			tween.tween_property(attacker, "prop_angle", 0.6, 0.3).from(-0.6).set_trans(Tween.TRANS_SINE)
@@ -116,10 +116,11 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			await _effect(host, CaptureEffect.Kind.CHARGE, attacker.hand_position(), attacker.hand_position(), Color("d9a7ff"), cell, "", 0.3)
 			await _effect(host, CaptureEffect.Kind.SPARKLES, attacker.hand_position(), target, Color.WHITE, cell, "", 0.4)
 			_effect(host, CaptureEffect.Kind.POOF, target, target, Color.WHITE, cell * 1.3, "", 0.7)
-			_impact(host, target, Color("d9a7ff"), cell, "POOF!", 0.9)
+			_impact(host, target, Color("d9a7ff"), cell, "", 0.9)
 
 	# 4. Freeze for a beat, opponent reacts, then gets knocked flying home.
-	victim.knocked_out = true
+	victim.knocked_out = false
+	victim.dizzy = true
 	var base := victim.position
 	tween = host.create_tween()
 	tween.tween_property(victim, "squash", Vector2(1.3, 0.65), 0.05)
@@ -127,6 +128,14 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 	for i in 4:
 		tween.tween_property(victim, "position", base + Vector2(cell * 0.1 * (1 if i % 2 == 0 else -1), 0), 0.04)
 	tween.tween_property(victim, "squash", Vector2.ONE, 0.1)
+	await tween.finished
+
+	# Show the character toppling onto its side before it returns to base.
+	var fall_direction := -1.0 if victim.position.x > attacker.position.x else 1.0
+	tween = host.create_tween()
+	tween.tween_property(victim, "rotation", fall_direction * PI * 0.48, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(victim, "squash", Vector2(1.18, 0.82), 0.18)
+	tween.tween_interval(0.38)
 	await tween.finished
 
 	tween = host.create_tween().set_parallel()
@@ -144,7 +153,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 static func knockback(host: Control, pawn: PawnToken, home: Vector2, cell: float, zoom_out: bool) -> void:
 	AudioManager.play_capture_launch()
 	var start := pawn.position
-	_effect(host, CaptureEffect.Kind.BURST, start + Vector2(0, -cell), start + Vector2(0, -cell), Color("ff5d5d"), cell * 2.2, "K.O.!", 1.0)
+	_effect(host, CaptureEffect.Kind.BURST, start + Vector2(0, -cell), start + Vector2(0, -cell), Color("ff5d5d"), cell * 2.2, "", 1.0)
 	var flight := host.create_tween().set_parallel()
 	pawn.fly_start = start
 	pawn.fly_end = home
