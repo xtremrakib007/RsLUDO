@@ -67,7 +67,10 @@ func _process(delta: float) -> void:
 	_time += delta
 	if highlighted:
 		lift = absf(sin(_time * 4.5)) * radius * 0.3
-	queue_redraw()
+		queue_redraw()
+	elif _walking() or absf(lift) > 0.01 or arm_raise > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or squash.distance_to(Vector2.ONE) > 0.01:
+		# Static pawns do not redraw every frame. Only animated poses need a fresh draw.
+		queue_redraw()
 
 
 ## Hop curve for one step: t goes 0 -> 1 over the step.
@@ -113,9 +116,7 @@ func _stride() -> float:
 func _body_transform() -> Transform2D:
 	var r := radius
 	var bob := 0.0
-	if lift == 0.0 and not _walking():
-		bob = sin(_time * 2.4) * r * 0.03
-	elif _walking():
+	if _walking():
 		bob = -absf(sin(walk_t * TAU)) * r * 0.06
 	var lean := 0.16 * facing if _walking() else 0.0
 	return Transform2D(lean, Vector2(facing * squash.x, squash.y), 0.0, Vector2(0, r * 0.95 - lift + bob))
