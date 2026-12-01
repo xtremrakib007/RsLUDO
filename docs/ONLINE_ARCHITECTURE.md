@@ -12,7 +12,9 @@ The current game is offline-first. Online play, social accounts, tournaments, an
 - Reconnection to the same match after temporary network loss.
 - Durable match history and player profiles.
 - System-admin-created tournaments, registration, check-in, brackets, verified results, spectator mode, and admin tools.
-- Configurable entry fees and cash/non-cash prizes as a compliance-gated capability, with verified payments, transparent prize breakdowns, refunds, finance approval, payout records, and audit logs.
+- Both cash and physical/non-cash prizes (including vouchers/gift cards), configurable per winning position.
+- Multi-currency support with country-approved currency/payment configurations; each tournament has one official settlement currency, with explicit conversion quotes and immutable FX snapshots for players paying in another supported currency.
+- Verified payments, transparent prize breakdowns, refunds, physical-prize fulfillment/shipping tracking, finance approval, payout records, per-currency ledgers, and audit logs.
 - Tournament livestreams to the official RsLUDO Facebook Page, with an OBS/RTMPS fallback.
 
 ## Non-negotiables
