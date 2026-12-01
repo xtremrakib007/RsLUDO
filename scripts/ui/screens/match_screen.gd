@@ -1,8 +1,7 @@
 class_name MatchScreen
 extends BaseScreen
-## Shared parts of an offline match screen: header, player panels, dice panel,
-## message banner and the pause menu. Ludo and Snakes & Ladders extend this and
-## add their own board and turn flow. Offline matches can be paused.
+## Shared match HUD: player panels, dice prompt and message banner.
+## Ludo and Snakes & Ladders extend this and add their own board and turn flow.
 
 
 var _config: MatchConfig
@@ -15,7 +14,6 @@ var _dice_pulse: Tween
 var _dice_slots: Dictionary = {}
 var _dice_seat: int = -1
 var _dice_moving := false
-var _turn_label: Label
 var _hint_label: Label
 var _panels: Dictionary = {}
 var _status_labels: Dictionary = {}
@@ -35,9 +33,6 @@ func _setup_match(default_mode_id: String) -> void:
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
-	var pause := IconButton.new(IconButton.Icon.PAUSE)
-	pause.pressed.connect(_toggle_pause)
-	header.add_child(pause)
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titles.add_child(UIKit.title(_mode.title, 30))
@@ -51,7 +46,6 @@ func _finish_setup() -> void:
 	# The dice floats above the layout so it can fly between players.
 	add_child(_dice_button)
 	_build_banner()
-	_build_pause_menu()
 
 
 func _subtitle() -> String:
@@ -112,19 +106,14 @@ func _player_panel(seat: int) -> Control:
 ## Highlights the current player and updates each panel's status line.
 func _refresh_panels(current_seat: int, game_over: bool) -> void:
 	var player := _config.player_at_seat(current_seat)
-	_turn_label.text = "%s's turn" % player.display_name
-	_turn_label.add_theme_color_override("font_color", player.color().lightened(0.25))
-	_dice.body_color = player.color()
-	_dice.pip_color = Color.WHITE
+	# Keep the dice neutral; do not advertise the active seat with turn-colour UI.
+	_dice.body_color = Color("f5f7ff")
+	_dice.pip_color = Color("28345f")
 	if current_seat != _dice_seat:
 		_move_dice_to(current_seat)
 	for seat in _panels:
 		var panel: PanelContainer = _panels[seat]
-		var color := Palette.seat_color(seat)
-		if seat == current_seat and not game_over:
-			panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color(color, 0.22), 18, color, 3, 8))
-		else:
-			panel.add_theme_stylebox_override("panel", UIKit.flat_style(Palette.PANEL, 18, Palette.PANEL_BORDER, 1, 8))
+		panel.add_theme_stylebox_override("panel", UIKit.flat_style(Palette.PANEL, 18, Palette.PANEL_BORDER, 1, 8))
 		(_status_labels[seat] as Label).text = _panel_status(seat)
 
 
@@ -140,7 +129,7 @@ func _name(seat: int) -> String:
 
 # --- Dice ---------------------------------------------------------------
 
-## The turn/hint card. The dice itself floats beside the current player's card.
+## The action prompt and dice. No active-player colour or turn banner is shown.
 func _dice_panel() -> Control:
 	var panel := UIKit.card(Palette.PANEL, 22, 12)
 	var row := HBoxContainer.new()
@@ -148,11 +137,7 @@ func _dice_panel() -> Control:
 	var texts := VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
-	_turn_label = UIKit.title("", 26)
-	_turn_label.clip_text = true
-	_turn_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	texts.add_child(_turn_label)
-	_hint_label = UIKit.label("", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_hint_label = UIKit.label("", 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
 	texts.add_child(_hint_label)
 	row.add_child(texts)
 
@@ -321,7 +306,7 @@ func _build_pause_menu() -> void:
 
 
 func is_paused() -> bool:
-	return _pause_layer.visible
+	return false
 
 
 func _toggle_pause() -> void:
@@ -337,4 +322,4 @@ func _toggle_pause() -> void:
 
 
 func handle_back() -> void:
-	_toggle_pause()
+	SceneRouter.goto("home")
