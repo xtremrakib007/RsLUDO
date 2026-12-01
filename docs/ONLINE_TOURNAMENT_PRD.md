@@ -49,8 +49,8 @@ Turn RsLUDO from an offline pass-and-play game into a safe, reliable social Ludo
 - The server generates dice rolls, validates moves, handles captures, extra turns, timeouts, and final ranking. Clients send intents only.
 - A player cannot choose or alter dice values, pawn positions, match results, tournament standings, or rewards.
 - Use server-side turn timers, reconnect grace period, and documented timeout policy.
-- Start with casual matchmaking; do not add wagering, cash prizes, paid entry, or purchasable competitive advantage.
 - Keep casual queue and tournament queue separate.
+- Paid-entry and real-world prize tournaments are a separately compliance-gated feature. Do not enable them in production merely because the backend supports the fields; see the tournament compliance gate below.
 
 ### Acceptance criteria
 - Cancelled queue never starts a match.
@@ -79,13 +79,40 @@ Turn RsLUDO from an offline pass-and-play game into a safe, reliable social Ludo
 ### Tournament lifecycle
 Draft → Scheduled → Registration Open → Check-in → In Progress → Completed / Cancelled.
 
+### Tournament ownership and creation
+- Tournaments are created, scheduled, published, paused, cancelled, and finalized by authorized RsLUDO system administrators in the admin console.
+- Players can browse, register, pay an approved entry fee (only where enabled), check in, compete, and view results. Players cannot create public prize tournaments.
+- Admin roles: Super Admin (financial settings and final approval), Tournament Admin (create/manage events within assigned limits), Finance Admin (reconcile fees/refunds/prizes), Moderator (reports/disputes), Broadcaster (stream controls). Enforce least privilege and dual approval for high-value prize changes or payouts.
+
 ### Tournament configuration
 - Name, description, cover art, organizer, ruleset, mode, format.
 - Start time stored in UTC and displayed in each player's local time.
 - Registration open/close time, capacity, eligibility, check-in window.
 - Bracket seeding policy, match deadline, turn timeout, disconnect grace period.
 - Spectator policy, broadcast enabled/disabled, published broadcast link.
-- Optional non-monetary badges/points only; no entry fees, betting, or cash-out.
+- Entry fee amount/currency, tax/processing fee disclosure, payment deadline, prize pool source, prize breakdown by rank, sponsor contribution, platform/organizer fee if legally permitted, refund policy, payout method, payout deadline, and unclaimed-prize policy.
+- Admin must publish the complete official rules and prize terms before registration opens. Lock financial terms once the first paid registration is accepted; any later change requires cancellation/refund and a new event.
+- Clearly distinguish player-funded prize pool from sponsor-funded prizes. Do not imply the entire entry fee is awarded if fees, taxes, or costs are deducted.
+
+### Paid entry and prize lifecycle (compliance-gated)
+1. Admin creates a draft event and enters the fee, currency, capacity, prize funding source, rank-based prize amounts, dates, eligibility, and rules.
+2. A second authorized admin reviews the event, compliance status, payout funding, and published terms before opening registration.
+3. Player sees total payable amount, currency, payment provider, refund/no-show rules, prize distribution, eligibility, and event rules before confirming.
+4. Payment is processed by an approved payment provider. The backend verifies signed payment webhooks and records an immutable transaction reference; never trust a client success screen.
+5. Registration is confirmed only after server-side payment verification. Idempotency prevents duplicate charges/entries.
+6. Keep collected funds and prize liabilities separately accounted for. Do not represent an in-game balance as a bank account or transferable wallet. Do not use player funds for operating expenses.
+7. After server-verified results and dispute window close, Finance Admin approves prize payouts. Record recipient verification, payout provider reference, amount, currency, status, timestamps, and audit trail.
+8. If the tournament is cancelled, not run, or materially changed, apply the published refund policy and payment-provider reversal process. Reconcile partial refunds, failed payments, chargebacks, and unclaimed prizes.
+9. Provide downloadable statements for each tournament: entries, fees, provider charges, sponsor contributions, prize liability, payouts, refunds, and net balance.
+
+### Compliance gate — must pass before enabling real-money tournaments
+- **Malaysia legal review:** Obtain written advice from Malaysian counsel on whether paid entry to a Ludo tournament with cash or money's-worth prizes is lawful, and whether any permit, licence, age restriction, tax, consumer, payment-services, or other obligations apply. Ludo uses dice (chance) together with player decisions (skill); do not assume that calling it an esports skill contest automatically removes gaming-law risk.
+- **Google Play distribution:** Google's current Real-Money Gambling, Games, and Contests policy says it does not allow other game apps to accept money (including purchased in-app items) for an opportunity to win real-world monetary or physical prizes, except narrowly specified programs/pilots. It also treats calls to action and tournament payment/winnings management as prohibited examples. Therefore, do **not** expose paid-entry/cash-prize registration, payment, prize wallet, or payout flows in the Google Play build unless Google confirms in writing that the exact product and territory qualify and approves the app. A legal opinion alone does not override Google Play policy.
+- **Territory controls:** Paid tournaments default OFF globally. Enable only per country/region after written legal approval, payment-provider approval, platform distribution approval, and documented admin sign-off. Enforce server-side country eligibility and age checks; do not rely on hiding UI.
+- **Payment and custody:** Use a payment provider that explicitly approves this business model and territory. Obtain advice on whether collecting, holding, splitting, or paying out participant funds requires additional authorization. Do not build an internal cash wallet, peer-to-peer transfer, or pooled-funds custody system before that review.
+- **Fairness and integrity:** Server-authoritative dice/moves, anti-cheat monitoring, published seeding and tie-break rules, independent result audit, appeal window, and payout only after results are final.
+- **Transparency:** Display full entry fee, any taxes/fees, prize amounts, number of winners, sponsor contribution, refund conditions, payout timing, eligibility, and dispute process before payment. No hidden deductions or guaranteed prize claims without funded reserves.
+- **Launch-safe default:** Support admin-created free-entry tournaments first. Paid entry and money/value prizes remain disabled until every compliance gate is passed. Sponsor-funded non-cash recognition can be considered separately, subject to local law and platform policy.
 
 ### Player flow
 - Browse and filter tournaments.
@@ -105,11 +132,16 @@ Draft → Scheduled → Registration Open → Check-in → In Progress → Compl
 - Roles: owner, tournament admin, moderator, broadcaster (least privilege).
 
 ### Acceptance criteria
+- Only authorized system administrators can create and publish official tournaments.
 - A player cannot register twice or enter after registration closes.
+- Paid registration is disabled by default and fails closed when country, age, platform, payment-provider, or legal approval is missing or expired.
+- A player cannot be marked registered until the server verifies payment; duplicate webhook deliveries cannot create duplicate entries.
+- Prize amounts and funding source are locked at registration opening; changes trigger the published cancellation/refund workflow.
 - Bracket advancement uses verified server match results only.
-- Every admin change is audit logged.
-- Tournament state survives server restart.
-- Cancellation and no-show policies are visible before registration.
+- Prize payout requires final results, closed dispute window, finance approval, and a recorded payout-provider reference.
+- Every admin, payment, refund, and payout action is audit logged.
+- Tournament state and financial ledger survive server restart and are reconciled against provider reports.
+- Cancellation, no-show, chargeback, and refund policies are visible before registration.
 
 ## 6. Spectator mode and official Facebook Live
 
@@ -186,5 +218,5 @@ Do not start with tournaments or live broadcasting before authoritative matches,
 - Supply Google OAuth / Android package signing configuration through secure setup, not chat or Git.
 - Create Meta developer app and confirm the official Facebook Page admin who will authorize it.
 - Confirm the official Page name and whether tournament streams should be public by default.
-- Confirm tournament types and whether tournaments are free-entry only (recommended for launch).
+- Confirm tournament formats, entry-fee currencies, prize types (cash or non-cash), and launch countries. Paid entry/prizes remain disabled until legal, Google Play, and payment-provider approvals are documented.
 - Confirm whether to launch Classic Ludo first and defer Snakes & Ladders online.
