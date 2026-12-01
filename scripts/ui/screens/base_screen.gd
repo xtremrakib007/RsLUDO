@@ -36,7 +36,19 @@ func _ready() -> void:
 	resized.connect(_fit_layout)
 	_fit_layout()
 	build()
+	_apply_visual_density(content)
 
+
+## Shrinks authored UI dimensions consistently so phones do not feel oversized.
+func _apply_visual_density(node: Node) -> void:
+	for child in node.get_children():
+		if child is Control:
+			var control := child as Control
+			if control.custom_minimum_size != Vector2.ZERO:
+				control.custom_minimum_size *= UIKit.DENSITY
+			if control.has_theme_font_size_override("font_size"):
+				control.add_theme_font_size_override("font_size", maxi(11, roundi(control.get_theme_font_size("font_size") * UIKit.DENSITY)))
+		_apply_visual_density(child)
 
 func _fit_layout() -> void:
 	if _margin == null or size.x <= 0.0:
