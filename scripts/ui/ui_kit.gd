@@ -104,10 +104,10 @@ static func _scale_to(control: Control, target: float) -> void:
 static func card(bg: Color = Palette.PANEL, radius: int = 28, padding: int = 24) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := flat_style(bg, radius, Palette.PANEL_BORDER, 1, roundi(padding * DENSITY))
-\tstyle.shadow_color = Color(0, 0, 0, 0.18)
-\tstyle.shadow_size = 8
-\tstyle.shadow_offset = Vector2(0, 3)
-\tpanel.add_theme_stylebox_override("panel", style)
+	style.shadow_color = Color(0, 0, 0, 0.18)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0, 3)
+	panel.add_theme_stylebox_override("panel", style)
 	return panel
 
 
