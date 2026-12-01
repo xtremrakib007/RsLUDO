@@ -2,16 +2,16 @@ class_name Palette
 extends RefCounted
 ## All colours in one place so the look can be re-skinned later.
 
-const BG_TOP := Color("1f3184")
-const BG_BOTTOM := Color("0d1333")
-const PANEL := Color(1, 1, 1, 0.08)
-const PANEL_STRONG := Color(1, 1, 1, 0.13)
-const PANEL_BORDER := Color(1, 1, 1, 0.16)
+const BG_TOP := Color("17264f")
+const BG_BOTTOM := Color("090f22")
+const PANEL := Color("182544")
+const PANEL_STRONG := Color("24365c")
+const PANEL_BORDER := Color("34476d")
 const OVERLAY := Color(0.02, 0.03, 0.08, 0.78)
 const TEXT := Color("f5f7ff")
-const TEXT_MUTED := Color("aab3d9")
+const TEXT_MUTED := Color("b8c5df")
 const TEXT_DARK := Color("1d2240")
-const ACCENT := Color("ffc531")
+const ACCENT := Color("f5c45e")
 const CLASSIC_ACCENT := Color("4f6bff")
 const SNAKE_ACCENT := Color("27a85a")
 const SNAKE_BODY := Color("49c26b")
