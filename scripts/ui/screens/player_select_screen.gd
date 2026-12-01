@@ -34,8 +34,7 @@ func build() -> void:
 	content.add_child(options_row)
 	_refresh_options()
 
-	content.add_child(UIKit.label("Play locally with friends or add computer-controlled bot players in the lobby.", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
-	content.add_child(UIKit.spacer())
+	content.add_child(UIKit.label("Play locally with friends or add computer-controlled bot players in the lobby.", 19, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 	var next := UIKit.button("Continue")
 	next.pressed.connect(_continue)
@@ -44,7 +43,7 @@ func build() -> void:
 
 func _count_option(count: int) -> Button:
 	var option := Button.new()
-	option.custom_minimum_size = Vector2(0, 230)
+	option.custom_minimum_size = Vector2(0, 150)
 	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	option.focus_mode = Control.FOCUS_NONE
 	var box := VBoxContainer.new()
@@ -52,13 +51,13 @@ func _count_option(count: int) -> Button:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", 10)
 	option.add_child(box)
-	box.add_child(UIKit.title("%d Players" % count, 40, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	box.add_child(UIKit.label(COUNT_SUBTITLES[count], 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	box.add_child(UIKit.title("%d Players" % count, 30, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	box.add_child(UIKit.label(COUNT_SUBTITLES[count], 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var dots := HBoxContainer.new()
 	dots.alignment = BoxContainer.ALIGNMENT_CENTER
 	dots.add_theme_constant_override("separation", 10)
 	for seat in MatchConfig.seats_for_count(count):
-		dots.add_child(UIKit.color_dot(Palette.seat_color(seat), 34))
+		dots.add_child(UIKit.color_dot(Palette.seat_color(seat), 26))
 	box.add_child(dots)
 	UIKit.ignore_mouse_recursive(option)
 	UIKit.add_press_feedback(option)
