@@ -41,7 +41,10 @@ func build() -> void:
 	rules_card.add_child(rules_column)
 	content.add_child(rules_card)
 
-	var start := UIKit.button("Start Match", UIKit.ButtonKind.PRIMARY, 76)
+	var start := UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 88)
+	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	start.add_theme_font_size_override("font_size", 30)
+	UIKit.style_button(start, Color("ffd12f"), Color("182044"), 2, 22, Color("fff0a8"))
 	start.pressed.connect(_start)
 	content.add_child(start)
 
@@ -71,9 +74,11 @@ func _player_row(index: int, player: LudoPlayer) -> Control:
 	fields.add_child(edit)
 	_name_edits.append(edit)
 	row.add_child(fields)
-	var kind := UIKit.button("BOT" if player.is_bot() else "HUMAN", UIKit.ButtonKind.SECONDARY, 58)
-	kind.custom_minimum_size = Vector2(92, 58)
-	kind.add_theme_font_size_override("font_size", 17)
+	var kind := UIKit.button("BOT" if player.is_bot() else "HUMAN", UIKit.ButtonKind.SECONDARY, 66)
+	kind.custom_minimum_size = Vector2(116, 66)
+	kind.size_flags_horizontal = Control.SIZE_SHRINK_END
+	kind.add_theme_font_size_override("font_size", 19)
+	UIKit.style_button(kind, Color("315cba"), Color.WHITE, 2, 18, Color("9bbcff"))
 	kind.pressed.connect(_toggle_bot.bind(index))
 	row.add_child(kind)
 	row_card.add_child(row)
