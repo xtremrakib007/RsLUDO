@@ -46,12 +46,13 @@ func play_capture() -> void:
 
 
 func play_capture_impact(style_name: String) -> void:
+	# The weapon name selects its own impact sound; it is never rendered as popup text.
 	match style_name:
-		"ZAP!":
+		"Blaster", "ZAP!":
 			_play("capture_zap", randf_range(0.96, 1.04))
-		"SWISH!":
+		"Sword", "SWISH!":
 			_play("capture_slash", randf_range(0.94, 1.06))
-		"BONK!":
+		"Hammer", "BONK!":
 			_play("capture_bonk", randf_range(0.94, 1.06))
 		_:
 			_play("capture_poof", randf_range(0.96, 1.04))

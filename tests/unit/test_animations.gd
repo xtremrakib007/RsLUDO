@@ -32,6 +32,13 @@ func test_styles_are_random_and_do_not_repeat() -> void:
 	assert_eq(seen.size(), CaptureAnimator.Style.size(), "every style gets used")
 
 
+func test_each_style_routes_to_its_matching_impact_sound() -> void:
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.BLASTER), "Blaster", "blaster uses zap sound")
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.SWORD), "Sword", "sword uses slash sound")
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.HAMMER), "Hammer", "hammer uses bonk sound")
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.WAND), "Magic wand", "wand uses magical pop sound")
+
+
 func test_each_style_has_its_own_prop() -> void:
 	var props := {}
 	for style in CaptureAnimator.Style.size():
