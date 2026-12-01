@@ -23,9 +23,7 @@ func build() -> void:
 	_rows_box.add_theme_constant_override("separation", 8)
 	content.add_child(_rows_box)
 	for i in _config.players.size():
-		var player_card := _player_row(i, _config.players[i])
-		_apply_visual_density(player_card)
-		_rows_box.add_child(player_card)
+		_rows_box.add_child(_player_row(i, _config.players[i]))
 
 	var rules_card := UIKit.card(Palette.PANEL, 22, 14)
 	var rules_column := VBoxContainer.new()
@@ -106,7 +104,9 @@ func _rebuild_rows() -> void:
 		child.queue_free()
 	_name_edits.clear()
 	for i in _config.players.size():
-		_rows_box.add_child(_player_row(i, _config.players[i]))
+		var player_card := _player_row(i, _config.players[i])
+		_apply_visual_density(player_card)
+		_rows_box.add_child(player_card)
 
 func _start() -> void:
 	_keep_names()
