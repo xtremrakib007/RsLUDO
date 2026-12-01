@@ -4,7 +4,7 @@ extends RefCounted
 
 enum ButtonKind { PRIMARY, SECONDARY, GHOST }
 
-static var _title_font: FontVariation
+static var _title_font: FontVariation\nconst DENSITY := 0.90
 
 
 static func flat_style(bg: Color, radius: int = 24, border: Color = Color(0, 0, 0, 0), border_width: int = 0, padding: int = 20) -> StyleBoxFlat:
@@ -30,7 +30,7 @@ static func title_font() -> FontVariation:
 static func label(text: String, font_size: int = 28, color: Color = Palette.TEXT, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, wrap: bool = false) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_font_size_override("font_size", maxi(12, roundi(font_size * DENSITY)))
 	l.add_theme_color_override("font_color", color)
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -52,10 +52,10 @@ static func section_label(text: String) -> Label:
 	return l
 
 
-static func button(text: String, kind: int = ButtonKind.PRIMARY, min_height: int = 100) -> Button:
+static func button(text: String, kind: int = ButtonKind.PRIMARY, min_height: int = 78) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(0, min_height)
+	b.custom_minimum_size = Vector2(0, roundi(min_height * DENSITY))
 	b.focus_mode = Control.FOCUS_NONE
 	var bg := Palette.ACCENT
 	var fg := Palette.TEXT_DARK
@@ -69,7 +69,7 @@ static func button(text: String, kind: int = ButtonKind.PRIMARY, min_height: int
 			bg = Color(0, 0, 0, 0)
 			fg = Palette.TEXT_MUTED
 	style_button(b, bg, fg, border_width)
-	b.add_theme_font_size_override("font_size", 30)
+	b.add_theme_font_size_override("font_size", 23)
 	b.add_theme_font_override("font", title_font())
 	add_press_feedback(b)
 	return b
@@ -102,13 +102,13 @@ static func _scale_to(control: Control, target: float) -> void:
 
 static func card(bg: Color = Palette.PANEL, radius: int = 28, padding: int = 24) -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", flat_style(bg, radius, Palette.PANEL_BORDER, 2, padding))
+	var style := flat_style(bg, radius, Palette.PANEL_BORDER, 1, roundi(padding * DENSITY))\n\tstyle.shadow_color = Color(0, 0, 0, 0.18)\n\tstyle.shadow_size = 8\n\tstyle.shadow_offset = Vector2(0, 3)\n\tpanel.add_theme_stylebox_override("panel", style)
 	return panel
 
 
 static func color_dot(color: Color, diameter: float = 32.0) -> Control:
 	var dot := Control.new()
-	dot.custom_minimum_size = Vector2(diameter, diameter)
+	dot.custom_minimum_size = Vector2(diameter * DENSITY, diameter * DENSITY)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot.draw.connect(func() -> void:
 		var r := minf(dot.size.x, dot.size.y) * 0.5
