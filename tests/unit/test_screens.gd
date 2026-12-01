@@ -69,9 +69,11 @@ func test_phone_and_tablet_layouts_keep_actions_reachable() -> void:
 		AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
 		var scene: PackedScene = load(SceneRouterScript.SCREENS["lobby"])
 		var screen := scene.instantiate()
-		screen.size = viewport_size
 		tree.root.add_child(screen)
+		screen.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		screen.size = viewport_size
 		await tree.process_frame
+		screen.call("_fit_layout")
 		var scroll: ScrollContainer = screen.get("_scroll")
 		assert_not_null(scroll, "responsive screen has a scroll container")
 		if scroll != null:
