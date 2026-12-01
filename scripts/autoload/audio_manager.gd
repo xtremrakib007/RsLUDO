@@ -7,7 +7,10 @@ const SETTINGS_PATH := "user://audio.cfg"
 
 var sfx_enabled := true
 var sfx_volume := 0.85
+const MAX_AUDIO_VOICES := 8
 var _cache: Dictionary = {}
+var _players: Array[AudioStreamPlayer] = []
+var _next_voice := 0
 
 
 func _ready() -> void:
@@ -87,12 +90,24 @@ func _play(effect: String, pitch: float = 1.0) -> void:
 		return
 	if not _cache.has(effect):
 		_cache[effect] = _build_stream(effect)
-	var player := AudioStreamPlayer.new()
+	var player: AudioStreamPlayer
+	# Reuse a small voice pool instead of creating/freeing a node for every footstep.
+	for candidate in _players:
+		if not candidate.playing:
+			player = candidate
+			break
+	if player == null:
+		if _players.size() < MAX_AUDIO_VOICES:
+			player = AudioStreamPlayer.new()
+			add_child(player)
+			_players.append(player)
+		else:
+			player = _players[_next_voice % _players.size()]
+			_next_voice += 1
+			player.stop()
 	player.stream = _cache[effect]
 	player.volume_db = linear_to_db(sfx_volume) - 4.0
 	player.pitch_scale = pitch
-	player.finished.connect(player.queue_free)
-	add_child(player)
 	player.play()
 
 
