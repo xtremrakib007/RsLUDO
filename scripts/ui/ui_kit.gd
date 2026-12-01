@@ -69,7 +69,7 @@ static func button(text: String, kind: int = ButtonKind.PRIMARY, min_height: int
 			bg = Color(0, 0, 0, 0)
 			fg = Palette.TEXT_MUTED
 	style_button(b, bg, fg, border_width)
-	b.add_theme_font_size_override("font_size", 34)
+	b.add_theme_font_size_override("font_size", 30)
 	b.add_theme_font_override("font", title_font())
 	add_press_feedback(b)
 	return b
