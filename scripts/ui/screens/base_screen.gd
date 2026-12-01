@@ -125,7 +125,7 @@ func _build_background() -> void:
 		var spots := [Vector2(0.0, 0.08), Vector2(1.0, 0.22), Vector2(1.0, 0.92), Vector2(0.0, 0.78)]
 		for seat in 4:
 			var spot: Vector2 = spots[seat]
-			decor.draw_circle(spot * s, s.x * 0.32, Color(Palette.seat_color(seat), 0.09))
+			decor.draw_circle(spot * s, s.x * 0.22, Color(Palette.seat_color(seat), 0.035))
 	)
 	decor.resized.connect(decor.queue_redraw)
 	add_child(decor)
