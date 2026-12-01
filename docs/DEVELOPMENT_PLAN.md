@@ -50,7 +50,7 @@ Each phase ends with a review. The next phase starts only after approval.
 - [ ] Google, email/password, and Facebook authentication; guest account linking
 - [ ] Authoritative online Classic Ludo; random matchmaking and private friend rooms
 - [ ] Reconnect, timeout handling, match history, friends, invites, block/report
-- [ ] Tournament organizer console, registration, check-in, brackets, spectator mode
+- [ ] System-admin tournament console, registration, check-in, brackets, spectator mode, entry-fee/prize ledger and payout workflow (paid mode disabled until legal/platform/payment approval)
 - [ ] Official RsLUDO Facebook Page livestream using a server-side observer and Meta Live Video API; OBS/RTMPS fallback
 - [ ] Load, security, privacy, moderation, and cost testing before public launch
 
