@@ -14,9 +14,9 @@ func build() -> void:
 		_mode = ModeRegistry.get_mode(ClassicMode.ID)
 	add_header(_mode.title)
 
-	var about := UIKit.card()
+	var about := UIKit.card(Palette.PANEL, 24, 18)
 	var about_row := HBoxContainer.new()
-	about_row.add_theme_constant_override("separation", 22)
+	about_row.add_theme_constant_override("separation", 14)
 	about_row.add_child(ModeArt.new(_mode.id))
 	var text := UIKit.label(_mode.description, 26, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -26,6 +26,7 @@ func build() -> void:
 
 	content.add_child(UIKit.section_label("How many players?"))
 	var options_row := HBoxContainer.new()
+	options_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options_row.add_theme_constant_override("separation", 18)
 	for count in MatchConfig.SUPPORTED_PLAYER_COUNTS:
 		var option := _count_option(count)
@@ -43,7 +44,7 @@ func build() -> void:
 
 func _count_option(count: int) -> Button:
 	var option := Button.new()
-	option.custom_minimum_size = Vector2(0, 150)
+	option.custom_minimum_size = Vector2(0, 126)
 	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	option.focus_mode = Control.FOCUS_NONE
 	var box := VBoxContainer.new()

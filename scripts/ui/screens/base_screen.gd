@@ -3,9 +3,9 @@ extends Control
 ## Common responsive screen frame with a scrollable content column.
 ## Scrolling keeps every action reachable on short screens and tablets.
 
-const MAX_CONTENT_WIDTH := 900.0
+const MAX_CONTENT_WIDTH := 760.0
 const MIN_SIDE_MARGIN := 16
-const MAX_SIDE_MARGIN := 40
+const MAX_SIDE_MARGIN := 32
 
 var content: VBoxContainer
 var _margin: MarginContainer
@@ -30,13 +30,25 @@ func _ready() -> void:
 
 	content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 20)
+	content.add_theme_constant_override("separation", 16)
 	_scroll.add_child(content)
 
 	resized.connect(_fit_layout)
 	_fit_layout()
 	build()
+	_apply_visual_density(content)
 
+
+## Shrinks authored UI dimensions consistently so phones do not feel oversized.
+func _apply_visual_density(node: Node) -> void:
+	for child in node.get_children():
+		if child is Control:
+			var control := child as Control
+			if control.custom_minimum_size != Vector2.ZERO:
+				control.custom_minimum_size *= UIKit.DENSITY
+			if control.has_theme_font_size_override("font_size"):
+				control.add_theme_font_size_override("font_size", maxi(11, roundi(control.get_theme_font_size("font_size") * UIKit.DENSITY)))
+		_apply_visual_density(child)
 
 func _fit_layout() -> void:
 	if _margin == null or size.x <= 0.0:
@@ -44,12 +56,12 @@ func _fit_layout() -> void:
 	var side := clampi(int(size.x * 0.04), MIN_SIDE_MARGIN, MAX_SIDE_MARGIN)
 	if size.x > MAX_CONTENT_WIDTH:
 		side = maxi(side, int((size.x - MAX_CONTENT_WIDTH) * 0.5))
-	var vertical := clampi(int(size.y * 0.035), 16, 40)
+	var vertical := clampi(int(size.y * 0.025), 12, 28)
 	_margin.add_theme_constant_override("margin_left", side)
 	_margin.add_theme_constant_override("margin_right", side)
 	_margin.add_theme_constant_override("margin_top", vertical)
 	_margin.add_theme_constant_override("margin_bottom", vertical)
-	content.add_theme_constant_override("separation", clampi(int(size.x * 0.022), 12, 24))
+	content.add_theme_constant_override("separation", clampi(int(size.x * 0.018), 10, 18))
 
 
 func build() -> void:
@@ -62,12 +74,12 @@ func handle_back() -> void:
 
 func add_header(title_text: String, show_back: bool = true) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 12)
 	if show_back:
 		var back := IconButton.new(IconButton.Icon.BACK)
 		back.pressed.connect(handle_back)
 		row.add_child(back)
-	var heading := UIKit.title(title_text, 40)
+	var heading := UIKit.title(title_text, 34)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(heading)
@@ -79,9 +91,9 @@ func show_toast(message: String) -> void:
 	if is_instance_valid(_toast):
 		_toast.queue_free()
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color(0.04, 0.05, 0.13, 0.95), 24, Palette.PANEL_BORDER, 2, 22))
+	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("111c37"), 20, Palette.PANEL_BORDER, 1, 16))
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(UIKit.label(message, 24, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
+	panel.add_child(UIKit.label(message, 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
 	panel.anchor_left = 0.08
 	panel.anchor_right = 0.92
 	panel.anchor_top = 1.0
@@ -125,7 +137,7 @@ func _build_background() -> void:
 		var spots := [Vector2(0.0, 0.08), Vector2(1.0, 0.22), Vector2(1.0, 0.92), Vector2(0.0, 0.78)]
 		for seat in 4:
 			var spot: Vector2 = spots[seat]
-			decor.draw_circle(spot * s, s.x * 0.22, Color(Palette.seat_color(seat), 0.035))
+			decor.draw_circle(spot * s, s.x * 0.18, Color(Palette.seat_color(seat), 0.025))
 	)
 	decor.resized.connect(decor.queue_redraw)
 	add_child(decor)

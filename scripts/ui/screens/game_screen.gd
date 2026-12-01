@@ -37,8 +37,8 @@ func build() -> void:
 
 
 func _fit_board() -> void:
-	var side := minf(minf(size.x, MAX_CONTENT_WIDTH) - 48.0, size.y * 0.58)
-	board.custom_minimum_size = Vector2(0, clampf(side, 240.0, 760.0))
+	var side := minf(minf(size.x, MAX_CONTENT_WIDTH) - 40.0, size.y * 0.50)
+	board.custom_minimum_size = Vector2(0, clampf(side, 220.0, 640.0))
 
 
 func _pausable() -> Node:

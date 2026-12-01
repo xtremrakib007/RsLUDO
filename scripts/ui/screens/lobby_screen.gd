@@ -28,7 +28,7 @@ func build() -> void:
 	var rules_card := UIKit.card(Palette.PANEL, 22, 14)
 	var rules_column := VBoxContainer.new()
 	rules_column.add_theme_constant_override("separation", 8)
-	_rules_toggle = UIKit.button("Show match rules  +", UIKit.ButtonKind.GHOST, 54)
+	_rules_toggle = UIKit.button("Show match rules  +", UIKit.ButtonKind.GHOST, 48)
 	_rules_toggle.add_theme_font_size_override("font_size", 20)
 	_rules_toggle.pressed.connect(_toggle_rules)
 	rules_column.add_child(_rules_toggle)
@@ -41,9 +41,9 @@ func build() -> void:
 	rules_card.add_child(rules_column)
 	content.add_child(rules_card)
 
-	var start := UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 88)
+	var start := UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 76)
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	start.add_theme_font_size_override("font_size", 30)
+	start.add_theme_font_size_override("font_size", 25)
 	UIKit.style_button(start, Color("ffd12f"), Color("182044"), 2, 22, Color("fff0a8"))
 	start.pressed.connect(_start)
 	content.add_child(start)
@@ -57,14 +57,14 @@ func _player_row(index: int, player: LudoPlayer) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var preview := PawnPreview.new(player.seat)
-	preview.custom_minimum_size = Vector2(54, 64)
+	preview.custom_minimum_size = Vector2(46, 54)
 	row.add_child(preview)
 	var fields := VBoxContainer.new()
 	fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fields.add_theme_constant_override("separation", 3)
 	fields.add_child(UIKit.title(player.color_name().to_upper(), 17, player.color()))
 	var edit := LineEdit.new()
-	edit.custom_minimum_size = Vector2(0, 48)
+	edit.custom_minimum_size = Vector2(0, 44)
 	edit.add_theme_font_size_override("font_size", 19)
 	edit.text = player.display_name
 	edit.placeholder_text = MatchConfig.default_name(player.seat, player.control_type)
@@ -75,9 +75,9 @@ func _player_row(index: int, player: LudoPlayer) -> Control:
 	_name_edits.append(edit)
 	row.add_child(fields)
 	var kind := UIKit.button("BOT" if player.is_bot() else "HUMAN", UIKit.ButtonKind.SECONDARY, 66)
-	kind.custom_minimum_size = Vector2(116, 66)
+	kind.custom_minimum_size = Vector2(104, 58)
 	kind.size_flags_horizontal = Control.SIZE_SHRINK_END
-	kind.add_theme_font_size_override("font_size", 19)
+	kind.add_theme_font_size_override("font_size", 17)
 	UIKit.style_button(kind, Color("315cba"), Color.WHITE, 2, 18, Color("9bbcff"))
 	kind.pressed.connect(_toggle_bot.bind(index))
 	row.add_child(kind)
@@ -104,7 +104,9 @@ func _rebuild_rows() -> void:
 		child.queue_free()
 	_name_edits.clear()
 	for i in _config.players.size():
-		_rows_box.add_child(_player_row(i, _config.players[i]))
+		var player_card := _player_row(i, _config.players[i])
+		_apply_visual_density(player_card)
+		_rows_box.add_child(player_card)
 
 func _start() -> void:
 	_keep_names()

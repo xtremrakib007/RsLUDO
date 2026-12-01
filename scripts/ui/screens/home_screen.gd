@@ -32,7 +32,7 @@ func build() -> void:
 	for item in ["Profile", "Settings", "Rules", "About"]:
 		var b := UIKit.button(item, UIKit.ButtonKind.SECONDARY, 68)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 24)
+		b.add_theme_font_size_override("font_size", 21)
 		if item == "About":
 			b.pressed.connect(SceneRouter.goto.bind("about"))
 		else:
@@ -45,22 +45,22 @@ func _profile_header() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	var avatar := PawnPreview.new(0)
-	avatar.custom_minimum_size = Vector2(88, 88)
+	avatar.custom_minimum_size = Vector2(72, 72)
 	row.add_child(avatar)
 	var names := VBoxContainer.new()
 	names.alignment = BoxContainer.ALIGNMENT_CENTER
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var display_name: String = AppState.guest_name if AppState.has_profile() else "Guest"
-	names.add_child(UIKit.title(display_name, 34))
-	names.add_child(UIKit.label("Playing offline as a guest", 20, Palette.TEXT_MUTED))
+	names.add_child(UIKit.title(display_name, 30))
+	names.add_child(UIKit.label("Playing offline as a guest", 18, Palette.TEXT_MUTED))
 	row.add_child(names)
 	return row
 
 
 func _coming_soon_tile(feature: String) -> Button:
-	var tile := UIKit.button(feature, UIKit.ButtonKind.SECONDARY, 92)
+	var tile := UIKit.button(feature, UIKit.ButtonKind.SECONDARY, 78)
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tile.add_theme_font_size_override("font_size", 24)
+	tile.add_theme_font_size_override("font_size", 21)
 	tile.add_theme_color_override("font_color", Palette.TEXT_MUTED)
 	var badge := PanelContainer.new()
 	badge.add_theme_stylebox_override("panel", UIKit.flat_style(Palette.ACCENT, 12, Color(0, 0, 0, 0), 0, 6))

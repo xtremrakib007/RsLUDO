@@ -16,5 +16,12 @@ await page.screenshot({ path: `${outDir}/web_ipad_start.png` });
 await page.touchscreen.tap(384, 602);
 await page.waitForTimeout(6000);
 await page.screenshot({ path: `${outDir}/web_ipad_after_tap.png` });
+// Capture responsive home layout at common Android-phone and iPad portrait sizes.
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(800);
+await page.screenshot({ path: `${outDir}/web_phone_home.png` });
+await page.setViewportSize({ width: 1024, height: 1366 });
+await page.waitForTimeout(800);
+await page.screenshot({ path: `${outDir}/web_ipad_portrait_home.png` });
 await browser.close();
 console.log(problems.length ? `PROBLEMS:\n${problems.join('\n')}` : 'No browser errors.');
