@@ -74,7 +74,7 @@ func handle_back() -> void:
 
 func add_header(title_text: String, show_back: bool = true) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 12)
 	if show_back:
 		var back := IconButton.new(IconButton.Icon.BACK)
 		back.pressed.connect(handle_back)
@@ -137,7 +137,7 @@ func _build_background() -> void:
 		var spots := [Vector2(0.0, 0.08), Vector2(1.0, 0.22), Vector2(1.0, 0.92), Vector2(0.0, 0.78)]
 		for seat in 4:
 			var spot: Vector2 = spots[seat]
-			decor.draw_circle(spot * s, s.x * 0.22, Color(Palette.seat_color(seat), 0.035))
+			decor.draw_circle(spot * s, s.x * 0.18, Color(Palette.seat_color(seat), 0.025))
 	)
 	decor.resized.connect(decor.queue_redraw)
 	add_child(decor)
