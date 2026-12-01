@@ -41,9 +41,9 @@ func snl_match_board_title() -> String:
 
 func _fit_board() -> void:
 	var width := minf(size.x, MAX_CONTENT_WIDTH) - 48.0
-	var max_height := size.y * 0.58
+	var max_height := size.y * 0.50
 	var height := minf(width / SnlBoard.SIZE * (SnlBoard.SIZE + SnlBoardView.START_ROWS), max_height)
-	board.custom_minimum_size = Vector2(0, clampf(height, 250.0, 720.0))
+	board.custom_minimum_size = Vector2(0, clampf(height, 220.0, 620.0))
 
 
 func _pausable() -> Node:
