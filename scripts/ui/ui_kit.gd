@@ -31,7 +31,7 @@ static func title_font() -> FontVariation:
 static func label(text: String, font_size: int = 28, color: Color = Palette.TEXT, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, wrap: bool = false) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", maxi(12, roundi(font_size * DENSITY)))
+	l.add_theme_font_size_override("font_size", maxi(12, font_size))
 	l.add_theme_color_override("font_color", color)
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -56,7 +56,7 @@ static func section_label(text: String) -> Label:
 static func button(text: String, kind: int = ButtonKind.PRIMARY, min_height: int = 78) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(0, roundi(min_height * DENSITY))
+	b.custom_minimum_size = Vector2(0, min_height)
 	b.focus_mode = Control.FOCUS_NONE
 	var bg := Palette.ACCENT
 	var fg := Palette.TEXT_DARK
@@ -113,7 +113,7 @@ static func card(bg: Color = Palette.PANEL, radius: int = 28, padding: int = 24)
 
 static func color_dot(color: Color, diameter: float = 32.0) -> Control:
 	var dot := Control.new()
-	dot.custom_minimum_size = Vector2(diameter * DENSITY, diameter * DENSITY)
+	dot.custom_minimum_size = Vector2(diameter, diameter)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot.draw.connect(func() -> void:
 		var r := minf(dot.size.x, dot.size.y) * 0.5
