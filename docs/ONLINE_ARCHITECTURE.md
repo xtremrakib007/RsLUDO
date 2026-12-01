@@ -11,7 +11,8 @@ The current game is offline-first. Online play, social accounts, tournaments, an
 - Server-authoritative online Ludo: server rolls dice, validates moves, applies captures, handles timeouts, and decides results.
 - Reconnection to the same match after temporary network loss.
 - Durable match history and player profiles.
-- Tournament discovery, registration, check-in, brackets, verified results, spectator mode, and organizer tools.
+- System-admin-created tournaments, registration, check-in, brackets, verified results, spectator mode, and admin tools.
+- Configurable entry fees and cash/non-cash prizes as a compliance-gated capability, with verified payments, transparent prize breakdowns, refunds, finance approval, payout records, and audit logs.
 - Tournament livestreams to the official RsLUDO Facebook Page, with an OBS/RTMPS fallback.
 
 ## Non-negotiables
@@ -19,7 +20,7 @@ The current game is offline-first. Online play, social accounts, tournaments, an
 - **Server-authoritative.** Never trust clients for dice rolls, moves, rankings, tournament results, or rewards.
 - **Offline remains available.** Network or login failure must not block local games.
 - **No secrets in the client or repository.** OAuth secrets, Page access tokens, and stream keys stay server-side.
-- **No real-money betting or gambling.** Launch tournaments as free-entry, with non-monetary recognition only.
+- **Paid tournaments are disabled by default.** Malaysia legal review, Google Play policy approval for the exact product/territory, payment-provider approval, age/location controls, and written admin sign-off are mandatory before enabling entry fees or money/value prizes. Launch free-entry tournaments first.
 - **Privacy and safety.** Friend discovery is opt-in; provide block/report tools, moderation, account deletion, and audited organizer actions.
 - **Non-blocking networking.** Async requests, bounded retries, cancellation, reconnect handling, and timeouts; never stall the Godot main thread.
 
@@ -27,7 +28,7 @@ The current game is offline-first. Online play, social accounts, tournaments, an
 
 Use self-hosted **Nakama** as the first candidate for identity, social graph, realtime sockets, matchmaking, parties, and tournament primitives. Add custom authoritative match runtime code for Ludo. Durable tournament records, audit history, and broadcast metadata need a transactional persistence design. A separate server-side observer/compositor should create tournament broadcasts and send RTMPS to Meta.
 
-This is a recommendation for implementation, not a deployed backend. Hosting, monthly budget, and credentials must be approved and configured before production rollout.
+This is a recommendation for implementation, not a deployed backend. Hosting, monthly budget, and credentials must be approved and configured before production rollout. See the paid-entry/prize compliance gate in [ONLINE_TOURNAMENT_PRD.md](ONLINE_TOURNAMENT_PRD.md).
 
 ## Facebook Live constraints
 
