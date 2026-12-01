@@ -63,6 +63,28 @@ func test_home_has_about_button() -> void:
 	await tree.process_frame
 
 
+
+func test_phone_and_tablet_layouts_keep_actions_reachable() -> void:
+	for viewport_size in [Vector2(390, 844), Vector2(768, 1024), Vector2(1024, 1366)]:
+		AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
+		var scene: PackedScene = load(SceneRouterScript.SCREENS["lobby"])
+		var screen := scene.instantiate()
+		screen.size = viewport_size
+		tree.root.add_child(screen)
+		await tree.process_frame
+		var scroll: ScrollContainer = screen.get("_scroll")
+		assert_not_null(scroll, "responsive screen has a scroll container")
+		if scroll != null:
+			assert_eq(scroll.horizontal_scroll_mode, ScrollContainer.SCROLL_MODE_DISABLED, "horizontal overflow is disabled at %s" % viewport_size)
+			assert_true(scroll.size.x <= viewport_size.x, "content viewport stays within screen width")
+		var start_button := _find_button(screen, "START MATCH")
+		assert_not_null(start_button, "start action exists at %s" % viewport_size)
+		if start_button != null:
+			assert_true(start_button.custom_minimum_size.y <= 72.0, "primary action uses compact touch sizing")
+		screen.queue_free()
+		await tree.process_frame
+
+
 func _find_button(node: Node, button_text: String) -> Button:
 	if node is Button and (node as Button).text == button_text:
 		return node as Button
