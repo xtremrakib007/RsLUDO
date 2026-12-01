@@ -108,7 +108,8 @@ func roll_to(result: int) -> void:
 	_bounce_tween.tween_property(_holder, "position:y", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 	await _roll_tween.finished
-	await _bounce_tween.finished
+	# The bounce sequence is shorter than the tumble; snap its final resting height.
+	_holder.position.y = 0.0
 	value = target_value
 	_cube.basis = Basis(_final_rotation)
 	# Stop rendering the 3D viewport continuously while the die is idle.
