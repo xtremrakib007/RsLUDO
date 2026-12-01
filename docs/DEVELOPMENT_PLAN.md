@@ -44,6 +44,14 @@ Each phase ends with a review. The next phase starts only after approval.
 - Performance pass, safe-area insets, several screen sizes
 - Android export preset, debug APK, test on a real device
 
-## Phase 6: Online and social
+## Phase 6: Online, identity, and social (planned)
 
-See `ONLINE_ARCHITECTURE.md`. Starts only once the offline game is stable.
+- [ ] Backend foundation and staging environment (recommended: self-hosted Nakama)
+- [ ] Google, email/password, and Facebook authentication; guest account linking
+- [ ] Authoritative online Classic Ludo; random matchmaking and private friend rooms
+- [ ] Reconnect, timeout handling, match history, friends, invites, block/report
+- [ ] Tournament organizer console, registration, check-in, brackets, spectator mode
+- [ ] Official RsLUDO Facebook Page livestream using a server-side observer and Meta Live Video API; OBS/RTMPS fallback
+- [ ] Load, security, privacy, moderation, and cost testing before public launch
+
+See `ONLINE_ARCHITECTURE.md` and `ONLINE_TOURNAMENT_PRD.md`. This phase is not implemented by the offline game and requires backend hosting, provider credentials, and Meta approval before production use.
