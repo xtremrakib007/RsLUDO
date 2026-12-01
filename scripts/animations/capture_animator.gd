@@ -23,6 +23,17 @@ static func pick_style(rng: RandomNumberGenerator, previous: int = -1) -> int:
 	return style
 
 
+static func impact_sound_for(style: int) -> String:
+	match style:
+		Style.BLASTER:
+			return "Blaster"
+		Style.SWORD:
+			return "Sword"
+		Style.HAMMER:
+			return "Hammer"
+	return "Magic wand"
+
+
 static func prop_for(style: int) -> int:
 	match style:
 		Style.BLASTER:
@@ -79,7 +90,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			tween.tween_property(attacker, "position", centre - gap, 0.18)
 			_effect(host, CaptureEffect.Kind.FLASH, attacker.hand_position(), attacker.hand_position(), Color.WHITE, cell * 0.6, "", 0.2)
 			await _effect(host, CaptureEffect.Kind.BEAM, attacker.hand_position(), target, beam_color, cell, "", 0.35)
-			_impact(host, target, beam_color, cell, "", 1.0)
+			_impact(host, target, beam_color, cell, impact_sound_for(Style.BLASTER), 1.0)
 		Style.SWORD:
 			_effect(host, CaptureEffect.Kind.SPEEDLINES, centre, centre, Color.WHITE, cell, "", 0.4)
 			tween = host.create_tween()
@@ -94,7 +105,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 				_run(host, slash, 0.3)
 				_shake(host, 0.012, 0.12)
 				await tween.finished
-			_impact(host, target, Color("ffe066"), cell, "", 0.8)
+			_impact(host, target, Color("ffe066"), cell, impact_sound_for(Style.SWORD), 0.8)
 			tween = host.create_tween()
 			tween.tween_property(attacker, "position", centre - gap, 0.15)
 		Style.HAMMER:
@@ -108,7 +119,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			attacker.squash = Vector2.ONE
 			victim.squash = Vector2(1.7, 0.3)
 			_effect(host, CaptureEffect.Kind.SHOCKWAVE, victim.position, victim.position, Color("ffcf70"), cell * 1.2, "", 0.5)
-			_impact(host, target, Color("ff9f43"), cell, "", 1.3)
+			_impact(host, target, Color("ff9f43"), cell, impact_sound_for(Style.HAMMER), 1.3)
 		_:
 			tween = host.create_tween()
 			tween.tween_property(attacker, "prop_angle", 0.6, 0.3).from(-0.6).set_trans(Tween.TRANS_SINE)
@@ -116,7 +127,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			await _effect(host, CaptureEffect.Kind.CHARGE, attacker.hand_position(), attacker.hand_position(), Color("d9a7ff"), cell, "", 0.3)
 			await _effect(host, CaptureEffect.Kind.SPARKLES, attacker.hand_position(), target, Color.WHITE, cell, "", 0.4)
 			_effect(host, CaptureEffect.Kind.POOF, target, target, Color.WHITE, cell * 1.3, "", 0.7)
-			_impact(host, target, Color("d9a7ff"), cell, "", 0.9)
+			_impact(host, target, Color("d9a7ff"), cell, impact_sound_for(Style.WAND), 0.9)
 
 	# 4. Freeze for a beat, opponent reacts, then gets knocked flying home.
 	victim.knocked_out = false
@@ -176,12 +187,12 @@ static func knockback(host: Control, pawn: PawnToken, home: Vector2, cell: float
 
 
 ## Impact: flash, shockwave, debris, comic burst and a board shake.
-static func _impact(host: Control, at: Vector2, color: Color, cell: float, word: String, strength: float) -> void:
-	AudioManager.play_capture_impact(word)
+static func _impact(host: Control, at: Vector2, color: Color, cell: float, sound_style: String, strength: float) -> void:
+	AudioManager.play_capture_impact(sound_style)
 	_effect(host, CaptureEffect.Kind.FLASH, at, at, Color.WHITE, cell * strength, "", 0.25)
 	_effect(host, CaptureEffect.Kind.SHOCKWAVE, at, at, color, cell * strength, "", 0.45)
 	_effect(host, CaptureEffect.Kind.DEBRIS, at, at, color, cell * strength, "", 0.8)
-	_effect(host, CaptureEffect.Kind.BURST, at, at, color, cell * 1.9, word, 0.9)
+	_effect(host, CaptureEffect.Kind.BURST, at, at, color, cell * 1.9, "", 0.9)
 	_shake(host, 0.03 * strength, 0.3)
 
 
