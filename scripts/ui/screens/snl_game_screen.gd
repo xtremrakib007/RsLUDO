@@ -15,14 +15,12 @@ func build() -> void:
 	_setup_match(SnakesLaddersMode.ID)
 	snl_match = SnlMatch.new(_config)
 
-	content.add_child(UIKit.spacer())
 	content.add_child(_corner_row(0, 1))
 	board = SnlBoardView.new()
 	board.setup(snl_match.board, _config.seats())
 	content.add_child(board)
 	content.add_child(_corner_row(3, 2))
 	content.add_child(_dice_panel())
-	content.add_child(UIKit.spacer())
 
 	_finish_setup()
 	resized.connect(_fit_board)
@@ -42,9 +40,10 @@ func snl_match_board_title() -> String:
 
 
 func _fit_board() -> void:
-	var width := minf(size.x, MAX_CONTENT_WIDTH) - 72.0
-	var height := minf(width / SnlBoard.SIZE * (SnlBoard.SIZE + SnlBoardView.START_ROWS), size.y - NON_BOARD_HEIGHT)
-	board.custom_minimum_size = Vector2(0, maxf(height, 300.0))
+	var width := minf(size.x, MAX_CONTENT_WIDTH) - 48.0
+	var max_height := size.y * 0.58
+	var height := minf(width / SnlBoard.SIZE * (SnlBoard.SIZE + SnlBoardView.START_ROWS), max_height)
+	board.custom_minimum_size = Vector2(0, clampf(height, 250.0, 720.0))
 
 
 func _pausable() -> Node:
