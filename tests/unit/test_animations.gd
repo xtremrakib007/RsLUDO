@@ -136,6 +136,18 @@ func test_snake_swallows_the_pawn_and_it_pops_out_at_the_tail() -> void:
 	await tree.process_frame
 
 
+func test_3d_dice_renders_only_when_needed() -> void:
+	var dice := Dice3DView.new()
+	dice.size = Vector2(128, 128)
+	tree.root.add_child(dice)
+	await tree.process_frame
+	assert_eq(dice._viewport.render_target_update_mode, SubViewport.UPDATE_ONCE, "idle 3D dice renders once")
+	await dice.roll_to(4)
+	assert_eq(dice._viewport.render_target_update_mode, SubViewport.UPDATE_ONCE, "3D dice returns to on-demand rendering after roll")
+	dice.queue_free()
+	await tree.process_frame
+
+
 func test_3d_dice_lands_on_the_rolled_value() -> void:
 	var dice := Dice3DView.new()
 	dice.size = Vector2(128, 128)

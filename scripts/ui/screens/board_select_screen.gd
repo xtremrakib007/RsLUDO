@@ -20,8 +20,8 @@ func build() -> void:
 
 	var names := VBoxContainer.new()
 	names.add_theme_constant_override("separation", 4)
-	_title = UIKit.title("", 44, Palette.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
-	_tagline = UIKit.label("", 26, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_title = UIKit.title("", 32, Palette.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
+	_tagline = UIKit.label("", 19, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	names.add_child(_title)
 	names.add_child(_tagline)
 	content.add_child(names)
@@ -44,7 +44,7 @@ func build() -> void:
 	content.add_child(row)
 	board_preview.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	_counter = UIKit.label("", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_counter = UIKit.label("", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	content.add_child(_counter)
 	var select := UIKit.button("Select")
 	select.pressed.connect(_select)
@@ -55,11 +55,11 @@ func build() -> void:
 func _arrow_button(left: bool) -> Button:
 	var b := Button.new()
 	b.text = "<" if left else ">"
-	b.custom_minimum_size = Vector2(64, 120)
+	b.custom_minimum_size = Vector2(48, 76)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.focus_mode = Control.FOCUS_NONE
 	UIKit.style_button(b, Palette.PANEL_STRONG, Palette.ACCENT, 2, 20)
-	b.add_theme_font_size_override("font_size", 48)
+	b.add_theme_font_size_override("font_size", 36)
 	b.add_theme_font_override("font", UIKit.title_font())
 	UIKit.add_press_feedback(b)
 	return b

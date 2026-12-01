@@ -1,12 +1,13 @@
 extends BaseScreen
-## Local game lobby: name each player, review the rules, start the match.
+## Compact lobby layout for phones and tablets. Rules can be expanded on demand.
 
 const MAX_NAME_LENGTH := 14
 
 var _config: MatchConfig
 var _name_edits: Array[LineEdit] = []
 var _rows_box: VBoxContainer
-
+var _rules_body: VBoxContainer
+var _rules_toggle: Button
 
 func build() -> void:
 	_config = AppState.match_config
@@ -15,40 +16,56 @@ func build() -> void:
 		AppState.match_config = _config
 	var mode := ModeRegistry.get_mode(_config.mode_id)
 	add_header("Game Lobby")
-	content.add_child(UIKit.label("%s  -  %d players  -  choose Human or Bot" % [mode.title, _config.player_count()], 26, Palette.TEXT_MUTED))
+	var subtitle := UIKit.label("%s  •  %d players  •  Human or Bot" % [mode.title, _config.player_count()], 22, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	content.add_child(subtitle)
 
 	_rows_box = VBoxContainer.new()
-	_rows_box.add_theme_constant_override("separation", 12)
+	_rows_box.add_theme_constant_override("separation", 8)
 	content.add_child(_rows_box)
 	for i in _config.players.size():
 		_rows_box.add_child(_player_row(i, _config.players[i]))
 
-	var rules_card := UIKit.card()
-	var rules_box := VBoxContainer.new()
-	rules_box.add_theme_constant_override("separation", 6)
-	rules_box.add_child(UIKit.section_label("Rules for this match"))
+	var rules_card := UIKit.card(Palette.PANEL, 22, 14)
+	var rules_column := VBoxContainer.new()
+	rules_column.add_theme_constant_override("separation", 8)
+	_rules_toggle = UIKit.button("Show match rules  +", UIKit.ButtonKind.GHOST, 54)
+	_rules_toggle.add_theme_font_size_override("font_size", 20)
+	_rules_toggle.pressed.connect(_toggle_rules)
+	rules_column.add_child(_rules_toggle)
+	_rules_body = VBoxContainer.new()
+	_rules_body.add_theme_constant_override("separation", 4)
+	_rules_body.visible = false
 	for line in mode.rules_summary(_config):
-		rules_box.add_child(UIKit.label("-  " + line, 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
-	rules_card.add_child(rules_box)
+		_rules_body.add_child(UIKit.label("•  " + line, 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	rules_column.add_child(_rules_body)
+	rules_card.add_child(rules_column)
 	content.add_child(rules_card)
 
-	content.add_child(UIKit.spacer())
-	var start := UIKit.button("Start Match")
+	var start := UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 88)
+	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	start.add_theme_font_size_override("font_size", 30)
+	UIKit.style_button(start, Color("ffd12f"), Color("182044"), 2, 22, Color("fff0a8"))
 	start.pressed.connect(_start)
 	content.add_child(start)
 
+func _toggle_rules() -> void:
+	_rules_body.visible = not _rules_body.visible
+	_rules_toggle.text = "Hide match rules  −" if _rules_body.visible else "Show match rules  +"
 
 func _player_row(index: int, player: LudoPlayer) -> Control:
-	var row_card := UIKit.card(Palette.PANEL, 24, 14)
+	var row_card := UIKit.card(Palette.PANEL, 20, 10)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 10)
 	var preview := PawnPreview.new(player.seat)
-	preview.custom_minimum_size = Vector2(80, 90)
+	preview.custom_minimum_size = Vector2(54, 64)
 	row.add_child(preview)
 	var fields := VBoxContainer.new()
 	fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fields.add_child(UIKit.title(player.color_name().to_upper(), 20, player.color()))
+	fields.add_theme_constant_override("separation", 3)
+	fields.add_child(UIKit.title(player.color_name().to_upper(), 17, player.color()))
 	var edit := LineEdit.new()
+	edit.custom_minimum_size = Vector2(0, 48)
+	edit.add_theme_font_size_override("font_size", 19)
 	edit.text = player.display_name
 	edit.placeholder_text = MatchConfig.default_name(player.seat, player.control_type)
 	edit.max_length = MAX_NAME_LENGTH
@@ -57,29 +74,30 @@ func _player_row(index: int, player: LudoPlayer) -> Control:
 	fields.add_child(edit)
 	_name_edits.append(edit)
 	row.add_child(fields)
-	var kind := UIKit.button("BOT" if player.is_bot() else "HUMAN", UIKit.ButtonKind.SECONDARY)
-	kind.custom_minimum_size = Vector2(112, 68)
+	var kind := UIKit.button("BOT" if player.is_bot() else "HUMAN", UIKit.ButtonKind.SECONDARY, 66)
+	kind.custom_minimum_size = Vector2(116, 66)
+	kind.size_flags_horizontal = Control.SIZE_SHRINK_END
+	kind.add_theme_font_size_override("font_size", 19)
+	UIKit.style_button(kind, Color("315cba"), Color.WHITE, 2, 18, Color("9bbcff"))
 	kind.pressed.connect(_toggle_bot.bind(index))
 	row.add_child(kind)
 	row_card.add_child(row)
 	return row_card
-
 
 func _toggle_bot(index: int) -> void:
 	_keep_names()
 	var player: LudoPlayer = _config.players[index]
 	var target := LudoPlayer.ControlType.LOCAL_HUMAN if player.is_bot() else LudoPlayer.ControlType.COMPUTER
 	if not _config.set_player_control(index, target):
+		show_toast("At least one human player is required.")
 		return
 	_rebuild_rows()
-
 
 func _keep_names() -> void:
 	for i in mini(_name_edits.size(), _config.players.size()):
 		var entered := _name_edits[i].text.strip_edges()
 		if not entered.is_empty():
 			_config.players[i].display_name = entered
-
 
 func _rebuild_rows() -> void:
 	for child in _rows_box.get_children():
@@ -88,7 +106,6 @@ func _rebuild_rows() -> void:
 	for i in _config.players.size():
 		_rows_box.add_child(_player_row(i, _config.players[i]))
 
-
 func _start() -> void:
 	_keep_names()
 	for i in _name_edits.size():
@@ -96,7 +113,6 @@ func _start() -> void:
 		var entered: String = _name_edits[i].text.strip_edges()
 		player.display_name = entered if not entered.is_empty() else MatchConfig.default_name(player.seat, player.control_type)
 	SceneRouter.goto(ModeRegistry.get_mode(_config.mode_id).game_screen)
-
 
 func handle_back() -> void:
 	var mode := ModeRegistry.get_mode(_config.mode_id)
