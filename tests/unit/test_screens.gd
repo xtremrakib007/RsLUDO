@@ -30,6 +30,48 @@ func test_every_screen_builds() -> void:
 		await tree.process_frame
 
 
+
+func test_about_screen_is_registered_and_scrollable() -> void:
+	assert_true(SceneRouterScript.SCREENS.has("about"), "about route is registered")
+	var scene: PackedScene = load(SceneRouterScript.SCREENS["about"])
+	assert_not_null(scene, "about scene loads")
+	if scene == null:
+		return
+	var screen := scene.instantiate()
+	screen.size = Vector2(1024, 768)
+	tree.root.add_child(screen)
+	await tree.process_frame
+	var scroll: ScrollContainer = screen.get("_scroll")
+	assert_not_null(scroll, "screen content is hosted in a scroll container")
+	if scroll != null:
+		assert_eq(scroll.horizontal_scroll_mode, ScrollContainer.SCROLL_MODE_DISABLED, "no horizontal clipping/scrolling")
+		assert_eq(scroll.vertical_scroll_mode, ScrollContainer.SCROLL_MODE_AUTO, "vertical scrolling is available")
+	var body: VBoxContainer = screen.get("content")
+	assert_true(body.get_child_count() >= 7, "about page contains product information")
+	screen.queue_free()
+	await tree.process_frame
+
+
+func test_home_has_about_button() -> void:
+	var scene: PackedScene = load(SceneRouterScript.SCREENS["home"])
+	var screen := scene.instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	var about_button := _find_button(screen, "About")
+	assert_not_null(about_button, "home exposes an About button")
+	screen.queue_free()
+	await tree.process_frame
+
+
+func _find_button(node: Node, button_text: String) -> Button:
+	if node is Button and (node as Button).text == button_text:
+		return node as Button
+	for child in node.get_children():
+		var found := _find_button(child, button_text)
+		if found != null:
+			return found
+	return null
+
 func test_game_board_places_pawns_for_each_player() -> void:
 	for count in [2, 4]:
 		AppState.match_config = MatchConfig.create(ClassicMode.ID, count)
