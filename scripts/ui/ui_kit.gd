@@ -4,7 +4,8 @@ extends RefCounted
 
 enum ButtonKind { PRIMARY, SECONDARY, GHOST }
 
-static var _title_font: FontVariation\nconst DENSITY := 0.90
+static var _title_font: FontVariation
+const DENSITY := 0.90
 
 
 static func flat_style(bg: Color, radius: int = 24, border: Color = Color(0, 0, 0, 0), border_width: int = 0, padding: int = 20) -> StyleBoxFlat:
@@ -102,7 +103,11 @@ static func _scale_to(control: Control, target: float) -> void:
 
 static func card(bg: Color = Palette.PANEL, radius: int = 28, padding: int = 24) -> PanelContainer:
 	var panel := PanelContainer.new()
-	var style := flat_style(bg, radius, Palette.PANEL_BORDER, 1, roundi(padding * DENSITY))\n\tstyle.shadow_color = Color(0, 0, 0, 0.18)\n\tstyle.shadow_size = 8\n\tstyle.shadow_offset = Vector2(0, 3)\n\tpanel.add_theme_stylebox_override("panel", style)
+	var style := flat_style(bg, radius, Palette.PANEL_BORDER, 1, roundi(padding * DENSITY))
+\tstyle.shadow_color = Color(0, 0, 0, 0.18)
+\tstyle.shadow_size = 8
+\tstyle.shadow_offset = Vector2(0, 3)
+\tpanel.add_theme_stylebox_override("panel", style)
 	return panel
 
 
