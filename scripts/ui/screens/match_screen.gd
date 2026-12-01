@@ -35,7 +35,7 @@ func _setup_match(default_mode_id: String) -> void:
 	header.add_theme_constant_override("separation", 12)
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.add_child(UIKit.title(_mode.title, 30))
+	titles.add_child(UIKit.title(_mode.title, 28))
 	titles.add_child(UIKit.label(_subtitle(), 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	header.add_child(titles)
 	content.add_child(header)
@@ -71,7 +71,7 @@ func _dice_slot(seat: int) -> Control:
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _config.player_at_seat(seat) == null:
 		return slot
-	slot.custom_minimum_size = Vector2(68, 68)
+	slot.custom_minimum_size = Vector2(60, 60)
 	slot.item_rect_changed.connect(_snap_dice)
 	_dice_slots[seat] = slot
 	return slot
@@ -86,15 +86,15 @@ func _player_panel(seat: int) -> Control:
 	var panel := PanelContainer.new()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(UIKit.color_dot(player.color(), 24))
+	row.add_child(UIKit.color_dot(player.color(), 22))
 	var texts := VBoxContainer.new()
 	texts.add_theme_constant_override("separation", 0)
-	var name_label := UIKit.title(player.display_name, 19)
+	var name_label := UIKit.title(player.display_name, 18)
 	name_label.custom_minimum_size = Vector2(0, 0)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	texts.add_child(name_label)
-	var status := UIKit.label("", 15, Palette.TEXT_MUTED)
+	var status := UIKit.label("", 14, Palette.TEXT_MUTED)
 	texts.add_child(status)
 	row.add_child(texts)
 	panel.add_child(row)
@@ -137,12 +137,12 @@ func _dice_panel() -> Control:
 	var texts := VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
-	_hint_label = UIKit.label("", 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_hint_label = UIKit.label("", 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
 	texts.add_child(_hint_label)
 	row.add_child(texts)
 
 	_dice_button = Button.new()
-	_dice_button.size = Vector2(68, 68)
+	_dice_button.size = Vector2(60, 60)
 	_dice_button.focus_mode = Control.FOCUS_NONE
 	UIKit.style_button(_dice_button, Color(0, 0, 0, 0), Palette.TEXT, 0, 24)
 	_dice = Dice3DView.new()
@@ -231,7 +231,7 @@ func _build_banner() -> void:
 	_banner.anchor_top = 0.45
 	_banner.anchor_bottom = 0.45
 	_banner.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_banner_label = UIKit.title("", 38, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	_banner_label = UIKit.title("", 32, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner.add_child(_banner_label)
 	_banner.modulate.a = 0.0
@@ -240,7 +240,7 @@ func _build_banner() -> void:
 
 func _show_banner(text: String, color: Color) -> void:
 	_banner_label.text = text
-	_banner.add_theme_stylebox_override("panel", UIKit.flat_style(Color(0.04, 0.05, 0.13, 0.92), 26, color, 4, 22))
+	_banner.add_theme_stylebox_override("panel", UIKit.flat_style(Color("111c37"), 22, color, 2, 16))
 	_banner.pivot_offset = _banner.size * 0.5
 	_banner.scale = Vector2(0.85, 0.85)
 	var tween := _banner.create_tween()
