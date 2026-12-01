@@ -95,15 +95,15 @@ Draft → Scheduled → Registration Open → Check-in → In Progress → Compl
 - Clearly distinguish player-funded prize pool from sponsor-funded prizes. Do not imply the entire entry fee is awarded if fees, taxes, or costs are deducted.
 
 ### Paid entry and prize lifecycle (compliance-gated)
-1. Admin creates a draft event and enters the fee, currency, capacity, prize funding source, rank-based prize amounts, dates, eligibility, and rules.
+1. Admin creates a draft event and enters the event country/territory, official settlement currency, fee, accepted payment currencies, capacity, prize funding source, cash/physical/voucher prize breakdown by rank, dates, eligibility, and rules.
 2. A second authorized admin reviews the event, compliance status, payout funding, and published terms before opening registration.
-3. Player sees total payable amount, currency, payment provider, refund/no-show rules, prize distribution, eligibility, and event rules before confirming.
+3. Player sees entry fee in the tournament currency and, if paying in another supported currency, the conversion quote, exchange-rate timestamp, all provider/tax fees, final payable amount, refund/no-show rules, cash and physical prize descriptions, delivery restrictions, eligibility, and event rules before confirming.
 4. Payment is processed by an approved payment provider. The backend verifies signed payment webhooks and records an immutable transaction reference; never trust a client success screen.
 5. Registration is confirmed only after server-side payment verification. Idempotency prevents duplicate charges/entries.
 6. Keep collected funds and prize liabilities separately accounted for. Do not represent an in-game balance as a bank account or transferable wallet. Do not use player funds for operating expenses.
-7. After server-verified results and dispute window close, Finance Admin approves prize payouts. Record recipient verification, payout provider reference, amount, currency, status, timestamps, and audit trail.
+7. After server-verified results and dispute window close, Finance Admin approves cash payouts and fulfillment of physical/voucher prizes. Record recipient verification, payout/fulfillment provider reference, item or cash amount, currency/value, delivery or redemption status, timestamps, and audit trail. For physical prizes, record shipment tracking and proof of delivery where available.
 8. If the tournament is cancelled, not run, or materially changed, apply the published refund policy and payment-provider reversal process. Reconcile partial refunds, failed payments, chargebacks, and unclaimed prizes.
-9. Provide downloadable statements for each tournament: entries, fees, provider charges, sponsor contributions, prize liability, payouts, refunds, and net balance.
+9. Provide downloadable statements per tournament and currency: entries, original and converted payments, exchange-rate snapshots, provider charges, sponsor contributions, cash and non-cash prize liabilities, cash payouts, prize fulfillment, refunds, chargebacks, and net balance. Never combine different currencies without an explicit conversion and rate record.
 
 ### Compliance gate — must pass before enabling real-money tournaments
 - **Malaysia legal review:** Obtain written advice from Malaysian counsel on whether paid entry to a Ludo tournament with cash or money's-worth prizes is lawful, and whether any permit, licence, age restriction, tax, consumer, payment-services, or other obligations apply. Ludo uses dice (chance) together with player decisions (skill); do not assume that calling it an esports skill contest automatically removes gaming-law risk.
@@ -111,7 +111,7 @@ Draft → Scheduled → Registration Open → Check-in → In Progress → Compl
 - **Territory controls:** Paid tournaments default OFF globally. Enable only per country/region after written legal approval, payment-provider approval, platform distribution approval, and documented admin sign-off. Enforce server-side country eligibility and age checks; do not rely on hiding UI.
 - **Payment and custody:** Use a payment provider that explicitly approves this business model and territory. Obtain advice on whether collecting, holding, splitting, or paying out participant funds requires additional authorization. Do not build an internal cash wallet, peer-to-peer transfer, or pooled-funds custody system before that review.
 - **Fairness and integrity:** Server-authoritative dice/moves, anti-cheat monitoring, published seeding and tie-break rules, independent result audit, appeal window, and payout only after results are final.
-- **Transparency:** Display full entry fee, any taxes/fees, prize amounts, number of winners, sponsor contribution, refund conditions, payout timing, eligibility, and dispute process before payment. No hidden deductions or guaranteed prize claims without funded reserves.
+- **Transparency:** Display full entry fee, tournament currency, any conversion quote and exchange-rate timestamp, taxes/fees, cash amounts, physical prize descriptions/values, number of winners, sponsor contribution, refund conditions, delivery/shipping conditions, payout/fulfillment timing, eligibility, and dispute process before payment. No hidden deductions or guaranteed prize claims without funded reserves. Physical prizes must be procured/available or backed by a documented fulfillment commitment before registration opens.
 - **Launch-safe default:** Support admin-created free-entry tournaments first. Paid entry and money/value prizes remain disabled until every compliance gate is passed. Sponsor-funded non-cash recognition can be considered separately, subject to local law and platform policy.
 
 ### Player flow
@@ -136,7 +136,10 @@ Draft → Scheduled → Registration Open → Check-in → In Progress → Compl
 - A player cannot register twice or enter after registration closes.
 - Paid registration is disabled by default and fails closed when country, age, platform, payment-provider, or legal approval is missing or expired.
 - A player cannot be marked registered until the server verifies payment; duplicate webhook deliveries cannot create duplicate entries.
-- Prize amounts and funding source are locked at registration opening; changes trigger the published cancellation/refund workflow.
+- Prize amounts, prize type (cash/physical/voucher), funding source, official tournament currency, and accepted payment currencies are locked at registration opening; changes trigger the published cancellation/refund workflow.
+- Each tournament ledger is denominated in one official currency; cross-currency payment quotes and settlement records retain immutable exchange-rate and fee snapshots.
+- Physical prizes have documented stock/funding, delivery territory, shipping terms, and fulfillment tracking; vouchers include redemption restrictions and expiry.
+- Financial reports reconcile separately by currency and never add unlike currencies without a recorded conversion.
 - Bracket advancement uses verified server match results only.
 - Prize payout requires final results, closed dispute window, finance approval, and a recorded payout-provider reference.
 - Every admin, payment, refund, and payout action is audit logged.
@@ -218,5 +221,5 @@ Do not start with tournaments or live broadcasting before authoritative matches,
 - Supply Google OAuth / Android package signing configuration through secure setup, not chat or Git.
 - Create Meta developer app and confirm the official Facebook Page admin who will authorize it.
 - Confirm the official Page name and whether tournament streams should be public by default.
-- Confirm tournament formats, entry-fee currencies, prize types (cash or non-cash), and launch countries. Paid entry/prizes remain disabled until legal, Google Play, and payment-provider approvals are documented.
+- Confirm tournament formats, supported launch countries, approved currencies per country, payment/payout providers, and physical-prize fulfillment territories. The product requirement is both cash and physical/voucher prizes, with multi-currency support; paid tournaments remain disabled until legal, Google Play, and payment-provider approvals are documented.
 - Confirm whether to launch Classic Ludo first and defer Snakes & Ladders online.
