@@ -159,7 +159,7 @@ func test_3d_dice_animates_before_settling_on_the_result() -> void:
 	assert_eq(dice._viewport.render_target_update_mode, SubViewport.UPDATE_ALWAYS, "viewport redraws throughout the roll")
 	assert_false(dice._cube.basis.is_equal_approx(starting_basis), "cube visibly rotates before settling")
 	await dice._roll_tween.finished
-	await dice._bounce_tween.finished
+	assert_eq(dice._holder.position.y, 0.0, "bounce settles back onto the board")
 	assert_eq(dice.top_face(), 4, "animation settles on the requested result")
 	assert_eq(dice._viewport.render_target_update_mode, SubViewport.UPDATE_ONCE, "viewport returns to on-demand rendering")
 	dice.queue_free()
