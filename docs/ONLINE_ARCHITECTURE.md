@@ -1,59 +1,39 @@
-# Online and social features (Phase 6 plan, not implemented)
+# Online and social features (Phase 6)
 
-Nothing in the offline game talks to a network. This is the plan we will review before Phase 6 starts.
+The current game is offline-first. Online play, social accounts, tournaments, and Facebook Live are not implemented yet. The detailed product requirements and delivery phases are in [ONLINE_TOURNAMENT_PRD.md](ONLINE_TOURNAMENT_PRD.md).
+
+## Agreed product requirements
+
+- Sign in with Google, email/password, or Facebook.
+- Keep guest play and allow guest progress to be linked to a permanent account.
+- Random-player online matchmaking.
+- Private rooms and invitations to play with friends.
+- Server-authoritative online Ludo: server rolls dice, validates moves, applies captures, handles timeouts, and decides results.
+- Reconnection to the same match after temporary network loss.
+- Durable match history and player profiles.
+- Tournament discovery, registration, check-in, brackets, verified results, spectator mode, and organizer tools.
+- Tournament livestreams to the official RsLUDO Facebook Page, with an OBS/RTMPS fallback.
 
 ## Non-negotiables
 
-- **Server-authoritative.** The server rolls dice, validates moves, applies captures and snake bites, and decides results. Clients send intents (`roll`, `move pawn N`) and play back server events. The client never decides a winner.
-- **No real-money betting or gambling.** No paid currency that can be won or lost.
-- **No secrets in the client or the repository.** API keys and service credentials live on the server or in CI secrets.
+- **Server-authoritative.** Never trust clients for dice rolls, moves, rankings, tournament results, or rewards.
+- **Offline remains available.** Network or login failure must not block local games.
+- **No secrets in the client or repository.** OAuth secrets, Page access tokens, and stream keys stay server-side.
+- **No real-money betting or gambling.** Launch tournaments as free-entry, with non-monetary recognition only.
+- **Privacy and safety.** Friend discovery is opt-in; provide block/report tools, moderation, account deletion, and audited organizer actions.
+- **Non-blocking networking.** Async requests, bounded retries, cancellation, reconnect handling, and timeouts; never stall the Godot main thread.
 
-## Agreed requirements (owner decisions, 2026-11-26)
+## Recommended backend direction
 
-### Login
+Use self-hosted **Nakama** as the first candidate for identity, social graph, realtime sockets, matchmaking, parties, and tournament primitives. Add custom authoritative match runtime code for Ludo. Durable tournament records, audit history, and broadcast metadata need a transactional persistence design. A separate server-side observer/compositor should create tournament broadcasts and send RTMPS to Meta.
 
-| Method | Decision | Notes |
-| --- | --- | --- |
-| Guest | Yes (exists offline) | Play instantly; can later be linked to Google or Facebook without losing progress. |
-| Google / Google Play Games | Yes | Free. Play Games also offers friends (with consent), achievements and leaderboards. |
-| Facebook | Yes | Free. Needs Meta app review for the `user_friends` permission. |
-| Phone number (SMS / WhatsApp) | Not for now | Per-message cost. Can be added later. |
-| TikTok | Not for now | Needs TikTok app approval and custom server code. |
-| Apple | Only if an iPhone version is released | Apple requires it when other social logins are offered on iOS. |
+This is a recommendation for implementation, not a deployed backend. Hosting, monthly budget, and credentials must be approved and configured before production rollout.
 
-One account can have several linked logins.
+## Facebook Live constraints
 
-### Friends
+The official Page broadcast is a separate integration from Facebook Login. It requires Meta Live Video API access, the Page's explicit authorization, the applicable Page publishing permissions, and a secure server-side broadcaster. Meta's Page Live Video documentation currently specifies a 60-day-old Facebook account and at least 100 Page followers for going live. Verify current requirements in Meta's developer dashboard before launch. Use OBS/RTMPS as a fallback.
 
-- Facebook friends who **also play** the game (the only list Facebook allows) are added as in-game friends automatically.
-- Google Play Games friends can be added the same way when the player consents.
-- Manual friend requests by player ID/room code remain available.
+## Why online_service is currently a stub
 
-### Pause
+`scripts/net/online_service.gd` deliberately reports online unavailable. It must only be changed to report availability when the real backend connection, authentication, authoritative match flow, and reconnect handling are deployed and tested. Do not enable fake online buttons.
 
-- **Offline:** the game can be paused (current behaviour).
-- **Online:** the game never pauses. The menu opens over a running match (sound, chat, leave). A turn timer runs on the server; after a missed turn or a disconnect, the server waits a short grace period, then plays an automatic move or skips the turn. A reconnecting player rejoins the same match.
-
-### Match history
-
-- The server stores every online match per user: date, mode, players, finishing places, captures.
-- History is shown from the user's account on any device and cannot be edited by the client.
-
-## Why the offline code is ready for this
-
-- `LudoRulesConfig.to_dict()/from_dict()` lets the server send the agreed rules.
-- `LudoPlayer.ControlType.REMOTE` marks players whose moves come from the server.
-- The Phase 2 engine will be pure functions over plain `MatchState` data producing events, so the same rules can run server-side and the client can replay events.
-
-## Candidate low-cost stack (to decide in Phase 6)
-
-| Need | Free/open-source options |
-| --- | --- |
-| Match server | Nakama (open source, self-hosted) with authoritative match handlers, or a headless Godot server |
-| Accounts, friends, chat, leaderboards | Nakama built-ins |
-| Voice (optional) | WebRTC (Godot has WebRTC support); a TURN server such as coturn |
-| Hosting | One small VPS to start |
-
-## Feature list
-
-Online 2/4-player games, quick match, private rooms with codes, friends and invites, profiles and avatars, text chat, optional voice with mute, reconnection, match history, achievements and leaderboards, reporting and blocking, moderation and privacy controls.
