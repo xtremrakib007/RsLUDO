@@ -38,17 +38,23 @@ var value: int = 6:
 		value = clampi(v, 1, 6)
 		if _cube != null:
 			_cube.basis = Basis.from_euler(FACE_ROTATIONS[value])
+		if _viewport != null:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 ## The cube's colour (the current player's colour).
 var body_color: Color = Color("f2f0e8"):
 	set(c):
 		body_color = c
 		if _body_material != null:
 			_body_material.albedo_color = c
+		if _viewport != null:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 var pip_color: Color = Palette.TEXT_DARK:
 	set(c):
 		pip_color = c
 		if _pip_material != null:
 			_pip_material.albedo_color = c
+		if _viewport != null:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 var _viewport: SubViewport
 var _holder: Node3D
@@ -74,6 +80,7 @@ func _ready() -> void:
 
 ## Tumbles and bounces, then lands with `result` on top.
 func roll_to(result: int) -> void:
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	value = clampi(result, 1, 6)
 	_final_rotation = Basis.from_euler(FACE_ROTATIONS[value]).get_rotation_quaternion()
 	_spin_axis = Vector3(randf_range(-1.0, 1.0), randf_range(0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
@@ -88,6 +95,8 @@ func roll_to(result: int) -> void:
 	bounce.tween_property(_holder, "position:y", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await spin.finished
 	_cube.basis = Basis(_final_rotation)
+	# Stop rendering the 3D viewport continuously while the die is idle.
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## The value on the face currently pointing up.
@@ -114,8 +123,9 @@ func _build_scene() -> void:
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
-	_viewport.size = Vector2i(256, 256)
+	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.size = Vector2i(192, 192)
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_viewport)
 
 	var world := Node3D.new()
