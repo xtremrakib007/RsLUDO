@@ -25,7 +25,8 @@ func build() -> void:
 	content.add_child(about)
 
 	content.add_child(UIKit.section_label("How many players?"))
-	var options_row := HBoxContainer.new()\n\toptions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var options_row := HBoxContainer.new()
+\toptions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	options_row.add_theme_constant_override("separation", 18)
 	for count in MatchConfig.SUPPORTED_PLAYER_COUNTS:
 		var option := _count_option(count)
