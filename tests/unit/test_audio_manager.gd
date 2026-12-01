@@ -13,6 +13,15 @@ func test_all_game_effects_build_valid_wav_streams() -> void:
 		assert_eq(stream.data.size() % 2, 0, "%s sample data is aligned" % effect)
 
 
+func test_dice_roll_loop_is_seamless_and_loops() -> void:
+	var stream: AudioStreamWAV = AudioManager._build_dice_roll_loop()
+	assert_true(stream.data.size() > 10000, "rolling loop contains enough PCM samples")
+	assert_eq(stream.loop_mode, AudioStreamWAV.LOOP_FORWARD, "rolling sound loops continuously")
+	assert_eq(stream.loop_begin, 0, "loop starts at first frame")
+	assert_eq(stream.loop_end, stream.data.size() / 2, "loop ends at the final PCM frame")
+	assert_eq(stream.data.size() % 2, 0, "loop sample data is aligned")
+
+
 func test_audio_settings_can_be_muted_and_restored() -> void:
 	var previous_enabled := AudioManager.sfx_enabled
 	var previous_volume := AudioManager.sfx_volume
