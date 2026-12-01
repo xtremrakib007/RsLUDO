@@ -20,7 +20,6 @@ func build() -> void:
 	local_match = LocalMatch.new(_config)
 	_rng.randomize()
 
-	content.add_child(UIKit.spacer())
 	content.add_child(_corner_row(0, 1))
 	board = BoardView.new()
 	board.setup(_config.seats())
@@ -28,8 +27,6 @@ func build() -> void:
 	content.add_child(board)
 	content.add_child(_corner_row(3, 2))
 	content.add_child(_dice_panel())
-	# Spare height on tall phones goes equally above and below the play area.
-	content.add_child(UIKit.spacer())
 
 	_finish_setup()
 	resized.connect(_fit_board)
@@ -40,8 +37,8 @@ func build() -> void:
 
 
 func _fit_board() -> void:
-	var side := minf(minf(size.x, MAX_CONTENT_WIDTH) - 72.0, size.y - NON_BOARD_HEIGHT)
-	board.custom_minimum_size = Vector2(0, maxf(side, 280.0))
+	var side := minf(minf(size.x, MAX_CONTENT_WIDTH) - 48.0, size.y * 0.58)
+	board.custom_minimum_size = Vector2(0, clampf(side, 240.0, 760.0))
 
 
 func _pausable() -> Node:

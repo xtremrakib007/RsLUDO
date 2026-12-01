@@ -34,14 +34,14 @@ func _setup_match(default_mode_id: String) -> void:
 	_mode = ModeRegistry.get_mode(_config.mode_id)
 
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 20)
+	header.add_theme_constant_override("separation", 12)
 	var pause := IconButton.new(IconButton.Icon.PAUSE)
 	pause.pressed.connect(_toggle_pause)
 	header.add_child(pause)
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.add_child(UIKit.title(_mode.title, 38))
-	titles.add_child(UIKit.label(_subtitle(), 22, Palette.TEXT_MUTED))
+	titles.add_child(UIKit.title(_mode.title, 30))
+	titles.add_child(UIKit.label(_subtitle(), 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	header.add_child(titles)
 	content.add_child(header)
 
@@ -77,7 +77,7 @@ func _dice_slot(seat: int) -> Control:
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _config.player_at_seat(seat) == null:
 		return slot
-	slot.custom_minimum_size = Vector2(96, 96)
+	slot.custom_minimum_size = Vector2(68, 68)
 	slot.item_rect_changed.connect(_snap_dice)
 	_dice_slots[seat] = slot
 	return slot
@@ -91,16 +91,16 @@ func _player_panel(seat: int) -> Control:
 		return empty
 	var panel := PanelContainer.new()
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.add_child(UIKit.color_dot(player.color(), 32))
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(UIKit.color_dot(player.color(), 24))
 	var texts := VBoxContainer.new()
 	texts.add_theme_constant_override("separation", 0)
-	var name_label := UIKit.title(player.display_name, 24)
-	name_label.custom_minimum_size = Vector2(128, 0)
+	var name_label := UIKit.title(player.display_name, 19)
+	name_label.custom_minimum_size = Vector2(0, 0)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	texts.add_child(name_label)
-	var status := UIKit.label("", 20, Palette.TEXT_MUTED)
+	var status := UIKit.label("", 15, Palette.TEXT_MUTED)
 	texts.add_child(status)
 	row.add_child(texts)
 	panel.add_child(row)
@@ -122,9 +122,9 @@ func _refresh_panels(current_seat: int, game_over: bool) -> void:
 		var panel: PanelContainer = _panels[seat]
 		var color := Palette.seat_color(seat)
 		if seat == current_seat and not game_over:
-			panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color(color, 0.28), 22, color, 4, 12))
+			panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color(color, 0.22), 18, color, 3, 8))
 		else:
-			panel.add_theme_stylebox_override("panel", UIKit.flat_style(Palette.PANEL, 22, Palette.PANEL_BORDER, 2, 12))
+			panel.add_theme_stylebox_override("panel", UIKit.flat_style(Palette.PANEL, 18, Palette.PANEL_BORDER, 1, 8))
 		(_status_labels[seat] as Label).text = _panel_status(seat)
 
 
@@ -142,22 +142,22 @@ func _name(seat: int) -> String:
 
 ## The turn/hint card. The dice itself floats beside the current player's card.
 func _dice_panel() -> Control:
-	var panel := UIKit.card(Palette.PANEL, 28, 16)
+	var panel := UIKit.card(Palette.PANEL, 22, 12)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
+	row.add_theme_constant_override("separation", 12)
 	var texts := VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
-	_turn_label = UIKit.title("", 34)
+	_turn_label = UIKit.title("", 26)
 	_turn_label.clip_text = true
 	_turn_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	texts.add_child(_turn_label)
-	_hint_label = UIKit.label("", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_hint_label = UIKit.label("", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	texts.add_child(_hint_label)
 	row.add_child(texts)
 
 	_dice_button = Button.new()
-	_dice_button.size = Vector2(96, 96)
+	_dice_button.size = Vector2(68, 68)
 	_dice_button.focus_mode = Control.FOCUS_NONE
 	UIKit.style_button(_dice_button, Color(0, 0, 0, 0), Palette.TEXT, 0, 24)
 	_dice = Dice3DView.new()
