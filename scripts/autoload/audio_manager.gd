@@ -11,19 +11,32 @@ const MAX_AUDIO_VOICES := 8
 var _cache: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_voice := 0
+var _dice_roll_player: AudioStreamPlayer
+var _dice_roll_fade: Tween
+var _dice_roll_active := false
 
 
 func _ready() -> void:
 	_load_settings()
+	_dice_roll_player = AudioStreamPlayer.new()
+	_dice_roll_player.name = "DiceRollLoop"
+	_dice_roll_player.stream = _build_dice_roll_loop()
+	add_child(_dice_roll_player)
 
 
 func set_sfx_enabled(enabled: bool) -> void:
 	sfx_enabled = enabled
+	if not enabled:
+		stop_dice_roll()
 	_save_settings()
 
 
 func set_sfx_volume(volume: float) -> void:
 	sfx_volume = clampf(volume, 0.0, 1.0)
+	if _dice_roll_active and _dice_roll_player != null:
+		_dice_roll_player.volume_db = linear_to_db(maxf(sfx_volume * 0.42, 0.0001))
+		if sfx_volume <= 0.001:
+			stop_dice_roll()
 	_save_settings()
 
 
@@ -31,8 +44,38 @@ func play_ui() -> void:
 	_play("ui")
 
 
+## Starts a dedicated seamless loop for the full duration of the visual roll.
+## A dedicated voice prevents other SFX from interrupting or overlapping it.
+func start_dice_roll() -> void:
+	if not sfx_enabled or sfx_volume <= 0.001 or _dice_roll_player == null:
+		return
+	if _dice_roll_fade != null and _dice_roll_fade.is_valid():
+		_dice_roll_fade.kill()
+	if not _dice_roll_player.playing:
+		_dice_roll_player.stream = _build_dice_roll_loop()
+		_dice_roll_player.volume_db = -48.0
+		_dice_roll_player.play()
+	_dice_roll_active = true
+	_dice_roll_fade = create_tween()
+	_dice_roll_fade.tween_property(_dice_roll_player, "volume_db", linear_to_db(maxf(sfx_volume * 0.42, 0.0001)), 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+## Fades the rolling sound out smoothly, then releases its dedicated voice.
+func stop_dice_roll() -> void:
+	if _dice_roll_player == null or not _dice_roll_player.playing:
+		_dice_roll_active = false
+		return
+	if _dice_roll_fade != null and _dice_roll_fade.is_valid():
+		_dice_roll_fade.kill()
+	_dice_roll_active = false
+	_dice_roll_fade = create_tween()
+	_dice_roll_fade.tween_property(_dice_roll_player, "volume_db", -48.0, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_dice_roll_fade.tween_callback(_dice_roll_player.stop)
+
+
+## Backwards-compatible one-shot entry point for older callers.
 func play_dice_roll() -> void:
-	_play("dice_roll")
+	start_dice_roll()
 
 
 func play_dice_land(value: int = 1) -> void:
@@ -109,6 +152,31 @@ func _play(effect: String, pitch: float = 1.0) -> void:
 	player.volume_db = linear_to_db(sfx_volume) - 4.0
 	player.pitch_scale = pitch
 	player.play()
+
+
+## A periodic, band-limited rattle bed. Every component completes an integer
+## number of cycles per loop, so the loop boundary has no discontinuous click.
+func _build_dice_roll_loop() -> AudioStreamWAV:
+	const LOOP_SECONDS := 0.4
+	var frames := int(SAMPLE_RATE * LOOP_SECONDS)
+	var pcm := PackedByteArray()
+	pcm.resize(frames * 2)
+	for i in frames:
+		var t := float(i) / float(frames)
+		var rumble := sin(TAU * 75.0 * t) * 0.42 + sin(TAU * 110.0 * t) * 0.25
+		var rattle := sin(TAU * 175.0 * t) * 0.18 + sin(TAU * 225.0 * t) * 0.10
+		var pulse := 0.72 + 0.20 * sin(TAU * 7.5 * t)
+		var sample := clampf((rumble + rattle) * pulse * 0.58, -1.0, 1.0)
+		pcm.encode_s16(i * 2, int(sample * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = pcm
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = frames
+	return stream
 
 
 func _build_stream(effect: String) -> AudioStreamWAV:

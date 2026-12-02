@@ -63,8 +63,11 @@ var _shadow: MeshInstance3D
 var _pip_material: StandardMaterial3D
 var _body_material: StandardMaterial3D
 var _final_rotation: Quaternion
+var _start_rotation: Quaternion
 var _spin_axis: Vector3 = Vector3.UP
 var _spins: float = 3.0
+var _roll_tween: Tween
+var _bounce_tween: Tween
 
 
 func _init() -> void:
@@ -80,20 +83,34 @@ func _ready() -> void:
 
 ## Tumbles and bounces, then lands with `result` on top.
 func roll_to(result: int) -> void:
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	value = clampi(result, 1, 6)
-	_final_rotation = Basis.from_euler(FACE_ROTATIONS[value]).get_rotation_quaternion()
+	# Keep the previous face visible until the animation has actually begun.
+	# This avoids the result appearing instantly before the tumble is rendered.
+	if _roll_tween != null and _roll_tween.is_valid():
+		_roll_tween.kill()
+	if _bounce_tween != null and _bounce_tween.is_valid():
+		_bounce_tween.kill()
+	var target_value := clampi(result, 1, 6)
+	_start_rotation = _cube.basis.get_rotation_quaternion()
+	_final_rotation = Basis.from_euler(FACE_ROTATIONS[target_value]).get_rotation_quaternion()
 	_spin_axis = Vector3(randf_range(-1.0, 1.0), randf_range(0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
-	_spins = randf_range(2.5, 3.5)
+	_spins = randf_range(2.6, 3.4)
+	_holder.position.y = 0.0
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_roll_step(0.0)
-	var spin := create_tween()
-	spin.tween_method(_roll_step, 0.0, 1.0, ROLL_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	var bounce := create_tween()
-	bounce.tween_property(_holder, "position:y", 0.9, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	bounce.tween_property(_holder, "position:y", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	bounce.tween_property(_holder, "position:y", 0.3, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	bounce.tween_property(_holder, "position:y", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	await spin.finished
+
+	_roll_tween = create_tween()
+	_roll_tween.tween_method(_roll_step, 0.0, 1.0, ROLL_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+	_bounce_tween = create_tween()
+	_bounce_tween.tween_property(_holder, "position:y", 0.9, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_bounce_tween.tween_property(_holder, "position:y", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_bounce_tween.tween_property(_holder, "position:y", 0.3, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_bounce_tween.tween_property(_holder, "position:y", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+	await _roll_tween.finished
+	# The bounce sequence is shorter than the tumble; snap its final resting height.
+	_holder.position.y = 0.0
+	value = target_value
 	_cube.basis = Basis(_final_rotation)
 	# Stop rendering the 3D viewport continuously while the die is idle.
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -113,8 +130,13 @@ func top_face() -> int:
 
 
 func _roll_step(t: float) -> void:
-	var remaining := pow(1.0 - clampf(t, 0.0, 1.0), 2.0)
-	_cube.basis = Basis(_final_rotation * Quaternion(_spin_axis, _spins * TAU * remaining))
+	var progress := clampf(t, 0.0, 1.0)
+	var remaining := 1.0 - progress
+	# Blend from the currently displayed face to the target while extra spins
+	# decay smoothly to zero. The final frame is exactly the requested face.
+	var base_rotation := _start_rotation.slerp(_final_rotation, progress)
+	var tumble := Quaternion(_spin_axis, _spins * TAU * remaining)
+	_cube.basis = Basis(base_rotation * tumble)
 	var height := _holder.position.y
 	_shadow.scale = Vector3.ONE * (1.0 - 0.35 * clampf(height, 0.0, 1.0))
 

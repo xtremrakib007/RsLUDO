@@ -148,6 +148,24 @@ func test_3d_dice_renders_only_when_needed() -> void:
 	await tree.process_frame
 
 
+func test_3d_dice_animates_before_settling_on_the_result() -> void:
+	var dice := Dice3DView.new()
+	dice.size = Vector2(128, 128)
+	tree.root.add_child(dice)
+	await tree.process_frame
+	var starting_basis := dice._cube.basis
+	dice.roll_to(4)
+	await tree.create_timer(0.18).timeout
+	assert_eq(dice._viewport.render_target_update_mode, SubViewport.UPDATE_ALWAYS, "viewport redraws throughout the roll")
+	assert_false(dice._cube.basis.is_equal_approx(starting_basis), "cube visibly rotates before settling")
+	await dice._roll_tween.finished
+	assert_eq(dice._holder.position.y, 0.0, "bounce settles back onto the board")
+	assert_eq(dice.top_face(), 4, "animation settles on the requested result")
+	assert_eq(dice._viewport.render_target_update_mode, SubViewport.UPDATE_ONCE, "viewport returns to on-demand rendering")
+	dice.queue_free()
+	await tree.process_frame
+
+
 func test_3d_dice_lands_on_the_rolled_value() -> void:
 	var dice := Dice3DView.new()
 	dice.size = Vector2(128, 128)

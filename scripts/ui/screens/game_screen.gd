@@ -58,9 +58,10 @@ func _roll_turn() -> void:
 		return
 	_busy = true
 	_stop_dice_pulse()
-	AudioManager.play_dice_roll()
+	AudioManager.start_dice_roll()
 	var events := local_match.roll()
 	await _animate_dice(local_match.state.last_roll)
+	AudioManager.stop_dice_roll()
 	AudioManager.play_dice_land(local_match.state.last_roll)
 	await _play_events(events)
 	_busy = false
