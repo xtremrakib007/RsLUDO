@@ -21,9 +21,11 @@ func build() -> void:
 	local_match = LocalMatch.new(_config)
 	_rng.randomize()
 
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(_corner_row(0, 1))
 	board_holder = CenterContainer.new()
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board_holder.clip_contents = false
 	board = BoardView.new()
 	board.setup(_config.seats())
@@ -36,6 +38,7 @@ func build() -> void:
 	_finish_setup()
 	resized.connect(_fit_board)
 	_fit_board()
+	call_deferred("_restore_board_size")
 	board.sync(local_match.state)
 	_bot_rng.randomize()
 	_after_events()
@@ -54,6 +57,12 @@ func _fit_board() -> void:
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_holder.queue_sort()
 	board.queue_redraw()
+
+
+## BaseScreen applies visual density after build(); restore the board's full
+## calculated size afterwards so the board is not unintentionally shrunk by 10%.
+func _restore_board_size() -> void:
+	_fit_board()
 
 
 func _pausable() -> Node:
