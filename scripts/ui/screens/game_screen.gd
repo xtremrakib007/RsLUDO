@@ -7,6 +7,7 @@ const AUTO_MOVE_DELAY := 0.3
 const NON_BOARD_HEIGHT := 680.0
 
 var board: BoardView
+var board_holder: CenterContainer
 var local_match: LocalMatch
 ## How many capture animations have played, and the last style (for tests).
 var captures_played: int = 0
@@ -21,10 +22,14 @@ func build() -> void:
 	_rng.randomize()
 
 	content.add_child(_corner_row(0, 1))
+	board_holder = CenterContainer.new()
+	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_holder.clip_contents = false
 	board = BoardView.new()
 	board.setup(_config.seats())
 	board.pawn_tapped.connect(_on_pawn_tapped)
-	content.add_child(board)
+	board_holder.add_child(board)
+	content.add_child(board_holder)
 	content.add_child(_corner_row(3, 2))
 	content.add_child(_dice_panel())
 
@@ -37,8 +42,18 @@ func build() -> void:
 
 
 func _fit_board() -> void:
-	var side := minf(minf(size.x, MAX_CONTENT_WIDTH) - 40.0, size.y * 0.50)
-	board.custom_minimum_size = Vector2(0, clampf(side, 220.0, 640.0))
+	if board == null or board_holder == null or size.x <= 0.0 or size.y <= 0.0:
+		return
+	# Reserve room for the title, player rows, dice panel and safe-area margins.
+	# The remaining square is the largest board that can fit without clipping.
+	var available_width := minf(size.x - 40.0, MAX_CONTENT_WIDTH - 24.0)
+	var available_height := size.y - NON_BOARD_HEIGHT
+	var side := clampf(minf(available_width, available_height), 220.0, 700.0)
+	board.custom_minimum_size = Vector2(side, side)
+	board_holder.custom_minimum_size = Vector2(0.0, side)
+	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_holder.queue_sort()
+	board.queue_redraw()
 
 
 func _pausable() -> Node:
