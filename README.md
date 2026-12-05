@@ -4,7 +4,7 @@ A family-friendly Ludo game for Android, built with **Godot 4** and **GDScript**
 
 - **Classic Ludo**: 2 or 4 players, traditional rules (configurable).
 - **Snakes & Ladders**: the traditional 1-100 race, one character per player, with five boards to choose from.
-- Offline pass-and-play first. Online play is planned (see `docs/ONLINE_ARCHITECTURE.md`) but not built.
+- Offline pass-and-play remains available. Online Classic Ludo room/match implementation is in progress (see `server/README.md` and `docs/ONLINE_ARCHITECTURE.md`).
 
 Current status: **Phase 2 (playable Classic Ludo and Snakes & Ladders, pass and play)**. See `docs/DEVELOPMENT_PLAN.md`.
 
