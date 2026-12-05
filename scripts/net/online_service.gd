@@ -9,6 +9,9 @@ var _reconnect_token := ""
 var _hello_sent := false
 var _connected_once := false
 var player_id := ""
+var local_seat := -1
+var active_match := false
+var room_snapshot: Dictionary = {}
 
 func _ready() -> void:
 	_load_profile()
@@ -25,6 +28,10 @@ func _process(_delta: float) -> void:
 			var packet := _socket.get_packet()
 			var parsed: Variant = JSON.parse_string(packet.get_string_from_utf8())
 			if parsed is Dictionary:
+				if parsed.get("room") is Dictionary:
+					room_snapshot = parsed.room
+				if parsed.get("type","") == "MATCH_STARTED": active_match = true
+				if parsed.get("type","") == "MATCH_COMPLETED": active_match = false
 				if parsed.get("type","") == "WELCOME":
 					_reconnect_token = str(parsed.get("reconnect_token",""))
 					player_id = str(parsed.get("player_id",""))
@@ -49,6 +56,9 @@ func connect_server(url: String, display_name: String) -> Error:
 	return _socket.connect_to_url(_server_url)
 
 func disconnect_server() -> void:
+	active_match = false
+	local_seat = -1
+	room_snapshot = {}
 	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED: _socket.close()
 	_hello_sent = false
 	_connected_once = false
