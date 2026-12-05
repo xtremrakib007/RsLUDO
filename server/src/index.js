@@ -118,7 +118,7 @@ function persistResult(room) {
 function sendRoom(room) { broadcast(room, {type:"ROOM_SNAPSHOT"}); }
 function createRoom(player, count) {
   if (![2,4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
-  const room = {id:id(), code:code(), status:"LOBBY", player_count:count, host_id:player.id, seats:Array(count).fill(null), match_id:null, state:null, created_at:Date.now()};
+  const room = {id:id(), code:code(), status:"LOBBY", player_count:count, host_id:player.id, seats:Array(count).fill(null), match_id:null, state:null, action_results:new Map(), created_at:Date.now()};
   const seatIds = seatsFor(count);
   room.seats = seatIds.map((seat,i) => i === 0 ? {...player, seat, ready:true, connected:true} : null);
   rooms.set(room.id, room); player.room_id = room.id; player.seat = seatIds[0];
@@ -182,9 +182,16 @@ function handle(ws, player, msg) {
       const room=rooms.get(player.room_id); if(!room||room.status!=="PLAYING") throw Error("MATCH_NOT_ACTIVE");
       const member=room.seats.find(p=>p&&p.id===player.id); if(!member||member.seat!==currentSeat(room.state)) throw Error("NOT_YOUR_TURN");
       if(msg.type==="RESYNC_REQUEST"){safeSend(ws,{type:"RESYNC",room:snapshot(room)});return;}
+      const actionId=String(msg.action_id||"");
+      if(!/^[a-f0-9-]{16,64}$/i.test(actionId)) throw Error("INVALID_ACTION_ID");
+      const actionKey=player.id+":"+actionId;
+      if(room.action_results.has(actionKey)){safeSend(ws,{...room.action_results.get(actionKey),room:snapshot(room),duplicate:true});return;}
       const events=msg.type==="ROLL_REQUEST"?applyRoll(room.state,die()):applyMove(room.state,Number(msg.pawn_index));
       room.state.sequence++;
-      broadcast(room,{type:"MATCH_EVENT",events,sequence:room.state.sequence});
+      const accepted={type:"MATCH_EVENT",events,sequence:room.state.sequence};
+      room.action_results.set(actionKey,accepted);
+      if(room.action_results.size>5000) room.action_results.delete(room.action_results.keys().next().value);
+      broadcast(room,accepted);
       if(room.state.phase===2){const result=persistResult(room);broadcast(room,{type:"MATCH_COMPLETED",result});room.status="COMPLETED";}
       return;
     }
