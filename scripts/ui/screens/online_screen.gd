@@ -99,6 +99,8 @@ func _on_message(message: Dictionary) -> void:
 		_status.text = str(message.get("message","Online request failed.")) + " (" + str(message.get("reason","")) + ")"
 	elif kind == "WELCOME":
 		_status.text = "Connected as guest. Create a room or find a match."
+	elif kind == "RESYNC" and str(message.get("room",{}).get("status","")) == "PLAYING":
+		_begin_online_game(message.get("room",{}))
 	elif kind in ["ROOM_CREATED","ROOM_SNAPSHOT","MATCHMAKING_STATUS","RESYNC"]:
 		var room: Dictionary = message.get("room",{})
 		if room.is_empty(): return
