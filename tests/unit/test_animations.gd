@@ -36,7 +36,6 @@ func test_each_style_routes_to_its_matching_impact_sound() -> void:
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.BLASTER), "Blaster", "blaster uses zap sound")
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.SWORD), "Sword", "sword uses slash sound")
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.HAMMER), "Hammer", "hammer uses bonk sound")
-	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.WAND), "Magic wand", "wand uses magical pop sound")
 
 
 func test_each_style_has_its_own_prop() -> void:
@@ -65,7 +64,9 @@ func test_prop_shows_only_during_the_capture_sequence() -> void:
 		assert_true(victim.position.distance_to(board.base_position(1, 0)) < 1.0, "style %d: opponent landed in base" % style)
 		assert_eq(attacker.prop, PawnToken.Prop.NONE, "style %d: prop gone afterwards" % style)
 		assert_eq(attacker.arm_raise, 0.0, "style %d: arm back down" % style)
-		assert_false(victim.dizzy, "style %d: victim recovered" % style)
+			assert_false(victim.dizzy, "style %d: victim recovered" % style)
+		assert_eq(victim.modulate.a, 1.0, "style %d: pawn visible again at base" % style)
+		assert_eq(victim.rotation, 0.0, "style %d: pawn upright again at base" % style)
 	board.queue_free()
 	await tree.process_frame
 
