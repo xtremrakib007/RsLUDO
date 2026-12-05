@@ -197,7 +197,7 @@ function handle(ws, player, msg) {
       return;
     }
     if (msg.type === "LEAVE_ROOM") {
-      const room=rooms.get(player.room_id); if(room){const slot=room.seats.findIndex(p=>p&&p.id===player.id);if(slot>=0)room.seats[slot]=null;player.room_id=null;player.seat=null;if(room.seats.every(p=>!p))rooms.delete(room.id);else{if(room.host_id===player.id)room.host_id=room.seats.find(Boolean).id;sendRoom(room);}} return;
+      const room=rooms.get(player.room_id); if(room && room.status==="PLAYING") throw Error("MATCH_IN_PROGRESS"); if(room){const slot=room.seats.findIndex(p=>p&&p.id===player.id);if(slot>=0)room.seats[slot]=null;player.room_id=null;player.seat=null;if(room.seats.every(p=>!p))rooms.delete(room.id);else{if(room.host_id===player.id)room.host_id=room.seats.find(Boolean).id;sendRoom(room);}} return;
     }
     fail(ws,"UNKNOWN_COMMAND","Unsupported command.");
   } catch (e) { fail(ws,String(e.message||"REQUEST_FAILED"),"That online action could not be completed."); }
