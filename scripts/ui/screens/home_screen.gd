@@ -1,6 +1,5 @@
 extends BaseScreen
-## Premium game-style home screen. Online services remain clearly marked as
-## coming soon until real matchmaking/social backends are connected.
+## Premium game-style home screen with an entry point to the online room service.
 
 const EXIT_CONFIRM_MS := 2000
 var _last_back_ms: int = -EXIT_CONFIRM_MS
