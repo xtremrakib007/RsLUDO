@@ -112,11 +112,34 @@ func _on_message(message: Dictionary) -> void:
 		_start_button.disabled = not _connected or not _is_host or str(room.get("status","")) != "LOBBY"
 		_status.text = "Room connected. Share the code with your friend."
 	elif kind == "MATCH_STARTED":
-		_status.text = "Online match started. Waiting for the board sync update."
+		_begin_online_game(message.get("room",OnlineService.room_snapshot))
 	elif kind == "MATCH_EVENT":
 		_status.text = "Server accepted a match event."
 	elif kind == "MATCH_COMPLETED":
 		_status.text = "Match result saved on the server."
+
+func _begin_online_game(room: Dictionary) -> void:
+	var players: Array = room.get("players",[])
+	var count := int(room.get("player_count",players.size()))
+	var config := MatchConfig.create(ClassicMode.ID,count)
+	if config == null:
+		_status.text = "This online room has an unsupported player count."
+		return
+	OnlineService.local_seat = -1
+	for data in players:
+		if data == null: continue
+		var seat := int(data.get("seat",-1))
+		var player := config.player_at_seat(seat)
+		if player != null: player.display_name = str(data.get("display_name","Guest"))
+		if str(data.get("player_id","")) == OnlineService.player_id:
+			OnlineService.local_seat = seat
+	if OnlineService.local_seat < 0:
+		_status.text = "Could not identify your seat in this match."
+		return
+	AppState.match_config = config
+	OnlineService.room_snapshot = room
+	OnlineService.active_match = true
+	SceneRouter.goto("game")
 
 func handle_back() -> void:
 	SceneRouter.goto("home")
