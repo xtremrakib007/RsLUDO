@@ -102,10 +102,15 @@ func add_header(title_text: String, show_back: bool = true) -> HBoxContainer:
 		var back := IconButton.new(IconButton.Icon.BACK)
 		back.pressed.connect(handle_back)
 		row.add_child(back)
-	var heading := UIKit.title(title_text, 34)
+	var heading := UIKit.title(title_text, 34, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(heading)
+	if show_back:
+		# Balance the back button so the page title remains truly centered.
+		var balance := Control.new()
+		balance.custom_minimum_size = Vector2(88, 88)
+		row.add_child(balance)
 	content.add_child(row)
 	return row
 
