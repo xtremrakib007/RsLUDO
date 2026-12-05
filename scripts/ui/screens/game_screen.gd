@@ -14,11 +14,16 @@ var captures_played: int = 0
 var last_capture_style: int = -1
 var _rng := RandomNumberGenerator.new()
 var _bot_rng := RandomNumberGenerator.new()
+var _online := false
 
 
 func build() -> void:
 	_setup_match(ClassicMode.ID)
 	local_match = LocalMatch.new(_config)
+	_online = OnlineService.active_match
+	if _online:
+		_apply_online_snapshot(OnlineService.room_snapshot.get("state",{}))
+		OnlineService.message_received.connect(_on_online_message)
 	_rng.randomize()
 
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -72,6 +77,8 @@ func _pausable() -> Node:
 # --- Turn flow ----------------------------------------------------------
 
 func _on_dice_pressed() -> void:
+	if _online and local_match.state.current_seat() != OnlineService.local_seat:
+		return
 	if _is_bot(local_match.state.current_seat()):
 		return
 	_roll_turn()
@@ -82,6 +89,9 @@ func _roll_turn() -> void:
 		return
 	_busy = true
 	_stop_dice_pulse()
+	if _online:
+		OnlineService.roll()
+		return
 	AudioManager.start_dice_roll()
 	var events := local_match.roll()
 	await _animate_dice(local_match.state.last_roll)
@@ -95,6 +105,8 @@ func _roll_turn() -> void:
 func _on_pawn_tapped(seat: int, pawn: int) -> void:
 	if _busy or is_paused() or _is_bot(seat):
 		return
+	if _online and seat != OnlineService.local_seat:
+		return
 	for candidate in local_match.legal_moves():
 		if candidate.seat == seat and candidate.pawn == pawn:
 			_perform_move(candidate)
@@ -104,6 +116,9 @@ func _on_pawn_tapped(seat: int, pawn: int) -> void:
 func _perform_move(chosen: LudoMove) -> void:
 	_busy = true
 	board.set_selectable([] as Array[Vector2i])
+	if _online:
+		OnlineService.move_pawn(chosen.pawn)
+		return
 	var events := local_match.move(chosen)
 	await _play_events(events)
 	_busy = false
@@ -118,10 +133,16 @@ func _after_events() -> void:
 		_finish_match(local_match.ranking())
 		return
 	if state.phase == MatchState.Phase.AWAITING_ROLL:
+		if _online and state.current_seat() != OnlineService.local_seat:
+			_hint_label.text = "Waiting for %s to roll..." % _name(state.current_seat())
+			return
 		if _is_bot(state.current_seat()):
 			_bot_roll()
 		else:
 			_start_dice_pulse()
+		return
+	if _online and state.current_seat() != OnlineService.local_seat:
+		_hint_label.text = "Waiting for %s to move..." % _name(state.current_seat())
 		return
 	var moves := local_match.legal_moves()
 	if _is_bot(state.current_seat()):
@@ -141,7 +162,7 @@ func _after_events() -> void:
 
 ## True when every legal move ends the same way (e.g. several pawns in base and a six).
 func _is_bot(seat: int) -> bool:
-	return _config.is_bot(seat)
+	return false if _online else _config.is_bot(seat)
 
 
 func _bot_roll() -> void:
@@ -213,6 +234,57 @@ func _play_capture(seat: int, pawn: int, victim_seat: int, victim_pawn: int) -> 
 	captures_played += 1
 	await CaptureAnimator.play(board, attacker, victim, last_capture_style, board.cell_size(), board.base_position(victim_seat, victim_pawn))
 	await CaptureAnimator.celebrate(board, attacker, board.cell_size())
+
+
+func _apply_online_snapshot(snapshot: Dictionary) -> void:
+	if snapshot.is_empty(): return
+	var seats: Array[int] = []
+	for value in snapshot.get("seats",[]): seats.append(int(value))
+	var state := MatchState.create(seats)
+	var progress: Dictionary = snapshot.get("progress",{})
+	for seat in seats:
+		var values: Array = progress.get(str(seat),progress.get(seat,[-1,-1,-1,-1]))
+		var pawns: Array[int] = []
+		for value in values: pawns.append(int(value))
+		state.progress[seat] = pawns
+	state.turn_index = int(snapshot.get("turn_index",0))
+	state.phase = int(snapshot.get("phase",0))
+	state.last_roll = int(snapshot.get("last_roll",0))
+	state.consecutive_sixes = int(snapshot.get("consecutive_sixes",0))
+	for seat in snapshot.get("finish_order",[]): state.finish_order.append(int(seat))
+	local_match.state = state
+
+
+func _on_online_message(message: Dictionary) -> void:
+	if not _online or str(message.get("type","")) != "MATCH_EVENT": return
+	var room: Dictionary = message.get("room",{})
+	_apply_online_snapshot(room.get("state",{}))
+	var mapped: Array[GameEvent] = []
+	var event_types := {
+		"ROLLED": GameEvent.Type.ROLLED,
+		"NO_MOVES": GameEvent.Type.NO_MOVES,
+		"THREE_SIXES": GameEvent.Type.THREE_SIXES,
+		"PAWN_MOVED": GameEvent.Type.PAWN_MOVED,
+		"PAWN_CAPTURED": GameEvent.Type.PAWN_CAPTURED,
+		"PLAYER_FINISHED": GameEvent.Type.PLAYER_FINISHED,
+		"GAME_OVER": GameEvent.Type.GAME_OVER,
+	}
+	for item in message.get("events",[]):
+		var event_name := str(item.get("type",""))
+		if event_types.has(event_name):
+			var data: Dictionary = item.duplicate()
+			data.erase("type")
+			mapped.append(GameEvent.new(event_types[event_name],data))
+	_busy = true
+	for event in mapped:
+		if event.type == GameEvent.Type.ROLLED:
+			AudioManager.start_dice_roll()
+			await _animate_dice(int(event.data.get("value",1)))
+			AudioManager.stop_dice_roll()
+			AudioManager.play_dice_land(int(event.data.get("value",1)))
+	await _play_events(mapped)
+	_busy = false
+	_after_events()
 
 
 func _refresh_ui() -> void:
