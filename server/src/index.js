@@ -212,7 +212,7 @@ function boot() {
   const wss=new WebSocketServer({server,maxPayload:MAX_FRAME});
   wss.on("connection",ws=>{
     ws.on("message",raw=>{try{handle(ws,ws.player,JSON.parse(raw.toString()));}catch(_){fail(ws,"BAD_JSON","Invalid request.");}});
-    ws.on("close",()=>{const p=ws.player;if(!p)return;p.connected=false;p.disconnected_at=Date.now();const room=rooms.get(p.room_id);if(room){const m=room.seats.find(x=>x&&x.id===p.id);if(m)m.connected=false;setTimeout(()=>{const current=rooms.get(room.id);if(!current)return;const member=current.seats.find(x=>x&&x.id===p.id);if(member&&!member.connected&&Date.now()-p.disconnected_at>=RECONNECT_MS){member.expired=true;sendRoom(current);}},RECONNECT_MS);sendRoom(room);}});
+    ws.on("close",()=>{const p=ws.player;if(!p||p.ws!==ws)return;p.connected=false;p.disconnected_at=Date.now();const room=rooms.get(p.room_id);if(room){const m=room.seats.find(x=>x&&x.id===p.id);if(m)m.connected=false;setTimeout(()=>{const current=rooms.get(room.id);if(!current)return;const member=current.seats.find(x=>x&&x.id===p.id);if(member&&!member.connected&&Date.now()-p.disconnected_at>=RECONNECT_MS){member.expired=true;sendRoom(current);}},RECONNECT_MS);sendRoom(room);}});
   });
   server.listen(PORT,"0.0.0.0",()=>process.stdout.write("RsLUDO online listening on "+PORT+"\n"));
 }
