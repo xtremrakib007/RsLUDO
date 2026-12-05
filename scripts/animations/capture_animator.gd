@@ -4,14 +4,14 @@ extends RefCounted
 ##   1. the camera zooms into the fight; the two pawns step apart, grow and face off
 ##   2. the attacker raises its arm and a cartoon prop appears in its hand
 ##   3. a random attack with charge-up, impact flash, shockwave, debris and board shake:
-##      toy blaster (ZAP!), sword combo (SWISH!), hammer smash (BONK!) or magic wand (POOF!)
+##      toy blaster shot, sword cut, or hammer hit
 ##   4. a short freeze on impact, then the opponent is knocked flying, spinning, back
 ##      to its base while the camera zooms out, with no text popup.
 ## celebrate() is the attacker's happy jump afterwards. Family-friendly: no blood.
 
-enum Style { BLASTER, SWORD, HAMMER, WAND }
+enum Style { BLASTER, SWORD, HAMMER }
 
-const STYLE_NAMES := ["Blaster", "Sword", "Hammer", "Magic wand"]
+const STYLE_NAMES := ["Blaster", "Sword", "Hammer"]
 const ZOOM := 1.55
 
 
@@ -31,7 +31,7 @@ static func impact_sound_for(style: int) -> String:
 			return "Sword"
 		Style.HAMMER:
 			return "Hammer"
-	return "Magic wand"
+	return "Hammer"
 
 
 static func prop_for(style: int) -> int:
@@ -42,7 +42,7 @@ static func prop_for(style: int) -> int:
 			return PawnToken.Prop.SWORD
 		Style.HAMMER:
 			return PawnToken.Prop.HAMMER
-	return PawnToken.Prop.WAND
+	return PawnToken.Prop.HAMMER
 
 
 ## `home` is where the opponent lands (its base slot), in the host's coordinates.
@@ -120,16 +120,8 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			victim.squash = Vector2(1.7, 0.3)
 			_effect(host, CaptureEffect.Kind.SHOCKWAVE, victim.position, victim.position, Color("ffcf70"), cell * 1.2, "", 0.5)
 			_impact(host, target, Color("ff9f43"), cell, impact_sound_for(Style.HAMMER), 1.3)
-		_:
-			tween = host.create_tween()
-			tween.tween_property(attacker, "prop_angle", 0.6, 0.3).from(-0.6).set_trans(Tween.TRANS_SINE)
-			await tween.finished
-			await _effect(host, CaptureEffect.Kind.CHARGE, attacker.hand_position(), attacker.hand_position(), Color("d9a7ff"), cell, "", 0.3)
-			await _effect(host, CaptureEffect.Kind.SPARKLES, attacker.hand_position(), target, Color.WHITE, cell, "", 0.4)
-			_effect(host, CaptureEffect.Kind.POOF, target, target, Color.WHITE, cell * 1.3, "", 0.7)
-			_impact(host, target, Color("d9a7ff"), cell, impact_sound_for(Style.WAND), 0.9)
 
-	# 4. Freeze for a beat, opponent reacts, then gets knocked flying home.
+	# 4. The victim reacts, topples, and visibly dies on the board.
 	victim.knocked_out = false
 	victim.dizzy = true
 	var base := victim.position
@@ -141,49 +133,41 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 	tween.tween_property(victim, "squash", Vector2.ONE, 0.1)
 	await tween.finished
 
-	# Show the character toppling onto its side before it returns to base.
+	# Lay the pawn flat and leave it on the board long enough to read as a death,
+	# rather than launching it off-screen or showing a KO notification.
 	var fall_direction := -1.0 if victim.position.x > attacker.position.x else 1.0
 	tween = host.create_tween()
-	tween.tween_property(victim, "rotation", fall_direction * PI * 0.48, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.parallel().tween_property(victim, "squash", Vector2(1.18, 0.82), 0.18)
-	tween.tween_interval(0.38)
+	tween.tween_property(victim, "rotation", fall_direction * PI * 0.49, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(victim, "squash", Vector2(1.28, 0.72), 0.18)
 	await tween.finished
+	_effect(host, CaptureEffect.Kind.BURST, victim.position, victim.position, Color("ffcf70"), cell * 0.8, "", 0.55)
+	AudioManager.play_capture_launch()
+	await host.get_tree().create_timer(0.65).timeout
 
+	# Fade the defeated pawn out where it fell, then respawn it at its Ludo base.
 	tween = host.create_tween().set_parallel()
-	tween.tween_property(attacker, "prop_scale", 0.0, 0.2)
-	tween.tween_property(attacker, "arm_raise", 0.0, 0.25)
-	await knockback(host, victim, home, cell, true)
-	reset_pose(attacker)
+	tween.tween_property(victim, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(victim, "scale", Vector2(0.72, 0.72), 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tween.tween_property(host, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	await tween.finished
+	victim.position = home
+	victim.rotation = 0.0
+	victim.radius = cell * 0.52
+	victim.squash = Vector2.ONE
 	victim.dizzy = false
 	victim.knocked_out = false
-	victim.squash = Vector2.ONE
 	victim.z_index = 0
-
-
-## Sends a pawn flying in a high, spinning arc to `home`, zooming the camera back out.
-static func knockback(host: Control, pawn: PawnToken, home: Vector2, cell: float, zoom_out: bool) -> void:
-	AudioManager.play_capture_launch()
-	var start := pawn.position
-	_effect(host, CaptureEffect.Kind.BURST, start + Vector2(0, -cell), start + Vector2(0, -cell), Color("ff5d5d"), cell * 2.2, "", 1.0)
-	var flight := host.create_tween().set_parallel()
-	pawn.fly_start = start
-	pawn.fly_end = home
-	pawn.fly_height = cell * 3.0 + start.distance_to(home) * 0.25
-	flight.tween_method(pawn.set_fly, 0.0, 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	flight.tween_property(pawn, "radius", cell * 0.52, 0.85)
-	if zoom_out:
-		flight.tween_property(host, "scale", Vector2.ONE, 0.7).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT).set_delay(0.15)
-	await flight.finished
-	pawn.rotation = 0.0
-	pawn.position = home
+	victim.scale = Vector2(0.72, 0.72)
+	victim.modulate = Color(1, 1, 1, 0)
+	attacker.z_index = 0
 	host.rotation = 0.0
-	if zoom_out:
-		host.z_index = 0
-	_effect(host, CaptureEffect.Kind.DUST, home + Vector2(0, cell * 0.4), home + Vector2(0, cell * 0.4), Color.WHITE, cell, "", 0.4)
-	var land := host.create_tween()
-	land.tween_property(pawn, "squash", Vector2(1.3, 0.7), 0.06)
-	land.tween_property(pawn, "squash", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	await land.finished
+	host.z_index = 0
+	tween = host.create_tween().set_parallel()
+	tween.tween_property(victim, "modulate:a", 1.0, 0.24)
+	tween.tween_property(victim, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await tween.finished
+	reset_pose(attacker)
+
 
 
 ## Impact: flash, shockwave, debris, comic burst and a board shake.
