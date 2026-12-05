@@ -119,13 +119,7 @@ func _draw_burst() -> void:
 	draw_colored_polygon(points, Color(color, fade))
 	points.append(points[0])
 	draw_polyline(points, Color(Palette.TEXT_DARK, fade), maxf(2.0, size_px * 0.06), true)
-	if not text.is_empty():
-		var font := UIKit.title_font()
-		var font_size := maxi(8, int(size_px * 0.5 * (0.6 + 0.4 * pop)))
-		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var pos := to_point + Vector2(-width * 0.5, font_size * 0.35)
-		draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(2, font_size / 5), Color(Color.WHITE, fade))
-		draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(Palette.TEXT_DARK, fade))
+	# Capture effects are purely visual; never render KO/capture words over the board.
 
 
 func _draw_confetti() -> void:

@@ -91,6 +91,11 @@ func play_capture() -> void:
 	_play("capture_start")
 
 
+## Original comic, brass-and-drum filmi sting for a capture (no sampled movie audio).
+func play_capture_filmi() -> void:
+	_play("capture_filmi", randf_range(0.96, 1.04))
+
+
 func play_capture_impact(style_name: String) -> void:
 	# The weapon name selects its own impact sound; it is never rendered as popup text.
 	match style_name:
@@ -179,7 +184,38 @@ func _build_dice_roll_loop() -> AudioStreamWAV:
 	return stream
 
 
+## A short original comic-cinema sting: rising brass-like harmonics with two
+## soft tabla-style low hits. Synthesized locally so Android needs no audio asset.
+func _build_filmi_capture_stream() -> AudioStreamWAV:
+	const DURATION := 0.92
+	var frames := int(SAMPLE_RATE * DURATION)
+	var pcm := PackedByteArray()
+	pcm.resize(frames * 2)
+	var phase := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 72194
+	for i in frames:
+		var t := float(i) / float(frames)
+		var f := 210.0 + 250.0 * sin(minf(t * 1.35, 1.0) * PI * 0.5) + 55.0 * sin(t * TAU * 2.0)
+		phase += TAU * f / float(SAMPLE_RATE)
+		var brass := sin(phase) * 0.58 + sin(phase * 2.0) * 0.24 + sin(phase * 3.01) * 0.10
+		var drum_env := exp(-t * 18.0) * (1.0 if t < 0.18 else 0.0) + exp(-maxf(0.0, t - 0.48) * 22.0) * (1.0 if t >= 0.48 else 0.0)
+		var drum := sin(TAU * (82.0 - 22.0 * t) * t) * drum_env * 0.62
+		var rattle := rng.randf_range(-1.0, 1.0) * drum_env * 0.12
+		var envelope := minf(t * 18.0, 1.0) * pow(maxf(0.0, 1.0 - t), 0.48)
+		var sample := clampf((brass * 0.52 + drum + rattle) * envelope * 0.82, -1.0, 1.0)
+		pcm.encode_s16(i * 2, int(sample * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = pcm
+	return stream
+
+
 func _build_stream(effect: String) -> AudioStreamWAV:
+	if effect == "capture_filmi":
+		return _build_filmi_capture_stream()
 	var duration := 0.12
 	var f0 := 440.0
 	var f1 := 220.0

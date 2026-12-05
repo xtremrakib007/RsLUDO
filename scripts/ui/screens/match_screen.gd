@@ -71,7 +71,7 @@ func _dice_slot(seat: int) -> Control:
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _config.player_at_seat(seat) == null:
 		return slot
-	slot.custom_minimum_size = Vector2(76, 76)
+	slot.custom_minimum_size = Vector2(108, 108)
 	slot.item_rect_changed.connect(_snap_dice)
 	_dice_slots[seat] = slot
 	return slot
@@ -81,7 +81,7 @@ func _player_panel(seat: int) -> Control:
 	var player := _config.player_at_seat(seat)
 	if player == null:
 		var empty := Control.new()
-		empty.custom_minimum_size = Vector2(0, 76)
+		empty.custom_minimum_size = Vector2(0, 108)
 		return empty
 	var panel := PanelContainer.new()
 	var row := HBoxContainer.new()

@@ -146,7 +146,7 @@ func _build_scene() -> void:
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
 	_viewport.msaa_3d = Viewport.MSAA_2X
-	_viewport.size = Vector2i(224, 224)
+	_viewport.size = Vector2i(320, 320)
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_viewport)
 
