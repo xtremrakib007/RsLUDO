@@ -71,7 +71,7 @@ func _dice_slot(seat: int) -> Control:
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _config.player_at_seat(seat) == null:
 		return slot
-	slot.custom_minimum_size = Vector2(60, 60)
+	slot.custom_minimum_size = Vector2(76, 76)
 	slot.item_rect_changed.connect(_snap_dice)
 	_dice_slots[seat] = slot
 	return slot
@@ -142,7 +142,7 @@ func _dice_panel() -> Control:
 	row.add_child(texts)
 
 	_dice_button = Button.new()
-	_dice_button.size = Vector2(60, 60)
+	_dice_button.size = Vector2(76, 76)
 	_dice_button.focus_mode = Control.FOCUS_NONE
 	UIKit.style_button(_dice_button, Color(0, 0, 0, 0), Palette.TEXT, 0, 24)
 	_dice = Dice3DView.new()
