@@ -11,7 +11,7 @@ extends RefCounted
 
 enum Style { BLASTER, SWORD, HAMMER }
 
-const STYLE_NAMES := ["Blaster", "Sword", "Hammer", "Magic wand"]
+const STYLE_NAMES := ["Blaster", "Sword", "Hammer"]
 const ZOOM := 1.55
 
 
