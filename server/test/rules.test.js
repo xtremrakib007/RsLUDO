@@ -16,7 +16,7 @@ test("illegal pawn index cannot mutate canonical state",()=>{
 test("server captures an opponent pawn only on a non-safe square",()=>{
  const s=freshState([0,2]);
  s.progress[0][0]=5;
- s.progress[2][0]=31;
+ s.progress[2][0]=32;
  s.phase=1; s.last_roll=1;
  const events=applyMove(s,0);
  assert.ok(events.some(e=>e.type==="PAWN_CAPTURED"&&e.victim_seat===2));
