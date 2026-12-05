@@ -256,7 +256,13 @@ func _apply_online_snapshot(snapshot: Dictionary) -> void:
 
 
 func _on_online_message(message: Dictionary) -> void:
-	if not _online or str(message.get("type","")) != "MATCH_EVENT": return
+	if not _online: return
+	if str(message.get("type","")) == "ERROR":
+		_busy = false
+		_refresh_ui()
+		_after_events()
+		return
+	if str(message.get("type","")) != "MATCH_EVENT": return
 	var room: Dictionary = message.get("room",{})
 	_apply_online_snapshot(room.get("state",{}))
 	var mapped: Array[GameEvent] = []
