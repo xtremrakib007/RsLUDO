@@ -109,7 +109,9 @@ func _on_message(message: Dictionary) -> void:
 			else: lines.append("%s — %s" % [str(player.get("display_name","Guest")), "Ready" if player.get("ready",false) else "Not ready"])
 		_room_info.text = "\n".join(lines)
 		_ready_button.disabled = not _connected or str(room.get("status","")) != "LOBBY"
-		_start_button.disabled = not _connected or not _is_host or str(room.get("status","")) != "LOBBY"
+		var seats: Array = room.get("players",[])
+		var all_ready := not seats.is_empty() and seats.all(func(p): return p != null and bool(p.get("ready",false)))
+		_start_button.disabled = not _connected or not _is_host or not all_ready or str(room.get("status","")) != "LOBBY"
 		_status.text = "Room connected. Share the code with your friend."
 	elif kind == "MATCH_STARTED":
 		_begin_online_game(message.get("room",OnlineService.room_snapshot))
