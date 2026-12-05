@@ -35,8 +35,8 @@ func _setup_match(default_mode_id: String) -> void:
 	header.add_theme_constant_override("separation", 12)
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.add_child(UIKit.title(_mode.title, 28))
-	titles.add_child(UIKit.label(_subtitle(), 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	titles.add_child(UIKit.title(_mode.title, 28, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	titles.add_child(UIKit.label(_subtitle(), 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	header.add_child(titles)
 	content.add_child(header)
 

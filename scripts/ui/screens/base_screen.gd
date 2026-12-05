@@ -10,7 +10,9 @@ const MAX_SIDE_MARGIN := 32
 var content: VBoxContainer
 var _margin: MarginContainer
 var _scroll: ScrollContainer
+var _content_center: CenterContainer
 var _toast: Control
+var _screen_density: float = UIKit.DENSITY
 
 
 func _ready() -> void:
@@ -28,14 +30,25 @@ func _ready() -> void:
 	_scroll.follow_focus = true
 	_margin.add_child(_scroll)
 
+	_content_center = CenterContainer.new()
+	_content_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_content_center)
+
 	content = VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	content.add_theme_constant_override("separation", 16)
-	_scroll.add_child(content)
+	_content_center.add_child(content)
 
 	resized.connect(_fit_layout)
 	_fit_layout()
 	build()
+	# Keep each screen's main sections aligned in one centered responsive column.
+	for child in content.get_children():
+		if child is Control:
+			(child as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_screen_density = _calculate_screen_density()
 	_apply_visual_density(content)
 
 
@@ -45,9 +58,9 @@ func _apply_visual_density(node: Node) -> void:
 		if child is Control:
 			var control := child as Control
 			if control.custom_minimum_size != Vector2.ZERO:
-				control.custom_minimum_size *= UIKit.DENSITY
+				control.custom_minimum_size *= _screen_density
 			if control.has_theme_font_size_override("font_size"):
-				control.add_theme_font_size_override("font_size", maxi(11, roundi(control.get_theme_font_size("font_size") * UIKit.DENSITY)))
+				control.add_theme_font_size_override("font_size", maxi(11, roundi(control.get_theme_font_size("font_size") * _screen_density)))
 		_apply_visual_density(child)
 
 func _fit_layout() -> void:
@@ -56,12 +69,22 @@ func _fit_layout() -> void:
 	var side := clampi(int(size.x * 0.04), MIN_SIDE_MARGIN, MAX_SIDE_MARGIN)
 	if size.x > MAX_CONTENT_WIDTH:
 		side = maxi(side, int((size.x - MAX_CONTENT_WIDTH) * 0.5))
-	var vertical := clampi(int(size.y * 0.025), 12, 28)
+	var vertical := clampi(int(size.y * 0.025), 10, 24)
 	_margin.add_theme_constant_override("margin_left", side)
 	_margin.add_theme_constant_override("margin_right", side)
 	_margin.add_theme_constant_override("margin_top", vertical)
 	_margin.add_theme_constant_override("margin_bottom", vertical)
-	content.add_theme_constant_override("separation", clampi(int(size.x * 0.018), 10, 18))
+	if content != null:
+		content.custom_minimum_size.x = maxf(0.0, minf(MAX_CONTENT_WIDTH, size.x - side * 2.0))
+		content.add_theme_constant_override("separation", clampi(int(size.x * 0.016), 8, 16))
+
+
+func _calculate_screen_density() -> float:
+	# Reference layout is 720×1280. Smaller viewports scale controls and text
+	# together so buttons and labels stay within the visible screen.
+	var width_ratio := size.x / 720.0
+	var height_ratio := size.y / 1280.0
+	return clampf(UIKit.DENSITY * minf(width_ratio, height_ratio), 0.72, UIKit.DENSITY)
 
 
 func build() -> void:
@@ -79,10 +102,15 @@ func add_header(title_text: String, show_back: bool = true) -> HBoxContainer:
 		var back := IconButton.new(IconButton.Icon.BACK)
 		back.pressed.connect(handle_back)
 		row.add_child(back)
-	var heading := UIKit.title(title_text, 34)
+	var heading := UIKit.title(title_text, 34, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(heading)
+	if show_back:
+		# Balance the back button so the page title remains truly centered.
+		var balance := Control.new()
+		balance.custom_minimum_size = Vector2(88, 88)
+		row.add_child(balance)
 	content.add_child(row)
 	return row
 
