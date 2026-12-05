@@ -172,9 +172,12 @@ func _build_scene() -> void:
 	world.add_child(light)
 
 	var camera := Camera3D.new()
-	camera.fov = 22.0
-	var eye := Vector3(0, 3.6, 3.0)
-	camera.transform = Transform3D(Basis.looking_at(Vector3(0, 0.35, 0) - eye, Vector3.UP), eye)
+	# A straight-down orthographic view keeps only the upward-facing pip layout
+	# visible once the dice settles, like a classic flat Ludo dice.
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 2.15
+	var eye := Vector3(0, 4.5, 0.001)
+	camera.transform = Transform3D(Basis.looking_at(Vector3(0, 0, 0) - eye, Vector3.FORWARD), eye)
 	world.add_child(camera)
 
 	_shadow = MeshInstance3D.new()
