@@ -214,21 +214,21 @@ func _draw() -> void:
 	var origin := board_origin()
 	var side := cs * BoardLayout.GRID_SIZE
 	var board_rect := Rect2(origin, Vector2(side, side))
-	var frame := board_rect.grow(cs * 0.24)
+	var frame := board_rect.grow(cs * 0.27)
 
-	# Raised dark backing with a soft cast shadow.
-	var shadow := UIKit.flat_style(Color("071326"), int(cs * 0.42), Color(0.55, 0.78, 1.0, 0.28), maxf(1.0, cs * 0.055), int(cs * 0.16))
-	shadow.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
-	shadow.shadow_size = maxi(4, int(cs * 0.24))
-	shadow.shadow_offset = Vector2(0.0, cs * 0.18)
+	# Luxury presentation: midnight enamel foundation, brushed-gold trim,
+	# a second champagne bevel and a deep soft shadow.
+	var shadow := UIKit.flat_style(Color("07101f"), int(cs * 0.42), Color("d6b66c"), maxf(1.0, cs * 0.065), int(cs * 0.17))
+	shadow.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	shadow.shadow_size = maxi(5, int(cs * 0.3))
+	shadow.shadow_offset = Vector2(0.0, cs * 0.2)
 	draw_style_box(shadow, frame)
-
-	# Layered translucent glass: dark edge, cool glass body, inner bevel.
-	var rim := UIKit.flat_style(Color("142642"), int(cs * 0.34), Color(0.72, 0.88, 1.0, 0.72), maxf(1.0, cs * 0.045), int(cs * 0.1))
-	draw_style_box(rim, frame.grow(-cs * 0.045))
-	var glass := UIKit.flat_style(Color("d9efff"), int(cs * 0.22), Color(1.0, 1.0, 1.0, 0.88), maxf(1.0, cs * 0.035), int(cs * 0.035))
-	draw_style_box(glass, board_rect.grow(-cs * 0.035))
-	draw_rect(board_rect, Color("d8edff"))
+	var gold_rim := UIKit.flat_style(Color("b88a3b"), int(cs * 0.32), Color("fff0bd"), maxf(1.0, cs * 0.05), int(cs * 0.1))
+	draw_style_box(gold_rim, frame.grow(-cs * 0.045))
+	var dark_bevel := UIKit.flat_style(Color("111d32"), int(cs * 0.23), Color("6c5734"), maxf(1.0, cs * 0.025), int(cs * 0.055))
+	draw_style_box(dark_bevel, board_rect.grow(-cs * 0.025))
+	var inner := board_rect.grow(-cs * 0.11)
+	draw_rect(inner, Color("101c30"))
 
 	for seat in BoardLayout.SEAT_COUNT:
 		_draw_base(seat, cs)
@@ -236,41 +236,47 @@ func _draw() -> void:
 	_draw_home_columns(cs)
 	_draw_centre(cs)
 
-	# Broad diagonal reflection and fine specular edges make the surface read as glass.
-	var reflection := PackedVector2Array([
-		origin + Vector2(cs * 0.15, cs * 0.12),
-		origin + Vector2(side * 0.66, cs * 0.12),
-		origin + Vector2(side * 0.34, side * 0.34),
-		origin + Vector2(cs * 0.12, side * 0.62)
-	])
-	draw_colored_polygon(reflection, Color(1.0, 1.0, 1.0, 0.105))
-	draw_line(origin + Vector2(cs * 0.18, cs * 0.08), origin + Vector2(side * 0.72, cs * 0.08), Color(1, 1, 1, 0.58), maxf(1.0, cs * 0.045), true)
-	draw_line(origin + Vector2(cs * 0.08, cs * 0.18), origin + Vector2(cs * 0.08, side * 0.72), Color(1, 1, 1, 0.32), maxf(1.0, cs * 0.025), true)
-	draw_line(origin + Vector2(side * 0.1, side * 0.98), origin + Vector2(side * 0.9, side * 0.98), Color(0.02, 0.08, 0.18, 0.32), maxf(1.0, cs * 0.04), true)
+	# Fine metallic pinstripes and restrained glass reflections.
+	draw_rect(board_rect.grow(-cs * 0.075), Color("f6dfaa"), false, maxf(1.0, cs * 0.018), true)
+	draw_line(origin + Vector2(cs * 0.35, cs * 0.16), origin + Vector2(side * 0.58, cs * 0.16), Color(1, 1, 1, 0.32), maxf(1.0, cs * 0.025), true)
+	draw_line(origin + Vector2(cs * 0.16, cs * 0.35), origin + Vector2(cs * 0.16, side * 0.58), Color(1, 1, 1, 0.2), maxf(1.0, cs * 0.02), true)
+	# Small gold corner studs give the frame a crafted, premium finish.
+	for p in [origin + Vector2(cs * 0.16, cs * 0.16), origin + Vector2(side - cs * 0.16, cs * 0.16), origin + Vector2(cs * 0.16, side - cs * 0.16), origin + Vector2(side - cs * 0.16, side - cs * 0.16)]:
+		draw_circle(p, cs * 0.055, Color("fff0bd"))
+		draw_circle(p, cs * 0.027, Color("8d642d"))
 
 
-func _draw_glass_cell(rect: Rect2, fill: Color, cs: float, radius_scale: float = 0.08) -> void:
-	var edge := Color(1.0, 1.0, 1.0, 0.72)
-	var tile := UIKit.flat_style(fill, maxi(2, int(cs * radius_scale)), edge, maxi(1, int(cs * 0.025)), 0)
-	draw_style_box(tile, rect.grow(-cs * 0.025))
-	draw_line(rect.position + Vector2(cs * 0.12, cs * 0.09), rect.position + Vector2(rect.size.x - cs * 0.12, cs * 0.09), Color(1, 1, 1, 0.48), maxf(1.0, cs * 0.025), true)
-	draw_line(rect.position + Vector2(cs * 0.1, rect.size.y - cs * 0.08), rect.position + Vector2(rect.size.x - cs * 0.1, rect.size.y - cs * 0.08), Color(0.02, 0.07, 0.15, 0.2), maxf(1.0, cs * 0.02), true)
+func _draw_luxury_cell(rect: Rect2, fill: Color, cs: float, radius_scale: float = 0.07) -> void:
+	# Deep lower edge, satin enamel face and a fine warm-metal outline.
+	var lower := rect.grow(-cs * 0.018)
+	lower.position += Vector2(0.0, cs * 0.035)
+	draw_rect(lower, Color(0.015, 0.025, 0.05, 0.25))
+	var tile := UIKit.flat_style(fill, maxi(2, int(cs * radius_scale)), Color("b89a60"), maxf(1.0, cs * 0.018), 0)
+	draw_style_box(tile, rect.grow(-cs * 0.035))
+	draw_line(rect.position + Vector2(cs * 0.13, cs * 0.1), rect.position + Vector2(rect.size.x - cs * 0.13, cs * 0.1), Color(1.0, 0.96, 0.84, 0.46), maxf(1.0, cs * 0.022), true)
+	draw_line(rect.position + Vector2(cs * 0.12, rect.size.y - cs * 0.1), rect.position + Vector2(rect.size.x - cs * 0.12, rect.size.y - cs * 0.1), Color(0.02, 0.035, 0.07, 0.24), maxf(1.0, cs * 0.02), true)
 
 
 func _draw_base(seat: int, cs: float) -> void:
 	var base := BoardLayout.base_rect(seat)
 	var rect := Rect2(grid_to_local(Vector2(base.position)), Vector2(base.size) * cs)
 	var color := _seat_color(seat)
-	_draw_glass_cell(rect, Color(color.r, color.g, color.b, 0.96), cs, 0.12)
+	var dark := color.darkened(0.34)
+	# Saturated jewel-tone enamel with a gold keyline.
+	var base_style := UIKit.flat_style(dark, int(cs * 0.22), Color("e4c47d"), maxf(1.0, cs * 0.035), int(cs * 0.045))
+	draw_style_box(base_style, rect.grow(-cs * 0.025))
 	var inset := rect.grow(-cs * 0.62)
-	var well := UIKit.flat_style(Color(0.025, 0.055, 0.11, 0.18), int(cs * 0.22), Color(1, 1, 1, 0.64), maxf(1.0, cs * 0.035), 0)
+	var well := UIKit.flat_style(Color("f5f0e4"), int(cs * 0.18), Color("fff0c7"), maxf(1.0, cs * 0.035), 0)
 	draw_style_box(well, inset)
+	# Inner dark-gold groove separates the home area from the track.
+	draw_rect(inset.grow(-cs * 0.09), Color("a98549"), false, maxf(1.0, cs * 0.018), true)
 	for point in BoardLayout.base_slot_points(seat):
 		var centre := grid_to_local(point)
-		draw_circle(centre + Vector2(0, cs * 0.045), cs * 0.65, Color(0.02, 0.06, 0.12, 0.24))
-		draw_circle(centre, cs * 0.61, Color(1.0, 1.0, 1.0, 0.23))
-		draw_arc(centre, cs * 0.61, PI, TAU, 32, Color(1, 1, 1, 0.88), maxf(1.5, cs * 0.055), true)
-		draw_arc(centre, cs * 0.61, 0.0, PI, 32, Color(0.02, 0.07, 0.16, 0.42), maxf(1.5, cs * 0.055), true)
+		draw_circle(centre + Vector2(0, cs * 0.055), cs * 0.65, Color(0.015, 0.025, 0.05, 0.3))
+		draw_circle(centre, cs * 0.61, Color("e5e0d5"))
+		draw_arc(centre, cs * 0.61, PI, TAU, 40, Color("fff7df"), maxf(1.5, cs * 0.06), true)
+		draw_arc(centre, cs * 0.61, 0.0, PI, 40, Color("927344"), maxf(1.5, cs * 0.05), true)
+		draw_circle(centre, cs * 0.48, Color(0.08, 0.1, 0.14, 0.055))
 
 
 func _draw_track(cs: float) -> void:
@@ -279,13 +285,12 @@ func _draw_track(cs: float) -> void:
 		var cell: Vector2i = track[i]
 		var rect := cell_rect(cell)
 		var owner_seat := BoardLayout.seat_of_start_index(i)
-		var fill := Color("f4f8ff")
+		var fill := Color("f0eee7")
 		if owner_seat >= 0:
-			var seat_color := _seat_color(owner_seat)
-			fill = seat_color.lightened(0.24)
-		_draw_glass_cell(rect, fill, cs)
+			fill = _seat_color(owner_seat).lightened(0.25)
+		_draw_luxury_cell(rect, fill, cs)
 		if BoardLayout.is_safe_index(i):
-			var star_color := Palette.STAR if owner_seat < 0 else Color(1, 1, 1, 0.94)
+			var star_color := Color("a9823f") if owner_seat < 0 else Color("fff4d5")
 			_draw_star(rect.get_center(), cs * 0.34, star_color)
 	for seat in BoardLayout.SEAT_COUNT:
 		var entry := BoardLayout.track_cell(BoardLayout.home_entry_index(seat))
@@ -296,23 +301,25 @@ func _draw_track(cs: float) -> void:
 
 func _draw_home_columns(cs: float) -> void:
 	for seat in BoardLayout.SEAT_COUNT:
-		var color := _seat_color(seat).lightened(0.18)
+		var color := _seat_color(seat).lightened(0.2)
 		for cell in BoardLayout.home_column_cells(seat):
-			_draw_glass_cell(cell_rect(cell), color, cs, 0.1)
+			_draw_luxury_cell(cell_rect(cell), color, cs, 0.09)
 
 
 func _draw_centre(cs: float) -> void:
 	var centre := Rect2(grid_to_local(Vector2(BoardLayout.CENTRE_RECT.position)), Vector2(BoardLayout.CENTRE_RECT.size) * cs)
-	var backing := UIKit.flat_style(Color("e8f5ff"), int(cs * 0.16), Color(1, 1, 1, 0.92), maxf(1.0, cs * 0.045), 0)
-	draw_style_box(backing, centre.grow(-cs * 0.025))
+	var medallion := UIKit.flat_style(Color("14243b"), int(cs * 0.16), Color("e3c27a"), maxf(1.0, cs * 0.045), int(cs * 0.025))
+	draw_style_box(medallion, centre.grow(-cs * 0.025))
 	for seat in BoardLayout.SEAT_COUNT:
 		var points := PackedVector2Array()
 		for p in BoardLayout.centre_triangle(seat):
 			points.append(grid_to_local(p))
-		draw_colored_polygon(points, _seat_color(seat).lightened(0.16))
+		draw_colored_polygon(points, _seat_color(seat).darkened(0.08))
 		points.append(points[0])
-		draw_polyline(points, Color(1, 1, 1, 0.84), maxf(1.0, cs * 0.055), true)
-	draw_arc(centre.get_center(), cs * 0.82, 0.0, TAU, 48, Color(1, 1, 1, 0.7), maxf(1.0, cs * 0.035), true)
+		draw_polyline(points, Color("f8e3b0"), maxf(1.0, cs * 0.04), true)
+	draw_arc(centre.get_center(), cs * 0.82, 0.0, TAU, 48, Color("fff0c5"), maxf(1.0, cs * 0.035), true)
+	draw_circle(centre.get_center(), cs * 0.11, Color("e6c47b"))
+	draw_circle(centre.get_center(), cs * 0.055, Color("fff4d6"))
 
 
 func _draw_star(centre: Vector2, outer_radius: float, color: Color) -> void:
