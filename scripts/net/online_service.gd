@@ -67,6 +67,11 @@ func disconnect_server() -> void:
 func is_connected_to_server() -> bool:
 	return _socket.get_ready_state() == WebSocketPeer.STATE_OPEN and _hello_sent
 
+
+## True only after a live WebSocket connection is established.
+func is_available() -> bool:
+	return is_connected_to_server()
+
 func create_room(player_count: int) -> void: _send({"type":"CREATE_ROOM","player_count":player_count})
 func join_room(room_code: String) -> void: _send({"type":"JOIN_ROOM","code":room_code.strip_edges().to_upper()})
 func quick_match(player_count: int) -> void: _send({"type":"QUICK_MATCH","player_count":player_count})
