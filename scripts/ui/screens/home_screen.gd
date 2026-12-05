@@ -16,7 +16,7 @@ func build() -> void:
 	social.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	social.add_theme_constant_override("h_separation", 10)
 	social.add_theme_constant_override("v_separation", 10)
-	social.add_child(_feature_tile("🌐", "ONLINE", "Coming soon", Color("2586e8")))
+	social.add_child(_feature_tile("🌐", "ONLINE", "Play worldwide", Color("2586e8")))
 	social.add_child(_feature_tile("⚔", "TEAM UP", "Coming soon", Color("17a7a0")))
 	social.add_child(_feature_tile("❤", "FRIENDS", "Coming soon", Color("d94d70")))
 	content.add_child(social)
@@ -116,7 +116,10 @@ func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Co
 	stack.add_child(UIKit.title(emoji, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.title(title_text, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.label(subtitle, 11, Color("e4edff"), HORIZONTAL_ALIGNMENT_CENTER))
-	button.pressed.connect(show_toast.bind("%s is not available yet. It will be enabled when its online service is ready." % title_text.capitalize()))
+	if title_text == "ONLINE":
+		button.pressed.connect(SceneRouter.goto.bind("online"))
+	else:
+		button.pressed.connect(show_toast.bind("%s is not available yet. It will be enabled when its online service is ready." % title_text.capitalize()))
 	return button
 
 
