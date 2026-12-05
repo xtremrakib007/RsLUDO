@@ -272,6 +272,7 @@ func _on_online_message(message: Dictionary) -> void:
 		"THREE_SIXES": GameEvent.Type.THREE_SIXES,
 		"PAWN_MOVED": GameEvent.Type.PAWN_MOVED,
 		"PAWN_CAPTURED": GameEvent.Type.PAWN_CAPTURED,
+		"PAWN_FINISHED": GameEvent.Type.PAWN_FINISHED,
 		"PLAYER_FINISHED": GameEvent.Type.PLAYER_FINISHED,
 		"GAME_OVER": GameEvent.Type.GAME_OVER,
 	}
