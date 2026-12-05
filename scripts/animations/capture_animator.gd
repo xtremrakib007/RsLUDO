@@ -48,6 +48,7 @@ static func prop_for(style: int) -> int:
 ## `home` is where the opponent lands (its base slot), in the host's coordinates.
 static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: int, cell: float, home: Vector2) -> void:
 	AudioManager.play_capture()
+	AudioManager.play_capture_filmi()
 	var centre := victim.position
 	var gap := Vector2(cell * 0.9, 0)
 	var big := cell * 0.75
@@ -121,28 +122,35 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			_effect(host, CaptureEffect.Kind.SHOCKWAVE, victim.position, victim.position, Color("ffcf70"), cell * 1.2, "", 0.5)
 			_impact(host, target, Color("ff9f43"), cell, impact_sound_for(Style.HAMMER), 1.3)
 
-	# 4. The victim reacts, topples, and visibly dies on the board.
-	victim.knocked_out = false
+	# 4. Full masala-movie knockback: slow-motion launch, dramatic spin,
+	# exaggerated landing and comic stars. The pawn stays on the board; no KO text.
+	victim.knocked_out = true
 	victim.dizzy = true
-	var base := victim.position
-	tween = host.create_tween()
-	tween.tween_property(victim, "squash", Vector2(1.3, 0.65), 0.05)
-	tween.tween_interval(0.14)
-	for i in 4:
-		tween.tween_property(victim, "position", base + Vector2(cell * 0.1 * (1 if i % 2 == 0 else -1), 0), 0.04)
-	tween.tween_property(victim, "squash", Vector2.ONE, 0.1)
-	await tween.finished
-
-	# Lay the pawn flat and leave it on the board long enough to read as a death,
-	# rather than launching it off-screen or showing a KO notification.
-	var fall_direction := -1.0 if victim.position.x > attacker.position.x else 1.0
-	tween = host.create_tween()
-	tween.tween_property(victim, "rotation", fall_direction * PI * 0.49, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.parallel().tween_property(victim, "squash", Vector2(1.28, 0.72), 0.18)
-	await tween.finished
-	_effect(host, CaptureEffect.Kind.BURST, victim.position, victim.position, Color("ffcf70"), cell * 0.8, "", 0.55)
+	var fall_base := victim.position
+	var hero_step := host.create_tween()
+	hero_step.tween_property(attacker, "position", centre - gap * 0.35, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	hero_step.tween_property(attacker, "position", centre - gap * 1.15, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	hero_step.parallel().tween_property(attacker, "squash", Vector2(1.18, 0.82), 0.10)
+	hero_step.tween_property(attacker, "squash", Vector2.ONE, 0.18)
+	victim.fly_start = fall_base
+	victim.fly_end = fall_base + Vector2((1.0 if fall_base.x >= attacker.position.x else -1.0) * cell * 1.25, -cell * 0.12)
+	victim.fly_height = cell * 1.65
+	var launch := host.create_tween()
+	launch.tween_method(victim.set_fly, 0.0, 1.0, 0.68).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	launch.parallel().tween_property(victim, "scale", Vector2(1.18, 1.18), 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_shake(host, 0.045, 0.42)
+	await launch.finished
+	victim.position = victim.fly_end
+	victim.rotation = 0.0
+	var landing := host.create_tween()
+	landing.tween_property(victim, "rotation", PI * 0.49, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	landing.parallel().tween_property(victim, "squash", Vector2(1.35, 0.58), 0.12)
+	landing.tween_property(victim, "squash", Vector2(1.22, 0.78), 0.10)
+	await landing.finished
+	_effect(host, CaptureEffect.Kind.DUST, victim.position, victim.position, Color("e8d8b8"), cell, "", 0.48)
+	_effect(host, CaptureEffect.Kind.BURST, victim.position, victim.position, Color("ffcf70"), cell * 1.0, "", 0.62)
 	AudioManager.play_capture_launch()
-	await host.get_tree().create_timer(0.65).timeout
+	await host.get_tree().create_timer(0.72).timeout
 
 	# Fade the defeated pawn out where it fell, then respawn it at its Ludo base.
 	tween = host.create_tween().set_parallel()
