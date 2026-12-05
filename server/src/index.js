@@ -86,6 +86,7 @@ function applyMove(s, pawn) {
     }
   }
   let extra = s.last_roll === 6 || captured;
+  if (move.to === 56) { events.push({type:"PAWN_FINISHED", seat:move.seat, pawn}); extra = true; }
   if (move.to === 56 && finished(s, move.seat)) {
     s.finish_order.push(move.seat);
     events.push({type:"PLAYER_FINISHED", seat:move.seat, place:s.finish_order.length});
