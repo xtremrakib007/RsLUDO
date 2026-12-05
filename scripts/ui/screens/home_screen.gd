@@ -43,11 +43,11 @@ func build() -> void:
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 10)
-	for item in ["PROFILE", "SETTINGS", "RULES", "ABOUT"]:
+	for item in ["Profile", "Settings", "Rules", "About"]:
 		var button := UIKit.button(item, UIKit.ButtonKind.SECONDARY, 54)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 15)
-		if item == "ABOUT":
+		if item == "About":
 			button.pressed.connect(SceneRouter.goto.bind("about"))
 		else:
 			button.pressed.connect(show_toast.bind("%s options are coming soon." % item.capitalize()))
