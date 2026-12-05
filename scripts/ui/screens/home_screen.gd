@@ -1,6 +1,5 @@
 extends BaseScreen
-## Premium game-style home screen. Online services remain clearly marked as
-## coming soon until real matchmaking/social backends are connected.
+## Premium game-style home screen with an entry point to the online room service.
 
 const EXIT_CONFIRM_MS := 2000
 var _last_back_ms: int = -EXIT_CONFIRM_MS
@@ -16,7 +15,7 @@ func build() -> void:
 	social.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	social.add_theme_constant_override("h_separation", 10)
 	social.add_theme_constant_override("v_separation", 10)
-	social.add_child(_feature_tile("🌐", "ONLINE", "Coming soon", Color("2586e8")))
+	social.add_child(_feature_tile("🌐", "ONLINE", "Play worldwide", Color("2586e8")))
 	social.add_child(_feature_tile("⚔", "TEAM UP", "Coming soon", Color("17a7a0")))
 	social.add_child(_feature_tile("❤", "FRIENDS", "Coming soon", Color("d94d70")))
 	content.add_child(social)
@@ -44,11 +43,11 @@ func build() -> void:
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 10)
-	for item in ["PROFILE", "SETTINGS", "RULES", "ABOUT"]:
+	for item in ["Profile", "Settings", "Rules", "About"]:
 		var button := UIKit.button(item, UIKit.ButtonKind.SECONDARY, 54)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 15)
-		if item == "ABOUT":
+		if item == "About":
 			button.pressed.connect(SceneRouter.goto.bind("about"))
 		else:
 			button.pressed.connect(show_toast.bind("%s options are coming soon." % item.capitalize()))
@@ -116,7 +115,10 @@ func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Co
 	stack.add_child(UIKit.title(emoji, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.title(title_text, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.label(subtitle, 11, Color("e4edff"), HORIZONTAL_ALIGNMENT_CENTER))
-	button.pressed.connect(show_toast.bind("%s is not available yet. It will be enabled when its online service is ready." % title_text.capitalize()))
+	if title_text == "ONLINE":
+		button.pressed.connect(SceneRouter.goto.bind("online"))
+	else:
+		button.pressed.connect(show_toast.bind("%s is not available yet. It will be enabled when its online service is ready." % title_text.capitalize()))
 	return button
 
 

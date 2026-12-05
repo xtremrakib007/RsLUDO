@@ -89,3 +89,21 @@ jobs:
           git add -A
           git commit -q -m "Screenshots for ${GITHUB_REF_NAME} ${GITHUB_SHA::7}"
           git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
+
+  online-server-tests:
+    name: Online server rules tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server dependencies
+        working-directory: server
+        run: npm install
+      - name: Test authoritative online rules
+        working-directory: server
+        run: npm test

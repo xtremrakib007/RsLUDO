@@ -6,6 +6,7 @@ const SCREENS := {
 	"splash": "res://scenes/screens/splash.tscn",
 	"welcome": "res://scenes/screens/welcome.tscn",
 	"home": "res://scenes/screens/home.tscn",
+	"online": "res://scenes/screens/online.tscn",
 	"about": "res://scenes/screens/about.tscn",
 	"player_select": "res://scenes/screens/player_select.tscn",
 	"lobby": "res://scenes/screens/lobby.tscn",

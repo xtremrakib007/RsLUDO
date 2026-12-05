@@ -21,6 +21,7 @@ AppState="*res://scripts/autoload/app_state.gd"
 SceneRouter="*res://scripts/autoload/scene_router.gd"
 UiTheme="*res://scripts/autoload/ui_theme.gd"
 AudioManager="*res://scripts/autoload/audio_manager.gd"
+OnlineService="*res://scripts/net/online_service.gd"
 
 [display]
 

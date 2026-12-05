@@ -46,6 +46,7 @@ func _finish_setup() -> void:
 	# The dice floats above the layout so it can fly between players.
 	add_child(_dice_button)
 	_build_banner()
+	_build_pause_menu()
 
 
 func _subtitle() -> String:
@@ -306,7 +307,7 @@ func _build_pause_menu() -> void:
 
 
 func is_paused() -> bool:
-	return false
+	return _pause_layer != null and _pause_layer.visible
 
 
 func _toggle_pause() -> void:
@@ -322,4 +323,6 @@ func _toggle_pause() -> void:
 
 
 func handle_back() -> void:
-	SceneRouter.goto("home")
+	if _pause_layer == null:
+		_build_pause_menu()
+	_toggle_pause()
