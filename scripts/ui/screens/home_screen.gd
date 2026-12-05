@@ -1,81 +1,144 @@
 extends BaseScreen
-## Home: choose Classic or Snake Ludo. Online features are shown as
-## "coming soon" and do nothing else; there is no fake online functionality.
+## Premium game-style home screen. Online services remain clearly marked as
+## coming soon until real matchmaking/social backends are connected.
 
 const EXIT_CONFIRM_MS := 2000
-const ONLINE_FEATURES := ["Quick Match", "Create Room", "Join Room", "Friends"]
-
 var _last_back_ms: int = -EXIT_CONFIRM_MS
 
 
 func build() -> void:
-	content.add_child(_profile_header())
-	content.add_child(UIKit.section_label("Play on this device"))
-	for mode in ModeRegistry.all_modes():
-		var card := ModeCard.new(mode)
-		card.pressed.connect(_open_mode.bind(mode.id))
-		content.add_child(card)
+	content.add_theme_constant_override("separation", 18)
+	content.add_child(_top_bar())
+	content.add_child(_hero_panel())
+	content.add_child(_section_title("PLAY WITH FRIENDS"))
+	var social := GridContainer.new()
+	social.columns = 3
+	social.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	social.add_theme_constant_override("h_separation", 10)
+	social.add_theme_constant_override("v_separation", 10)
+	social.add_child(_feature_tile("🌐", "ONLINE", "Coming soon", Color("2586e8")))
+	social.add_child(_feature_tile("⚔", "TEAM UP", "Coming soon", Color("17a7a0")))
+	social.add_child(_feature_tile("❤", "FRIENDS", "Coming soon", Color("d94d70")))
+	content.add_child(social)
 
-	content.add_child(UIKit.section_label("Online - coming soon"))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
-	for feature in ONLINE_FEATURES:
-		grid.add_child(_coming_soon_tile(feature))
-	content.add_child(grid)
+	content.add_child(_section_title("CHOOSE YOUR GAME"))
+	var games := GridContainer.new()
+	games.columns = 2
+	games.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	games.add_theme_constant_override("h_separation", 12)
+	games.add_theme_constant_override("v_separation", 12)
+	games.add_child(_game_tile("🎲", "CLASSIC LUDO", "Pass & play", Color("2478d5"), ClassicMode.ID))
+	games.add_child(_game_tile("🐍", "SNAKE LUDO", "Play locally", Color("199c69"), SnakesLaddersMode.ID))
+	content.add_child(games)
 
-	var bottom := GridContainer.new()
-	bottom.columns = 2
-	bottom.add_theme_constant_override("h_separation", 12)
-	bottom.add_theme_constant_override("v_separation", 12)
-	for item in ["Profile", "Settings", "Rules", "About"]:
-		var b := UIKit.button(item, UIKit.ButtonKind.SECONDARY, 68)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 21)
-		if item == "About":
-			b.pressed.connect(SceneRouter.goto.bind("about"))
+	content.add_child(_section_title("MORE TO EXPLORE"))
+	var more := GridContainer.new()
+	more.columns = 3
+	more.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	more.add_theme_constant_override("h_separation", 10)
+	more.add_theme_constant_override("v_separation", 10)
+	more.add_child(_feature_tile("🏆", "TOURNAMENT", "Coming soon", Color("b57a18")))
+	more.add_child(_feature_tile("🎁", "REWARDS", "Coming soon", Color("a64caa")))
+	more.add_child(_feature_tile("🎉", "EVENTS", "Coming soon", Color("287b9e")))
+	content.add_child(more)
+
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 10)
+	for item in ["PROFILE", "SETTINGS", "RULES", "ABOUT"]:
+		var button := UIKit.button(item, UIKit.ButtonKind.SECONDARY, 54)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.add_theme_font_size_override("font_size", 15)
+		if item == "ABOUT":
+			button.pressed.connect(SceneRouter.goto.bind("about"))
 		else:
-			b.pressed.connect(show_toast.bind("%s arrives in a later update." % item))
-		bottom.add_child(b)
-	content.add_child(bottom)
+			button.pressed.connect(show_toast.bind("%s options are coming soon." % item.capitalize()))
+		footer.add_child(button)
+	content.add_child(footer)
 
 
-func _profile_header() -> Control:
+func _top_bar() -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("10214c"), 22, Color("5b8fe0"), 2, 12))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 12)
+	panel.add_child(row)
 	var avatar := PawnPreview.new(0)
-	avatar.custom_minimum_size = Vector2(72, 72)
+	avatar.custom_minimum_size = Vector2(54, 58)
 	row.add_child(avatar)
-	var names := VBoxContainer.new()
-	names.alignment = BoxContainer.ALIGNMENT_CENTER
-	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var display_name: String = AppState.guest_name if AppState.has_profile() else "Guest"
-	names.add_child(UIKit.title(display_name, 30))
-	names.add_child(UIKit.label("Playing offline as a guest", 18, Palette.TEXT_MUTED))
-	row.add_child(names)
-	return row
+	var identity := VBoxContainer.new()
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.alignment = BoxContainer.ALIGNMENT_CENTER
+	var display_name: String = AppState.guest_name if AppState.has_profile() else "Guest Player"
+	identity.add_child(UIKit.title(display_name, 22))
+	identity.add_child(UIKit.label("Ready for a match?", 15, Palette.TEXT_MUTED))
+	row.add_child(identity)
+	var settings := UIKit.button("⚙", UIKit.ButtonKind.SECONDARY, 54)
+	settings.custom_minimum_size.x = 54
+	settings.pressed.connect(show_toast.bind("Settings are coming soon."))
+	row.add_child(settings)
+	return panel
 
 
-func _coming_soon_tile(feature: String) -> Button:
-	var tile := UIKit.button(feature, UIKit.ButtonKind.SECONDARY, 78)
-	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tile.add_theme_font_size_override("font_size", 21)
-	tile.add_theme_color_override("font_color", Palette.TEXT_MUTED)
-	var badge := PanelContainer.new()
-	badge.add_theme_stylebox_override("panel", UIKit.flat_style(Palette.ACCENT, 12, Color(0, 0, 0, 0), 0, 6))
-	badge.add_child(UIKit.title("SOON", 14, Palette.TEXT_DARK, HORIZONTAL_ALIGNMENT_CENTER))
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.anchor_left = 1.0
-	badge.anchor_right = 1.0
-	badge.offset_left = -72.0
-	badge.offset_right = -10.0
-	badge.offset_top = 8.0
-	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	tile.add_child(badge)
-	UIKit.ignore_mouse_recursive(tile)
-	tile.pressed.connect(show_toast.bind("%s needs online play, which is coming in a future update." % feature))
-	return tile
+func _hero_panel() -> Control:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("173b79"), 28, Color("67b8ff"), 2, 20))
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 4)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(stack)
+	stack.add_child(UIKit.title("R S  L U D O", 32, Color("ffe17a"), HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.label("ROLL THE DICE. RULE THE BOARD.", 13, Color("d8eaff"), HORIZONTAL_ALIGNMENT_CENTER))
+	var art := ModeArt.new(ClassicMode.ID)
+	art.custom_minimum_size = Vector2(0, 190)
+	art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.add_child(art)
+	stack.add_child(UIKit.title("LET THE FUN BEGIN!", 19, Color("fff1b5"), HORIZONTAL_ALIGNMENT_CENTER))
+	return panel
+
+
+func _section_title(value: String) -> Control:
+	return UIKit.title(value, 18, Color("e8f2ff"))
+
+
+func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Color) -> Control:
+	var button := Button.new()
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(0, 112)
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_stylebox_override("normal", UIKit.flat_style(tint.darkened(0.16), 20, Color("ffdb76"), 2, 10))
+	button.add_theme_stylebox_override("hover", UIKit.flat_style(tint, 20, Color("fff0ad"), 2, 10))
+	button.add_theme_stylebox_override("pressed", UIKit.flat_style(tint.darkened(0.3), 20, Color("fff0ad"), 2, 10))
+	var stack := VBoxContainer.new()
+	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_theme_constant_override("separation", 2)
+	button.add_child(stack)
+	stack.add_child(UIKit.title(emoji, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.title(title_text, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.label(subtitle, 11, Color("e4edff"), HORIZONTAL_ALIGNMENT_CENTER))
+	button.pressed.connect(show_toast.bind("%s is not available yet. It will be enabled when its online service is ready." % title_text.capitalize()))
+	return button
+
+
+func _game_tile(emoji: String, title_text: String, subtitle: String, tint: Color, mode_id: String) -> Control:
+	var button := Button.new()
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(0, 138)
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_stylebox_override("normal", UIKit.flat_style(tint.darkened(0.22), 22, Color("ffdc79"), 2, 12))
+	button.add_theme_stylebox_override("hover", UIKit.flat_style(tint, 22, Color("fff0ad"), 2, 12))
+	button.add_theme_stylebox_override("pressed", UIKit.flat_style(tint.darkened(0.34), 22, Color("fff0ad"), 2, 12))
+	var stack := VBoxContainer.new()
+	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_theme_constant_override("separation", 3)
+	button.add_child(stack)
+	stack.add_child(UIKit.title(emoji, 38, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.title(title_text, 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.label(subtitle, 12, Color("e7efff"), HORIZONTAL_ALIGNMENT_CENTER))
+	button.pressed.connect(_open_mode.bind(mode_id))
+	UIKit.add_press_feedback(button)
+	return button
 
 
 func _open_mode(mode_id: String) -> void:
