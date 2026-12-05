@@ -31,6 +31,7 @@ func _process(_delta: float) -> void:
 				if parsed.get("room") is Dictionary:
 					room_snapshot = parsed.room
 				if parsed.get("type","") == "MATCH_STARTED": active_match = true
+				if parsed.get("type","") == "RESYNC" and room_snapshot.get("status","") == "PLAYING": active_match = true
 				if parsed.get("type","") == "MATCH_COMPLETED": active_match = false
 				if parsed.get("type","") == "WELCOME":
 					_reconnect_token = str(parsed.get("reconnect_token",""))
