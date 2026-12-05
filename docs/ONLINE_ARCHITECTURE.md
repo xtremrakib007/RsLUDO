@@ -1,6 +1,6 @@
 # Online and social features (Phase 6)
 
-The current game is offline-first. Online play, social accounts, tournaments, and Facebook Live are not implemented yet. The detailed product requirements and delivery phases are in [ONLINE_TOURNAMENT_PRD.md](ONLINE_TOURNAMENT_PRD.md).
+The current game keeps offline play available. A first online Classic Ludo implementation is now under development: the repository includes a Node.js authoritative room server, Godot WebSocket client, private-room lobby, 2/4-player quick match, and server-driven Classic Ludo events. Production deployment and full release hardening are still required. The detailed product requirements and delivery phases are in [ONLINE_TOURNAMENT_PRD.md](ONLINE_TOURNAMENT_PRD.md).
 
 ## Agreed product requirements
 
@@ -36,7 +36,7 @@ This is a recommendation for implementation, not a deployed backend. Hosting, mo
 
 The official Page broadcast is a separate integration from Facebook Login. It requires Meta Live Video API access, the Page's explicit authorization, the applicable Page publishing permissions, and a secure server-side broadcaster. Meta's Page Live Video documentation currently specifies a 60-day-old Facebook account and at least 100 Page followers for going live. Verify current requirements in Meta's developer dashboard before launch. Use OBS/RTMPS as a fallback.
 
-## Why online_service is currently a stub
+## Current online implementation boundary
 
-`scripts/net/online_service.gd` deliberately reports online unavailable. It must only be changed to report availability when the real backend connection, authentication, authoritative match flow, and reconnect handling are deployed and tested. Do not enable fake online buttons.
+The MVP implementation lives in `server/` and `scripts/net/online_service.gd`. It supports guest reconnect tokens, private room codes, quick-match room filling, ready/start, server-generated dice, server-side Classic Ludo validation, canonical snapshots, event sequencing, and completed-result persistence. It is not production-ready until a persistent database, deployment WSS URL, rate limiting, stronger room-code abuse controls, provider authentication, operational monitoring, and device/network reconnection tests are completed. Tournaments, social login, voice/chat, and Snakes & Ladders online are not part of this first release. Do not enable fake online buttons.
 
