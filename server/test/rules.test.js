@@ -44,7 +44,7 @@ test("rate limiter allows a bounded burst then rejects until the window resets",
 
 test("display names strip control characters and enforce the length limit",()=>{
  const {safeDisplayName}=require("../src/index.js");
- assert.equal(safeDisplayName("  Player\\n\\u0007One  "),"PlayerOne");
+ assert.equal(safeDisplayName("  Player\n\u0007One  "),"PlayerOne");
  assert.equal(safeDisplayName("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),"ABCDEFGHIJKLMNOPQR");
  assert.equal(safeDisplayName("   "),"Guest");
 });
