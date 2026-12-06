@@ -3,7 +3,7 @@ extends Node2D
 ## One short visual effect drawn in code. `progress` runs 0 -> 1 (tweened by
 ## CaptureAnimator) and the animator frees it afterwards. Cartoon style, no gore.
 
-enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST }
+enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST, BLOOD_SPLATTER }
 
 var kind: int = Kind.BURST
 var from_point: Vector2 = Vector2.ZERO
@@ -66,6 +66,8 @@ func _draw() -> void:
 			_draw_speedlines()
 		Kind.DUST:
 			_draw_dust()
+		Kind.BLOOD_SPLATTER:
+			_draw_blood_splatter()
 
 
 func _draw_beam() -> void:
@@ -167,18 +169,16 @@ func _draw_shockwave() -> void:
 
 
 func _draw_debris() -> void:
-	# Chunks and stars thrown out with gravity.
+	# Small impact fragments thrown out with gravity.
 	var fade := _fade(0.65)
 	for i in 14:
 		var a := -PI + _rand(i, 5) * PI
 		var speed := size_px * (1.2 + _rand(i, 6) * 1.8)
 		var p := to_point + Vector2.from_angle(a) * speed * progress + Vector2(0, size_px * 2.5 * progress * progress)
-		if i % 3 == 0:
-			_star(p, size_px * 0.14, Color(Palette.ACCENT, fade))
-		else:
-			draw_set_transform(p, progress * 12.0 + i, Vector2.ONE)
-			draw_rect(Rect2(Vector2(-size_px * 0.06, -size_px * 0.06), Vector2(size_px * 0.12, size_px * 0.12)), Color(color.darkened(_rand(i, 7) * 0.4), fade))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_set_transform(p, progress * 12.0 + i, Vector2.ONE)
+		var shard := size_px * (0.08 + _rand(i, 7) * 0.07)
+		draw_colored_polygon(PackedVector2Array([Vector2(-shard, -shard * 0.5), Vector2(shard, 0), Vector2(-shard * 0.2, shard)]), Color(color.darkened(_rand(i, 7) * 0.4), fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_speedlines() -> void:
@@ -205,3 +205,21 @@ func _star(centre: Vector2, outer: float, c: Color) -> void:
 		var a := -PI / 2.0 + i * PI / 5.0
 		points.append(centre + Vector2(cos(a), sin(a)) * rr)
 	draw_colored_polygon(points, c)
+
+
+## Brief arcade-style red splatter: round droplets and a soft impact stain.
+## It fades quickly and contains no realistic injury detail.
+func _draw_blood_splatter() -> void:
+	var fade := 1.0 - clampf(progress, 0.0, 1.0)
+	var spread := size_px * (0.25 + progress * 1.15)
+	var stain := Color(color, 0.48 * fade)
+	draw_circle(to_point, size_px * (0.22 + progress * 0.12), stain)
+	for i in 13:
+		var a := TAU * float(i) / 13.0 + _rand(i, 21) * 0.35
+		var distance := spread * (0.55 + _rand(i, 22) * 0.75)
+		var p := to_point + Vector2.from_angle(a) * distance
+		var radius := size_px * (0.035 + _rand(i, 23) * 0.055) * (1.0 - progress * 0.25)
+		draw_circle(p, radius, Color(color.lightened(0.08), 0.88 * fade))
+		if i % 3 == 0:
+			var tail := p + Vector2.from_angle(a) * radius * 2.8
+			draw_line(p, tail, Color(color, 0.72 * fade), maxf(1.0, radius * 0.55), true)
