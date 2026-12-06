@@ -41,8 +41,10 @@ func build() -> void:
 	more.add_child(_feature_tile("🎉", "EVENTS", "Coming soon", Color("287b9e")))
 	content.add_child(more)
 
-	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override("separation", 10)
+	var footer := GridContainer.new()
+	footer.columns = 3
+	footer.add_theme_constant_override("h_separation", 10)
+	footer.add_theme_constant_override("v_separation", 10)
 	for item in ["Profile", "History", "Settings", "Rules", "About"]:
 		var button := UIKit.button(item, UIKit.ButtonKind.SECONDARY, 54)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
