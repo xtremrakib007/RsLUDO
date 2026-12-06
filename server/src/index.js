@@ -10,6 +10,9 @@ const DATA_DIR = process.env.RSLUDO_DATA_DIR || path.join(__dirname, "..", "data
 const HISTORY_FILE = path.join(DATA_DIR, "match-history.json");
 const MAX_FRAME = 16 * 1024;
 const RECONNECT_MS = 90_000;
+const LOBBY_TTL_MS = 30 * 60_000;
+const RATE_WINDOWS = { HELLO: [8, 60_000], CREATE_ROOM: [5, 10 * 60_000], JOIN_ROOM: [8, 60_000], QUICK_MATCH: [8, 60_000], DEFAULT: [40, 10_000] };
+const rateBuckets = new Map();
 const rooms = new Map();
 const sockets = new Map();
 const players = new Map();
@@ -18,6 +21,19 @@ let history = [];
 const seatsFor = (n) => n === 2 ? [0, 2] : [0, 1, 2, 3];
 const id = () => crypto.randomUUID();
 const code = () => crypto.randomBytes(4).toString("hex").toUpperCase();
+function consumeRateLimit(key, limit, windowMs, now = Date.now()) {
+  const bucket = rateBuckets.get(key);
+  if (!bucket || now - bucket.started_at >= windowMs) {
+    rateBuckets.set(key, { started_at: now, count: 1 });
+    return true;
+  }
+  if (bucket.count >= limit) return false;
+  bucket.count++;
+  return true;
+}
+function safeDisplayName(value) {
+  return String(value || "Guest").replace(/[\\u0000-\\u001f\\u007f]/g, "").trim().slice(0, 18) || "Guest";
+}
 const die = () => crypto.randomInt(1, 7);
 const safeSend = (ws, obj) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); };
 const fail = (ws, reason, message) => safeSend(ws, { type: "ERROR", reason, message });
@@ -139,9 +155,9 @@ function handle(ws, player, msg) {
     if (msg.type === "HELLO") {
       const token = typeof msg.reconnect_token === "string" ? msg.reconnect_token : "";
       let existing = token ? [...players.values()].find(p=>p.token===token) : null;
-      if (existing) { Object.assign(existing, {ws, connected:true, name:String(msg.display_name||existing.name).slice(0,18)}); player = existing; }
+      if (existing) { Object.assign(existing, {ws, connected:true, name:safeDisplayName(msg.display_name || existing.name)}); player = existing; }
       else {
-        player = {id:id(), token:crypto.randomBytes(32).toString("hex"), name:String(msg.display_name||"Guest").trim().slice(0,18)||"Guest", ws, room_id:null, seat:null, connected:true};
+        player = {id:id(), token:crypto.randomBytes(32).toString("hex"), name:safeDisplayName(msg.display_name), ws, room_id:null, seat:null, connected:true};
         players.set(player.id,player);
       }
       ws.player = player;
@@ -158,7 +174,7 @@ function handle(ws, player, msg) {
     }
     if (msg.type === "JOIN_ROOM") {
       if (player.room_id) throw Error("ALREADY_IN_ROOM");
-      const room=[...rooms.values()].find(r=>r.code===String(msg.code||"").toUpperCase());
+      const joinCode = String(msg.code || "").trim().toUpperCase();\n      if (!/^[A-F0-9]{8}$/.test(joinCode)) throw Error("INVALID_ROOM_CODE");\n      const room=[...rooms.values()].find(r=>r.code===joinCode);
       joinRoom(player,room); sendRoom(room); return;
     }
     if (msg.type === "QUICK_MATCH") {
@@ -193,7 +209,7 @@ function handle(ws, player, msg) {
       room.action_results.set(actionKey,accepted);
       if(room.action_results.size>5000) room.action_results.delete(room.action_results.keys().next().value);
       broadcast(room,accepted);
-      if(room.state.phase===2){const result=persistResult(room);broadcast(room,{type:"MATCH_COMPLETED",result});room.status="COMPLETED";}
+      if(room.state.phase===2){const result=persistResult(room);broadcast(room,{type:"MATCH_COMPLETED",result});room.status="COMPLETED";room.completed_at=Date.now();}
       return;
     }
     if (msg.type === "LEAVE_ROOM") {
@@ -206,7 +222,7 @@ function boot() {
   fs.mkdirSync(DATA_DIR,{recursive:true});
   try { history=JSON.parse(fs.readFileSync(HISTORY_FILE,"utf8")); } catch (_) { history=[]; }
   const server=http.createServer((req,res)=>{
-    if(req.url==="/health"){res.writeHead(200,{"content-type":"application/json"});res.end(JSON.stringify({ok:true,service:"rsludo-online",protocol:1,rooms:rooms.size}));return;}
+    if(req.url==="/health"){const activeMatches=[...rooms.values()].filter(r=>r.status==="PLAYING").length;res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify({ok:true,service:"rsludo-online",protocol:1,uptime_seconds:Math.floor(process.uptime()),rooms:rooms.size,active_matches:activeMatches,connected_players:[...players.values()].filter(p=>p.connected).length}));return;}
     if(req.url==="/"){res.writeHead(200,{"content-type":"text/plain"});res.end("RsLUDO online server");return;}
     res.writeHead(404);res.end();
   });
@@ -218,4 +234,4 @@ function boot() {
   server.listen(PORT,"0.0.0.0",()=>process.stdout.write("RsLUDO online listening on "+PORT+"\n"));
 }
 if(require.main===module)boot();
-module.exports={freshState,legalMoves,applyRoll,applyMove,ranking};
+module.exports={freshState,legalMoves,applyRoll,applyMove,ranking,consumeRateLimit,safeDisplayName};
