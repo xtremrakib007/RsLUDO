@@ -14,6 +14,7 @@ func build() -> void:
 		return
 
 	AudioManager.play_win()
+	AppState.record_completed_match()
 	var winner := config.player_at_seat(ranking[0])
 	var hero := CenterContainer.new()
 	var preview := PawnPreview.new(winner.seat)
