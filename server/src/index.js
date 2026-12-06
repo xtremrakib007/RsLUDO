@@ -151,6 +151,10 @@ function joinRoom(player, room) {
 }
 function handle(ws, player, msg) {
   if (!msg || typeof msg.type !== "string") return fail(ws,"BAD_MESSAGE","Invalid message.");
+  const ip = ws.clientIp || "unknown";
+  if (!consumeRateLimit(ip + ":ALL", 120, 10_000)) return fail(ws, "RATE_LIMITED", "Too many requests. Please wait and try again.");
+  const [limit, windowMs] = RATE_WINDOWS[msg.type] || RATE_WINDOWS.DEFAULT;
+  if (!consumeRateLimit(ip + ":" + msg.type, limit, windowMs)) return fail(ws, "RATE_LIMITED", "Too many requests. Please wait and try again.");
   try {
     if (msg.type === "HELLO") {
       const token = typeof msg.reconnect_token === "string" ? msg.reconnect_token : "";
@@ -227,7 +231,8 @@ function boot() {
     res.writeHead(404);res.end();
   });
   const wss=new WebSocketServer({server,maxPayload:MAX_FRAME});
-  wss.on("connection",ws=>{
+  wss.on("connection",(ws, request)=>{
+    ws.clientIp = request.socket.remoteAddress || "unknown";
     ws.on("message",raw=>{try{handle(ws,ws.player,JSON.parse(raw.toString()));}catch(_){fail(ws,"BAD_JSON","Invalid request.");}});
     ws.on("close",()=>{const p=ws.player;if(!p||p.ws!==ws)return;p.connected=false;p.disconnected_at=Date.now();const room=rooms.get(p.room_id);if(room){const m=room.seats.find(x=>x&&x.id===p.id);if(m)m.connected=false;setTimeout(()=>{const current=rooms.get(room.id);if(!current)return;const member=current.seats.find(x=>x&&x.id===p.id);if(member&&!member.connected&&Date.now()-p.disconnected_at>=RECONNECT_MS){member.expired=true;sendRoom(current);}},RECONNECT_MS);sendRoom(room);}});
   });
