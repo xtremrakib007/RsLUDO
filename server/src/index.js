@@ -135,7 +135,9 @@ function persistResult(room) {
 function sendRoom(room) { broadcast(room, {type:"ROOM_SNAPSHOT"}); }
 function createRoom(player, count) {
   if (![2,4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
-  let joinCode = code();\n  while ([...rooms.values()].some(existing => existing.code === joinCode)) joinCode = code();\n  const room = {id:id(), code:joinCode, status:"LOBBY", player_count:count, host_id:player.id, seats:Array(count).fill(null), match_id:null, state:null, action_results:new Map(), created_at:Date.now()};
+  let joinCode = code();
+  while ([...rooms.values()].some(existing => existing.code === joinCode)) joinCode = code();
+  const room = {id:id(), code:joinCode, status:"LOBBY", player_count:count, host_id:player.id, seats:Array(count).fill(null), match_id:null, state:null, action_results:new Map(), created_at:Date.now()};
   const seatIds = seatsFor(count);
   room.seats = seatIds.map((seat,i) => i === 0 ? {...player, seat, ready:true, connected:true} : null);
   rooms.set(room.id, room); player.room_id = room.id; player.seat = seatIds[0];
@@ -178,7 +180,9 @@ function handle(ws, player, msg) {
     }
     if (msg.type === "JOIN_ROOM") {
       if (player.room_id) throw Error("ALREADY_IN_ROOM");
-      const joinCode = String(msg.code || "").trim().toUpperCase();\n      if (!/^[A-F0-9]{8}$/.test(joinCode)) throw Error("INVALID_ROOM_CODE");\n      const room=[...rooms.values()].find(r=>r.code===joinCode);
+      const joinCode = String(msg.code || "").trim().toUpperCase();
+      if (!/^[A-F0-9]{8}$/.test(joinCode)) throw Error("INVALID_ROOM_CODE");
+      const room=[...rooms.values()].find(r=>r.code===joinCode);
       joinRoom(player,room); sendRoom(room); return;
     }
     if (msg.type === "QUICK_MATCH") {
@@ -236,7 +240,8 @@ function boot() {
     ws.on("message",raw=>{try{handle(ws,ws.player,JSON.parse(raw.toString()));}catch(_){fail(ws,"BAD_JSON","Invalid request.");}});
     ws.on("close",()=>{const p=ws.player;if(!p||p.ws!==ws)return;p.connected=false;p.disconnected_at=Date.now();const room=rooms.get(p.room_id);if(room){const m=room.seats.find(x=>x&&x.id===p.id);if(m)m.connected=false;setTimeout(()=>{const current=rooms.get(room.id);if(!current)return;const member=current.seats.find(x=>x&&x.id===p.id);if(member&&!member.connected&&Date.now()-p.disconnected_at>=RECONNECT_MS){member.expired=true;sendRoom(current);}},RECONNECT_MS);sendRoom(room);}});
   });
-  server.listen(PORT,"0.0.0.0",()=>process.stdout.write("RsLUDO online listening on "+PORT+"\n"));
+  server.listen(PORT,"0.0.0.0",()=>process.stdout.write("RsLUDO online listening on "+PORT+"
+"));
 }
 if(require.main===module)boot();
 module.exports={freshState,legalMoves,applyRoll,applyMove,ranking,consumeRateLimit,safeDisplayName};
