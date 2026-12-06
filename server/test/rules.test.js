@@ -31,3 +31,20 @@ test("server grants the configured classic bonus turn when a pawn reaches home",
  assert.equal(s.phase,0);
  assert.equal(s.turn_index,0);
 });
+
+
+test("rate limiter allows a bounded burst then rejects until the window resets",()=>{
+ const {consumeRateLimit}=require("../src/index.js");
+ const key="test-rate-"+Math.random();
+ assert.equal(consumeRateLimit(key,2,1000,10000),true);
+ assert.equal(consumeRateLimit(key,2,1000,10001),true);
+ assert.equal(consumeRateLimit(key,2,1000,10002),false);
+ assert.equal(consumeRateLimit(key,2,1000,11001),true);
+});
+
+test("display names strip control characters and enforce the length limit",()=>{
+ const {safeDisplayName}=require("../src/index.js");
+ assert.equal(safeDisplayName("  Player\\n\\u0007One  "),"PlayerOne");
+ assert.equal(safeDisplayName("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),"ABCDEFGHIJKLMNOPQR");
+ assert.equal(safeDisplayName("   "),"Guest");
+});
