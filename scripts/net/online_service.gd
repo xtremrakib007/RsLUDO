@@ -58,7 +58,7 @@ func connect_server(url: String, display_name: String) -> Error:
 
 func reconnect_server() -> Error:
 	if _server_url.is_empty():
-	\treturn ERR_UNCONFIGURED
+		return ERR_UNCONFIGURED
 	return connect_server(_server_url, _display_name)
 
 func disconnect_server() -> void:
