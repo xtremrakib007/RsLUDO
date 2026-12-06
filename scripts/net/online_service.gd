@@ -56,7 +56,7 @@ func connect_server(url: String, display_name: String) -> Error:
 	_connected_once = false
 	return _socket.connect_to_url(_server_url)
 
-func disconnect_server() -> void:
+func reconnect_server() -> Error:\n\tif _server_url.is_empty():\n\t\treturn ERR_UNCONFIGURED\n\treturn connect_server(_server_url, _display_name)\n\nfunc disconnect_server() -> void:
 	active_match = false
 	local_seat = -1
 	room_snapshot = {}
