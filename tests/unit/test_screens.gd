@@ -272,3 +272,22 @@ func _collect_scripts(dir_path: String, out: PackedStringArray) -> void:
 			out.append(dir_path.path_join(file))
 	for sub in DirAccess.get_directories_at(dir_path):
 		_collect_scripts(dir_path.path_join(sub), out)
+
+
+func test_core_app_routes_are_registered() -> void:
+	for screen_id in ["profile", "settings", "rules", "history"]:
+		assert_true(SceneRouterScript.SCREENS.has(screen_id), "%s route is registered" % screen_id)
+		var packed: PackedScene = load(SceneRouterScript.SCREENS[screen_id])
+		assert_not_null(packed, "%s scene loads" % screen_id)
+
+
+func test_home_core_actions_open_real_screens() -> void:
+	var packed: PackedScene = load(SceneRouterScript.SCREENS["home"])
+	var screen := packed.instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	for label in ["Profile", "History", "Settings", "Rules", "About"]:
+		var button := _find_button(screen, label)
+		assert_not_null(button, "home has a working %s action" % label)
+	screen.queue_free()
+	await tree.process_frame
