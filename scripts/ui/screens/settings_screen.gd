@@ -1,0 +1,45 @@
+extends BaseScreen
+## Functional local audio and display settings.
+
+func build() -> void:
+	add_header("Settings")
+	content.add_child(UIKit.section_label("AUDIO"))
+	var enabled := CheckBox.new()
+	enabled.text = "Sound effects"
+	enabled.button_pressed = AudioManager.sfx_enabled
+	enabled.add_theme_font_size_override("font_size", 22)
+	enabled.toggled.connect(AudioManager.set_sfx_enabled)
+	content.add_child(_setting_card(enabled))
+	var volume_row := VBoxContainer.new()
+	volume_row.add_child(UIKit.label("Sound volume", 20))
+	var volume := HSlider.new()
+	volume.min_value = 0.0
+	volume.max_value = 1.0
+	volume.step = 0.05
+	volume.value = AudioManager.sfx_volume
+	volume.custom_minimum_size.y = 48
+	volume.value_changed.connect(AudioManager.set_sfx_volume)
+	volume_row.add_child(volume)
+	content.add_child(_setting_card(volume_row))
+	var test := UIKit.button("TEST SOUND", UIKit.ButtonKind.SECONDARY)
+	test.pressed.connect(AudioManager.play_ui)
+	content.add_child(test)
+	content.add_child(UIKit.section_label("DISPLAY"))
+	var note := UIKit.label("RsLUDO automatically scales its interface to your screen. Use your device's system display settings to change overall brightness.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	content.add_child(_setting_card(note))
+	var reset := UIKit.button("RESET AUDIO SETTINGS", UIKit.ButtonKind.GHOST)
+	reset.pressed.connect(_reset_audio)
+	content.add_child(reset)
+
+func _setting_card(child: Control) -> Control:
+	var card := UIKit.card(Palette.PANEL, 20, 16)
+	card.add_child(child)
+	return card
+
+func _reset_audio() -> void:
+	AudioManager.set_sfx_enabled(true)
+	AudioManager.set_sfx_volume(0.85)
+	SceneRouter.goto("settings")
+
+func handle_back() -> void:
+	SceneRouter.goto("home")
