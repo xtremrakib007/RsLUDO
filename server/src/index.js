@@ -32,7 +32,7 @@ function consumeRateLimit(key, limit, windowMs, now = Date.now()) {
   return true;
 }
 function safeDisplayName(value) {
-  return String(value || "Guest").replace(/[\\u0000-\\u001f\\u007f]/g, "").trim().slice(0, 18) || "Guest";
+  return String(value || "Guest").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 18) || "Guest";
 }
 const die = () => crypto.randomInt(1, 7);
 const safeSend = (ws, obj) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); };
@@ -135,7 +135,7 @@ function persistResult(room) {
 function sendRoom(room) { broadcast(room, {type:"ROOM_SNAPSHOT"}); }
 function createRoom(player, count) {
   if (![2,4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
-  const room = {id:id(), code:code(), status:"LOBBY", player_count:count, host_id:player.id, seats:Array(count).fill(null), match_id:null, state:null, action_results:new Map(), created_at:Date.now()};
+  let joinCode = code();\n  while ([...rooms.values()].some(existing => existing.code === joinCode)) joinCode = code();\n  const room = {id:id(), code:joinCode, status:"LOBBY", player_count:count, host_id:player.id, seats:Array(count).fill(null), match_id:null, state:null, action_results:new Map(), created_at:Date.now()};
   const seatIds = seatsFor(count);
   room.seats = seatIds.map((seat,i) => i === 0 ? {...player, seat, ready:true, connected:true} : null);
   rooms.set(room.id, room); player.room_id = room.id; player.seat = seatIds[0];
