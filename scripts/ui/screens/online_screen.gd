@@ -109,14 +109,13 @@ func _on_message(message: Dictionary) -> void:
 		if room.is_empty(): return
 		_is_host = str(room.get("host_id","")) == OnlineService.player_id
 		_active_room_code = str(room.get("code",""))
-	\t_copy_code_button.disabled = _active_room_code.is_empty()
-	\t_leave_button.disabled = false
-	\tvar lines := ["Room code: %s" % _active_room_code,"Status: %s" % str(room.get("status",""))]
+		_copy_code_button.disabled = _active_room_code.is_empty()
+		_leave_button.disabled = false
+		var lines := ["Room code: %s" % _active_room_code,"Status: %s" % str(room.get("status",""))]
 		for player in room.get("players",[]):
 			if player == null: lines.append("Waiting for player...")
 			else: lines.append("%s — %s" % [str(player.get("display_name","Guest")), "Ready" if player.get("ready",false) else "Not ready"])
-		_room_info.text = "
-".join(lines)
+		_room_info.text = "\n".join(lines)
 		_ready_button.disabled = not _connected or str(room.get("status","")) != "LOBBY"
 		var seats: Array = room.get("players",[])
 		var all_ready := not seats.is_empty() and seats.all(func(p): return p != null and bool(p.get("ready",false)))
@@ -131,7 +130,7 @@ func _on_message(message: Dictionary) -> void:
 
 func _copy_room_code() -> void:
 	if _active_room_code.is_empty():
-	\treturn
+		return
 	DisplayServer.clipboard_set(_active_room_code)
 	_status.text = "Room code copied. Send it to your friend."
 
