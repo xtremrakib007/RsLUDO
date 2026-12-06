@@ -131,6 +131,17 @@ func _rebuild_rows() -> void:
 		_rows_box.add_child(player_card)
 
 func _start() -> void:
+	if _config.team_mode:
+		var team_a := 0
+		var team_b := 0
+		for player in _config.players:
+			if _config.team_for_seat(player.seat) == 0:
+				team_a += 1
+			else:
+				team_b += 1
+		if team_a != 2 or team_b != 2:
+			show_toast("Team Up needs exactly two players on each team.")
+			return
 	_keep_names()
 	for i in _name_edits.size():
 		var player: LudoPlayer = _config.players[i]

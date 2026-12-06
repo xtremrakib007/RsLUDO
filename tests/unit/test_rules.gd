@@ -254,7 +254,7 @@ func test_team_mode_requires_both_teammates_to_finish() -> void:
 	_roll(m, 1)
 	var first_events := _move(m, 3)
 	assert_eq(GameEvent.count(first_events, GameEvent.Type.GAME_OVER), 0, "one teammate finishing is not a team win")
-	assert_ne(m.state.phase, MatchState.Phase.GAME_OVER, "match continues for partner")
+	assert_true(m.state.phase != MatchState.Phase.GAME_OVER, "match continues for partner")
 	m.state.turn_index = m.state.seats.find(2)
 	for pawn in 3:
 		m.state.set_pawn_progress(2, pawn, FINISH)
