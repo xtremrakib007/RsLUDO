@@ -270,12 +270,12 @@ func test_friendly_capture_toggle_protects_teammate_when_disabled() -> void:
 	config.team_mode = true
 	config.friendly_capture = false
 	var m := LocalMatch.new(config, Dice.new(7))
-	m.state.set_pawn_progress(2, 0, 2)
+	m.state.set_pawn_progress(2, 0, 41)
 	m.state.set_pawn_progress(0, 0, 12)
 	_roll(m, 3)
 	var events := _move(m, 0)
 	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 0, "teammate is protected when friendly capture is off")
-	assert_eq(m.state.pawn_progress(2, 0), 2, "teammate pawn remains on track")
+	assert_eq(m.state.pawn_progress(2, 0), 41, "teammate pawn remains on track")
 
 
 func test_bringing_all_four_home_wins() -> void:
