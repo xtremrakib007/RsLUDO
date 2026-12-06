@@ -108,17 +108,18 @@ func _draw_sparkles() -> void:
 
 
 func _draw_burst() -> void:
-	var pop := clampf(progress * 5.0, 0.0, 1.0)
-	var fade := _fade(0.75)
-	var r := size_px * (0.5 + 0.6 * pop)
-	var points := PackedVector2Array()
-	for i in 16:
-		var rr := r if i % 2 == 0 else r * 0.6
-		var a := i * TAU / 16.0 + 0.2
-		points.append(to_point + Vector2(cos(a), sin(a)) * rr)
-	draw_colored_polygon(points, Color(color, fade))
-	points.append(points[0])
-	draw_polyline(points, Color(Palette.TEXT_DARK, fade), maxf(2.0, size_px * 0.06), true)
+	# Rounded comic impact cloud: deliberately no star points or star silhouette.
+	var pop := clampf(progress * 4.0, 0.0, 1.0)
+	var fade := _fade(0.72)
+	var radius := size_px * (0.28 + 0.72 * pop)
+	var lobes := 12
+	for i in lobes:
+		var a := TAU * float(i) / lobes
+		var lobe_radius := radius * (0.72 + 0.10 * sin(float(i) * 2.7))
+		var centre := to_point + Vector2.from_angle(a) * radius * 0.42
+		draw_circle(centre, lobe_radius * 0.48, Color(color, fade))
+	draw_circle(to_point, radius * 0.72, Color(color.lightened(0.16), fade * 0.95))
+	draw_arc(to_point, radius * 0.9, 0.0, TAU, 40, Color(Palette.TEXT_DARK, fade), maxf(1.5, size_px * 0.045), true)
 	# Capture effects are purely visual; never render KO/capture words over the board.
 
 
@@ -173,12 +174,13 @@ func _draw_debris() -> void:
 		var a := -PI + _rand(i, 5) * PI
 		var speed := size_px * (1.2 + _rand(i, 6) * 1.8)
 		var p := to_point + Vector2.from_angle(a) * speed * progress + Vector2(0, size_px * 2.5 * progress * progress)
-		if i % 3 == 0:
-			_star(p, size_px * 0.14, Color(Palette.ACCENT, fade))
+		# Flying comic dust/chip fragments only; never draw star particles on capture.
+		draw_set_transform(p, progress * 12.0 + i, Vector2.ONE)
+		if i % 2 == 0:
+			draw_circle(Vector2.ZERO, size_px * 0.075, Color(color.lightened(0.18), fade))
 		else:
-			draw_set_transform(p, progress * 12.0 + i, Vector2.ONE)
-			draw_rect(Rect2(Vector2(-size_px * 0.06, -size_px * 0.06), Vector2(size_px * 0.12, size_px * 0.12)), Color(color.darkened(_rand(i, 7) * 0.4), fade))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_rect(Rect2(Vector2(-size_px * 0.07, -size_px * 0.035), Vector2(size_px * 0.14, size_px * 0.07)), Color(color.darkened(_rand(i, 7) * 0.4), fade))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_speedlines() -> void:
