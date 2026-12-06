@@ -123,9 +123,9 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			_impact(host, target, Color("ff9f43"), cell, impact_sound_for(Style.HAMMER), 1.3)
 
 	# 4. Full masala-movie knockback: slow-motion launch, dramatic spin,
-	# exaggerated landing and comic stars. The pawn stays on the board; no KO text.
+	# exaggerated landing and comic dust. No star effects or KO text.
 	victim.knocked_out = true
-	victim.dizzy = true
+	victim.dizzy = false # No orbiting stars during capture/death animation.
 	var fall_base := victim.position
 	var hero_step := host.create_tween()
 	hero_step.tween_property(attacker, "position", centre - gap * 0.35, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
