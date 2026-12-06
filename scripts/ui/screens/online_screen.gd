@@ -7,7 +7,10 @@ var _count: OptionButton
 var _status: Label
 var _room_info: Label
 var _ready_button: Button
-var _start_button: Button\nvar _copy_code_button: Button\nvar _leave_button: Button\nvar _active_room_code := ""
+var _start_button: Button
+var _copy_code_button: Button
+var _leave_button: Button
+var _active_room_code := ""
 var _is_host := false
 var _connected := false
 
@@ -105,11 +108,15 @@ func _on_message(message: Dictionary) -> void:
 		var room: Dictionary = message.get("room",{})
 		if room.is_empty(): return
 		_is_host = str(room.get("host_id","")) == OnlineService.player_id
-		_active_room_code = str(room.get("code",""))\n\t\t_copy_code_button.disabled = _active_room_code.is_empty()\n\t\t_leave_button.disabled = false\n\t\tvar lines := ["Room code: %s" % _active_room_code,"Status: %s" % str(room.get("status",""))]
+		_active_room_code = str(room.get("code",""))
+	\t_copy_code_button.disabled = _active_room_code.is_empty()
+	\t_leave_button.disabled = false
+	\tvar lines := ["Room code: %s" % _active_room_code,"Status: %s" % str(room.get("status",""))]
 		for player in room.get("players",[]):
 			if player == null: lines.append("Waiting for player...")
 			else: lines.append("%s — %s" % [str(player.get("display_name","Guest")), "Ready" if player.get("ready",false) else "Not ready"])
-		_room_info.text = "\n".join(lines)
+		_room_info.text = "
+".join(lines)
 		_ready_button.disabled = not _connected or str(room.get("status","")) != "LOBBY"
 		var seats: Array = room.get("players",[])
 		var all_ready := not seats.is_empty() and seats.all(func(p): return p != null and bool(p.get("ready",false)))
@@ -122,7 +129,13 @@ func _on_message(message: Dictionary) -> void:
 	elif kind == "MATCH_COMPLETED":
 		_status.text = "Match result saved on the server."
 
-func _copy_room_code() -> void:\n\tif _active_room_code.is_empty():\n\t\treturn\n\tDisplayServer.clipboard_set(_active_room_code)\n\t_status.text = "Room code copied. Send it to your friend."\n\nfunc _begin_online_game(room: Dictionary) -> void:
+func _copy_room_code() -> void:
+	if _active_room_code.is_empty():
+	\treturn
+	DisplayServer.clipboard_set(_active_room_code)
+	_status.text = "Room code copied. Send it to your friend."
+
+func _begin_online_game(room: Dictionary) -> void:
 	var players: Array = room.get("players",[])
 	var count := int(room.get("player_count",players.size()))
 	var config := MatchConfig.create(ClassicMode.ID,count)
