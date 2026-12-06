@@ -56,6 +56,11 @@ func connect_server(url: String, display_name: String) -> Error:
 	_connected_once = false
 	return _socket.connect_to_url(_server_url)
 
+func reconnect_server() -> Error:
+	if _server_url.is_empty():
+		return ERR_UNCONFIGURED
+	return connect_server(_server_url, _display_name)
+
 func disconnect_server() -> void:
 	active_match = false
 	local_seat = -1

@@ -8,6 +8,9 @@ var _status: Label
 var _room_info: Label
 var _ready_button: Button
 var _start_button: Button
+var _copy_code_button: Button
+var _leave_button: Button
+var _active_room_code := ""
 var _is_host := false
 var _connected := false
 
@@ -105,7 +108,10 @@ func _on_message(message: Dictionary) -> void:
 		var room: Dictionary = message.get("room",{})
 		if room.is_empty(): return
 		_is_host = str(room.get("host_id","")) == OnlineService.player_id
-		var lines := ["Room code: %s" % str(room.get("code","")),"Status: %s" % str(room.get("status",""))]
+		_active_room_code = str(room.get("code",""))
+		_copy_code_button.disabled = _active_room_code.is_empty()
+		_leave_button.disabled = false
+		var lines := ["Room code: %s" % _active_room_code,"Status: %s" % str(room.get("status",""))]
 		for player in room.get("players",[]):
 			if player == null: lines.append("Waiting for player...")
 			else: lines.append("%s — %s" % [str(player.get("display_name","Guest")), "Ready" if player.get("ready",false) else "Not ready"])
@@ -121,6 +127,12 @@ func _on_message(message: Dictionary) -> void:
 		_status.text = "Server accepted a match event."
 	elif kind == "MATCH_COMPLETED":
 		_status.text = "Match result saved on the server."
+
+func _copy_room_code() -> void:
+	if _active_room_code.is_empty():
+		return
+	DisplayServer.clipboard_set(_active_room_code)
+	_status.text = "Room code copied. Send it to your friend."
 
 func _begin_online_game(room: Dictionary) -> void:
 	var players: Array = room.get("players",[])

@@ -48,3 +48,15 @@ The client never supplies a dice result, destination progress, capture list, ran
 - No tournaments, entry fees, prizes, chat, voice, or Snake & Ladders online yet.
 
 Do not enable paid tournaments until the separate legal, store-policy, payment-provider and admin approval gates in `docs/ONLINE_TOURNAMENT_PRD.md` are met.
+
+
+## Phase 2 hardening notes
+
+- WebSocket requests are rate-limited by remote IP and message type (room creation, join-code attempts, matchmaking, handshake and general actions).
+- Guest display names are stripped of control characters and capped at 18 characters.
+- Join codes are normalized and validated as exactly eight hexadecimal characters before lookup.
+- Waiting rooms expire after 30 minutes; completed rooms are cleaned up after a short retention window. Reconnect grace remains 90 seconds.
+- `/health` reports uptime, active rooms, active matches and connected guest sessions; it contains no player-identifying data.
+- Lobby UI provides copy-room-code and leave-room actions; reconnect reuses the locally stored guest reconnect token.
+
+This is still a single-process MVP. In-memory rooms and guest sessions are lost on server restart, and JSON result storage is not suitable for multi-instance production. Configure HTTPS/WSS, persistent transactional storage, monitoring, backups and abuse controls at the hosting layer before public launch. No live server URL or provider authentication is included by this PR.
