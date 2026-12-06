@@ -240,8 +240,30 @@ function boot() {
     ws.on("message",raw=>{try{handle(ws,ws.player,JSON.parse(raw.toString()));}catch(_){fail(ws,"BAD_JSON","Invalid request.");}});
     ws.on("close",()=>{const p=ws.player;if(!p||p.ws!==ws)return;p.connected=false;p.disconnected_at=Date.now();const room=rooms.get(p.room_id);if(room){const m=room.seats.find(x=>x&&x.id===p.id);if(m)m.connected=false;setTimeout(()=>{const current=rooms.get(room.id);if(!current)return;const member=current.seats.find(x=>x&&x.id===p.id);if(member&&!member.connected&&Date.now()-p.disconnected_at>=RECONNECT_MS){member.expired=true;sendRoom(current);}},RECONNECT_MS);sendRoom(room);}});
   });
-  server.listen(PORT,"0.0.0.0",()=>process.stdout.write("RsLUDO online listening on "+PORT+"
-"));
+  const cleanup = setInterval(() => {
+    const now = Date.now();
+    for (const [roomId, room] of rooms) {
+      if (room.status === "LOBBY" && now - room.created_at > LOBBY_TTL_MS) {
+        for (const member of room.seats) {
+          if (!member) continue;
+          const session = players.get(member.id);
+          if (session) { session.room_id = null; session.seat = null; }
+          if (member.ws) safeSend(member.ws, { type: "ROOM_CLOSED", reason: "LOBBY_EXPIRED" });
+        }
+        rooms.delete(roomId);
+      } else if (room.status === "COMPLETED" && now - (room.completed_at || now) > 10 * 60_000) {
+        for (const member of room.seats) {
+          if (!member) continue;
+          const session = players.get(member.id);
+          if (session) { session.room_id = null; session.seat = null; }
+        }
+        rooms.delete(roomId);
+      }
+    }
+    for (const [key, bucket] of rateBuckets) if (now - bucket.started_at > 10 * 60_000) rateBuckets.delete(key);
+  }, 60_000);
+  cleanup.unref();
+  server.listen(PORT,"0.0.0.0",()=>process.stdout.write("RsLUDO online listening on "+PORT+"\\n"));
 }
 if(require.main===module)boot();
 module.exports={freshState,legalMoves,applyRoll,applyMove,ranking,consumeRateLimit,safeDisplayName};
