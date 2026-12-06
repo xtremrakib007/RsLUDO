@@ -1,10 +1,12 @@
 extends BaseScreen
 ## Mode details and player-count selection (2 or 4 players).
 
-const COUNT_SUBTITLES := {2: "Red vs Yellow", 4: "Everyone plays"}
+const COUNT_SUBTITLES := {2: "Red vs Yellow", 4: "Two teams • 2 vs 2"}
 
 var _mode: GameMode
 var _count: int = 4
+var _team_mode: bool = false
+var _team_button: Button
 var _options: Dictionary = {}
 
 
@@ -13,6 +15,10 @@ func build() -> void:
 	if _mode == null:
 		_mode = ModeRegistry.get_mode(ClassicMode.ID)
 	add_header(_mode.title)
+	if _mode.id == ClassicMode.ID:
+		_team_button = UIKit.button("TEAM UP: OFF  •  Play individually", UIKit.ButtonKind.SECONDARY, 62)
+		_team_button.pressed.connect(_toggle_team_mode)
+		content.add_child(_team_button)
 
 	var about := UIKit.card(Palette.PANEL, 24, 18)
 	var about_row := HBoxContainer.new()
@@ -71,9 +77,18 @@ func _select(count: int) -> void:
 	_refresh_options()
 
 
+func _toggle_team_mode() -> void:
+	_team_mode = not _team_mode
+	if _team_mode:
+		_count = 4
+	_team_button.text = "TEAM UP: ON  •  Cooperative 2 vs 2" if _team_mode else "TEAM UP: OFF  •  Play individually"
+	_refresh_options()
+
+
 func _refresh_options() -> void:
 	for count in _options:
 		var option: Button = _options[count]
+		option.visible = not _team_mode or count == 4
 		if count == _count:
 			UIKit.style_button(option, Color(Palette.ACCENT, 0.18), Palette.TEXT, 4, 30, Palette.ACCENT)
 		else:
@@ -82,6 +97,8 @@ func _refresh_options() -> void:
 
 func _continue() -> void:
 	AppState.match_config = MatchConfig.create(_mode.id, _count)
+	AppState.match_config.team_mode = _team_mode
+	AppState.match_config.friendly_capture = true
 	SceneRouter.goto("board_select" if _mode.has_board_choice else "lobby")
 
 

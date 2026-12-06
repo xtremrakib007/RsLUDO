@@ -12,6 +12,12 @@ var rules: LudoRulesConfig
 ## Snakes & Ladders rules and the chosen board.
 var snl_rules: SnlRules = SnlRules.new()
 var board_id: String = ""
+## Cooperative offline 2-vs-2 Classic mode.
+var team_mode: bool = false
+## Seat (0..3) -> team id (0 or 1); default partners are opposite seats.
+var team_by_seat: Dictionary = {0: 0, 1: 1, 2: 0, 3: 1}
+## When false, a player cannot capture their teammate.
+var friendly_capture: bool = true
 
 
 ## Seats used for a player count. Two players sit opposite each other.
@@ -41,6 +47,15 @@ static func create(p_mode_id: String, count: int, bots: int = 0) -> MatchConfig:
 		var control := LudoPlayer.ControlType.COMPUTER if is_computer else LudoPlayer.ControlType.LOCAL_HUMAN
 		config.players.append(LudoPlayer.new(seats[i], default_name(seats[i], control), control))
 	return config
+
+
+func set_team(seat: int, team_id: int) -> void:
+	if seat in [0, 1, 2, 3]:
+		team_by_seat[seat] = clampi(team_id, 0, 1)
+
+
+func team_for_seat(seat: int) -> int:
+	return int(team_by_seat.get(seat, seat % 2))
 
 
 func player_count() -> int:

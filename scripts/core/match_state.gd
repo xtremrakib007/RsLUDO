@@ -17,11 +17,18 @@ var last_roll: int = 0
 var consecutive_sixes: int = 0
 ## Seats in the order they brought all four pawns home.
 var finish_order: Array[int] = []
+## Offline cooperative team settings copied from MatchConfig.
+var team_mode: bool = false
+var team_by_seat: Dictionary = {}
+var friendly_capture: bool = true
 
 
-static func create(p_seats: Array[int]) -> MatchState:
+static func create(p_seats: Array[int], p_team_mode: bool = false, p_team_by_seat: Dictionary = {}, p_friendly_capture: bool = true) -> MatchState:
 	var state := MatchState.new()
 	state.seats = p_seats.duplicate()
+	state.team_mode = p_team_mode
+	state.team_by_seat = p_team_by_seat.duplicate(true)
+	state.friendly_capture = p_friendly_capture
 	for seat in state.seats:
 		var pawns: Array = []
 		for i in BoardLayout.PAWNS_PER_PLAYER:

@@ -117,6 +117,16 @@ static func ranking(state: MatchState) -> Array[int]:
 
 
 static func _is_game_over(state: MatchState, rules: LudoRulesConfig) -> bool:
+	if state.team_mode:
+		if state.finish_order.is_empty():
+			return false
+		var winning_team := int(state.team_by_seat.get(state.finish_order.back(), -1))
+		if winning_team < 0:
+			return false
+		for seat in state.seats:
+			if int(state.team_by_seat.get(seat, -2)) == winning_team and not state.finish_order.has(seat):
+				return false
+		return true
 	if not rules.play_until_one_left:
 		return true
 	return state.seats.size() - state.finish_order.size() <= 1
@@ -129,6 +139,8 @@ static func _capture(state: MatchState, rules: LudoRulesConfig, seat: int, pawn:
 	var captured := false
 	for occupant in state.pawns_at_track_index(track_index):
 		if occupant.x == seat:
+			continue
+		if state.team_mode and not state.friendly_capture and int(state.team_by_seat.get(occupant.x, -2)) == int(state.team_by_seat.get(seat, -1)):
 			continue
 		state.set_pawn_progress(occupant.x, occupant.y, MatchState.IN_BASE)
 		events.append(GameEvent.new(GameEvent.Type.PAWN_CAPTURED, {

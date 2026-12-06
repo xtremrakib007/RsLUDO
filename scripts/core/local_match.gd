@@ -18,7 +18,7 @@ func _init(p_config: MatchConfig, p_dice: Dice = null) -> void:
 
 ## Puts every pawn back in its base and gives the first turn to the first seat.
 func restart() -> void:
-	state = MatchState.create(config.seats())
+	state = MatchState.create(config.seats(), config.team_mode, config.team_by_seat, config.friendly_capture)
 
 
 func roll() -> Array[GameEvent]:
