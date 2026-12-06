@@ -4,10 +4,10 @@ extends RefCounted
 ##   1. the camera zooms into the fight; the two pawns step apart, grow and face off
 ##   2. the attacker raises its arm and a cartoon prop appears in its hand
 ##   3. a random attack with charge-up, impact flash, shockwave, debris and board shake:
-##      toy blaster shot, sword cut, or hammer hit
+##      toy blaster shot, sword cut, or hammer hit, with a brief cartoon-red splatter
 ##   4. a short freeze on impact, then the opponent is knocked flying, spinning, back
-##      to its base while the camera zooms out, with no text popup.
-## celebrate() is the attacker's happy jump afterwards. Family-friendly: no blood.
+##      to its base while the camera zooms out, with no text popup or starburst.
+## celebrate() is the attacker's happy jump afterwards. Stylized arcade action, not realistic gore.
 
 enum Style { BLASTER, SWORD, HAMMER }
 
@@ -123,7 +123,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 			_impact(host, target, Color("ff9f43"), cell, impact_sound_for(Style.HAMMER), 1.3)
 
 	# 4. Full masala-movie knockback: slow-motion launch, dramatic spin,
-	# exaggerated landing and comic stars. The pawn stays on the board; no KO text.
+	# exaggerated landing and a brief cartoon splatter. No starburst or KO text.
 	victim.knocked_out = true
 	victim.dizzy = true
 	var fall_base := victim.position
@@ -148,7 +148,7 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 	landing.tween_property(victim, "squash", Vector2(1.22, 0.78), 0.10)
 	await landing.finished
 	_effect(host, CaptureEffect.Kind.DUST, victim.position, victim.position, Color("e8d8b8"), cell, "", 0.48)
-	_effect(host, CaptureEffect.Kind.BURST, victim.position, victim.position, Color("ffcf70"), cell * 1.0, "", 0.62)
+	_effect(host, CaptureEffect.Kind.BLOOD_SPLATTER, victim.position, victim.position, Color("b71c35"), cell * 1.15, "", 0.78)
 	AudioManager.play_capture_launch()
 	await host.get_tree().create_timer(0.72).timeout
 
@@ -184,7 +184,7 @@ static func _impact(host: Control, at: Vector2, color: Color, cell: float, sound
 	_effect(host, CaptureEffect.Kind.FLASH, at, at, Color.WHITE, cell * strength, "", 0.25)
 	_effect(host, CaptureEffect.Kind.SHOCKWAVE, at, at, color, cell * strength, "", 0.45)
 	_effect(host, CaptureEffect.Kind.DEBRIS, at, at, color, cell * strength, "", 0.8)
-	_effect(host, CaptureEffect.Kind.BURST, at, at, color, cell * 1.9, "", 0.9)
+	_effect(host, CaptureEffect.Kind.BLOOD_SPLATTER, at, at, Color("c6283d"), cell * 1.25, "", 0.72)
 	_shake(host, 0.03 * strength, 0.3)
 
 
