@@ -22,9 +22,7 @@ func build() -> void:
 	guest.pressed.connect(_on_guest)
 	content.add_child(guest)
 
-	var sign_in := UIKit.button("Sign In", UIKit.ButtonKind.SECONDARY)
-	sign_in.pressed.connect(show_toast.bind("Accounts arrive with online play in a future update."))
-	content.add_child(sign_in)
+	content.add_child(UIKit.label("Online sign-in options are being prepared. You can play locally as a guest now.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 	content.add_child(UIKit.label("As a guest, your name and progress stay on this device.", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 

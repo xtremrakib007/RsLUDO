@@ -26,7 +26,7 @@ func build() -> void:
 
 	content.add_child(UIKit.section_label("Current features"))
 	content.add_child(_info_card("Play offline", "Play locally with friends or computer-controlled players. Guest progress is stored on this device."))
-	content.add_child(_info_card("Online play", "Private online rooms and multiplayer are planned for a future update. Online play is not available yet."))
+	content.add_child(_info_card("Online play", "Classic Ludo online rooms and quick matchmaking have an MVP client/server implementation. Public play still requires a deployed production server and live network testing."))
 
 	var version := str(ProjectSettings.get_setting("application/config/version", "0.1.0"))
 	content.add_child(UIKit.label("Version %s" % version, 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))

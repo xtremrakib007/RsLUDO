@@ -1,0 +1,28 @@
+extends BaseScreen
+## In-app rules reference for both shipped local game modes.
+
+func build() -> void:
+	add_header("How to Play")
+	content.add_child(UIKit.title("CLASSIC LUDO", 25, Color("ffdc79")))
+	_add_card("Goal", "Move all four of your pawns from your base, around the board and into your home column before your opponents.")
+	_add_card("Leaving base", "Roll a 6 to bring a pawn onto its starting square. A pawn already on the track moves clockwise by the number rolled.")
+	_add_card("Extra turns", "Rolling a 6 gives another roll. Capturing an opponent or reaching home also gives an extra roll when enabled by the match rules.")
+	_add_card("Captures and safe squares", "Land on an opponent's unprotected square to send that pawn back to its base. Start squares and star squares are safe.")
+	_add_card("Winning", "Move all four pawns into the home area. An exact roll is required to finish.")
+	content.add_child(UIKit.title("SNAKES & LADDERS", 25, Color("72dca8")))
+	_add_card("Goal", "Be the first player to reach square 100.")
+	_add_card("Ladders", "Landing on the bottom of a ladder moves your pawn up to its top.")
+	_add_card("Snakes", "Landing on a snake's head slides your pawn down to its tail. Passing over a snake does not trigger it.")
+	_add_card("Exact finish", "You must roll the exact number needed to land on square 100.")
+	content.add_child(UIKit.label("Some Classic Ludo rules can vary by match configuration. The rules shown in the game lobby take priority.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+
+func _add_card(heading: String, description: String) -> void:
+	var card := UIKit.card(Palette.PANEL, 18, 16)
+	var column := VBoxContainer.new()
+	column.add_child(UIKit.title(heading, 20))
+	column.add_child(UIKit.label(description, 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	card.add_child(column)
+	content.add_child(card)
+
+func handle_back() -> void:
+	SceneRouter.goto("home")
