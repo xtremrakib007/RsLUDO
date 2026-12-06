@@ -244,6 +244,40 @@ func test_three_sixes_end_the_turn() -> void:
 
 # --- Winning ------------------------------------------------------------
 
+func test_team_mode_requires_both_teammates_to_finish() -> void:
+	var config := MatchConfig.create(ClassicMode.ID, 4)
+	config.team_mode = true
+	var m := LocalMatch.new(config, Dice.new(7))
+	for pawn in 3:
+		m.state.set_pawn_progress(0, pawn, FINISH)
+	m.state.set_pawn_progress(0, 3, 55)
+	_roll(m, 1)
+	var first_events := _move(m, 3)
+	assert_eq(GameEvent.count(first_events, GameEvent.Type.GAME_OVER), 0, "one teammate finishing is not a team win")
+	assert_true(m.state.phase != MatchState.Phase.GAME_OVER, "match continues for partner")
+	m.state.turn_index = m.state.seats.find(2)
+	for pawn in 3:
+		m.state.set_pawn_progress(2, pawn, FINISH)
+	m.state.set_pawn_progress(2, 3, 55)
+	_roll(m, 1)
+	var final_events := _move(m, 3)
+	assert_eq(GameEvent.count(final_events, GameEvent.Type.GAME_OVER), 1, "second teammate finishing wins for team")
+	assert_eq(m.state.phase, MatchState.Phase.GAME_OVER)
+
+
+func test_friendly_capture_toggle_protects_teammate_when_disabled() -> void:
+	var config := MatchConfig.create(ClassicMode.ID, 4)
+	config.team_mode = true
+	config.friendly_capture = false
+	var m := LocalMatch.new(config, Dice.new(7))
+	m.state.set_pawn_progress(2, 0, 41)
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 0, "teammate is protected when friendly capture is off")
+	assert_eq(m.state.pawn_progress(2, 0), 41, "teammate pawn remains on track")
+
+
 func test_bringing_all_four_home_wins() -> void:
 	var m := _new_match()
 	for pawn in 3:

@@ -307,4 +307,7 @@ func _refresh_ui() -> void:
 
 
 func _panel_status(seat: int) -> String:
-	return "Home %d/4" % local_match.state.pawns_finished(seat)
+	var home := "Home %d/4" % local_match.state.pawns_finished(seat)
+	if _config.team_mode:
+		return "TEAM %s • %s" % ["A" if _config.team_for_seat(seat) == 0 else "B", home]
+	return home

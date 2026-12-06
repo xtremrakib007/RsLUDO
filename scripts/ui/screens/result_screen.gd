@@ -21,7 +21,8 @@ func build() -> void:
 	preview.custom_minimum_size = Vector2(220, 240)
 	hero.add_child(preview)
 	content.add_child(hero)
-	content.add_child(UIKit.title("%s wins!" % winner.display_name, 60, winner.color().lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
+	var winning_title := ("TEAM %s WINS!" % ("A" if config.team_for_seat(winner.seat) == 0 else "B")) if config.team_mode else ("%s wins!" % winner.display_name)
+	content.add_child(UIKit.title(winning_title, 60, winner.color().lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
 	var mode := ModeRegistry.get_mode(config.mode_id)
 	content.add_child(UIKit.label(mode.title, 28, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 

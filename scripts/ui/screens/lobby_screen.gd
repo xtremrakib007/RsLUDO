@@ -5,6 +5,7 @@ const MAX_NAME_LENGTH := 14
 
 var _config: MatchConfig
 var _name_edits: Array[LineEdit] = []
+var _team_options: Array[OptionButton] = []
 var _rows_box: VBoxContainer
 var _rules_body: VBoxContainer
 var _rules_toggle: Button
@@ -37,6 +38,13 @@ func build() -> void:
 	_rules_body.visible = false
 	for line in mode.rules_summary(_config):
 		_rules_body.add_child(UIKit.label("•  " + line, 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	if _config.team_mode:
+		var friendly := CheckButton.new()
+		friendly.text = "Allow friendly capture"
+		friendly.button_pressed = _config.friendly_capture
+		friendly.toggled.connect(func(enabled: bool) -> void: _config.friendly_capture = enabled)
+		rules_column.add_child(friendly)
+		rules_column.add_child(UIKit.label("Both teammates must bring all eight pawns home to win together.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	rules_column.add_child(_rules_body)
 	rules_card.add_child(rules_column)
 	content.add_child(rules_card)
@@ -81,8 +89,21 @@ func _player_row(index: int, player: LudoPlayer) -> Control:
 	UIKit.style_button(kind, Color("315cba"), Color.WHITE, 2, 18, Color("9bbcff"))
 	kind.pressed.connect(_toggle_bot.bind(index))
 	row.add_child(kind)
+	if _config.team_mode:
+		var team_select := OptionButton.new()
+		team_select.custom_minimum_size = Vector2(112, 58)
+		team_select.add_item("TEAM A", 0)
+		team_select.add_item("TEAM B", 1)
+		team_select.select(_config.team_for_seat(player.seat))
+		team_select.item_selected.connect(_set_team.bind(player.seat))
+		_team_options.append(team_select)
+		row.add_child(team_select)
 	row_card.add_child(row)
 	return row_card
+
+func _set_team(team_id: int, seat: int) -> void:
+	_config.set_team(seat, team_id)
+
 
 func _toggle_bot(index: int) -> void:
 	_keep_names()
@@ -103,12 +124,24 @@ func _rebuild_rows() -> void:
 	for child in _rows_box.get_children():
 		child.queue_free()
 	_name_edits.clear()
+	_team_options.clear()
 	for i in _config.players.size():
 		var player_card := _player_row(i, _config.players[i])
 		_apply_visual_density(player_card)
 		_rows_box.add_child(player_card)
 
 func _start() -> void:
+	if _config.team_mode:
+		var team_a := 0
+		var team_b := 0
+		for player in _config.players:
+			if _config.team_for_seat(player.seat) == 0:
+				team_a += 1
+			else:
+				team_b += 1
+		if team_a != 2 or team_b != 2:
+			show_toast("Team Up needs exactly two players on each team.")
+			return
 	_keep_names()
 	for i in _name_edits.size():
 		var player: LudoPlayer = _config.players[i]

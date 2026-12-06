@@ -42,11 +42,20 @@ func record_completed_match() -> void:
 	var winner := match_config.player_at_seat(last_ranking[0])
 	if winner == null:
 		return
+	var won_by_guest := winner.display_name == guest_name
+	var winner_name := winner.display_name
+	if match_config.team_mode:
+		var winning_team := match_config.team_for_seat(winner.seat)
+		winner_name = "Team %s" % ("A" if winning_team == 0 else "B")
+		for seat in match_config.seats():
+			var teammate := match_config.player_at_seat(seat)
+			if teammate != null and match_config.team_for_seat(seat) == winning_team and teammate.display_name == guest_name:
+				won_by_guest = true
 	games_played += 1
-	if winner.display_name == guest_name:
+	if won_by_guest:
 		games_won += 1
 	match_history.push_front({
-		"winner": winner.display_name,
+		"winner": winner_name,
 		"mode": mode.title if mode != null else match_config.mode_id,
 		"players": match_config.player_count(),
 		"date": Time.get_datetime_string_from_system(),

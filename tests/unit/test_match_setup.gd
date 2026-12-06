@@ -29,6 +29,17 @@ func test_four_players_use_every_seat() -> void:
 		assert_eq(player.control_type, LudoPlayer.ControlType.LOCAL_HUMAN, "offline players are local")
 
 
+func test_team_classic_defaults_to_opposite_seat_partners() -> void:
+	var config := MatchConfig.create(ClassicMode.ID, 4)
+	config.team_mode = true
+	assert_eq(config.team_for_seat(0), config.team_for_seat(2), "red and yellow are partners")
+	assert_eq(config.team_for_seat(1), config.team_for_seat(3), "green and blue are partners")
+	assert_true(config.team_for_seat(0) != config.team_for_seat(1), "opposing teams differ")
+	config.set_team(1, 0)
+	assert_eq(config.team_for_seat(1), 0, "custom team assignment is accepted")
+	assert_true(config.friendly_capture, "friendly capture defaults on")
+
+
 func test_unsupported_setups_are_rejected() -> void:
 	assert_true(MatchConfig.create(ClassicMode.ID, 3) == null, "3 players not supported yet")
 	assert_true(MatchConfig.create(ClassicMode.ID, 1) == null, "1 player")
