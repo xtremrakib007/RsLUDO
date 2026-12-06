@@ -16,8 +16,8 @@ func build() -> void:
 	social.add_theme_constant_override("h_separation", 10)
 	social.add_theme_constant_override("v_separation", 10)
 	social.add_child(_feature_tile("🌐", "ONLINE", "Play worldwide", Color("2586e8")))
-	social.add_child(_feature_tile("⚔", "TEAM UP", "Coming soon", Color("17a7a0")))
-	social.add_child(_feature_tile("❤", "FRIENDS", "Coming soon", Color("d94d70")))
+	social.add_child(_feature_tile("⚔", "TEAM UP", "Play with a team", Color("17a7a0")))
+	social.add_child(_feature_tile("❤", "FRIENDS", "Invite by room code", Color("d94d70")))
 	content.add_child(social)
 
 	content.add_child(_section_title("CHOOSE YOUR GAME"))
@@ -43,14 +43,11 @@ func build() -> void:
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 10)
-	for item in ["Profile", "Settings", "Rules", "About"]:
+	for item in ["Profile", "History", "Settings", "Rules", "About"]:
 		var button := UIKit.button(item, UIKit.ButtonKind.SECONDARY, 54)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_size_override("font_size", 15)
-		if item == "About":
-			button.pressed.connect(SceneRouter.goto.bind("about"))
-		else:
-			button.pressed.connect(show_toast.bind("%s options are coming soon." % item.capitalize()))
+		button.pressed.connect(SceneRouter.goto.bind(item.to_lower()))
 		footer.add_child(button)
 	content.add_child(footer)
 
@@ -61,7 +58,7 @@ func _top_bar() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	panel.add_child(row)
-	var avatar := PawnPreview.new(0)
+	var avatar := PawnPreview.new(AppState.avatar_seat)
 	avatar.custom_minimum_size = Vector2(54, 58)
 	row.add_child(avatar)
 	var identity := VBoxContainer.new()
@@ -73,7 +70,7 @@ func _top_bar() -> Control:
 	row.add_child(identity)
 	var settings := UIKit.button("⚙", UIKit.ButtonKind.SECONDARY, 54)
 	settings.custom_minimum_size.x = 54
-	settings.pressed.connect(show_toast.bind("Settings are coming soon."))
+	settings.pressed.connect(SceneRouter.goto.bind("settings"))
 	row.add_child(settings)
 	return panel
 
@@ -115,10 +112,10 @@ func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Co
 	stack.add_child(UIKit.title(emoji, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.title(title_text, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.label(subtitle, 11, Color("e4edff"), HORIZONTAL_ALIGNMENT_CENTER))
-	if title_text == "ONLINE":
+	if title_text in ["ONLINE", "TEAM UP", "FRIENDS"]:
 		button.pressed.connect(SceneRouter.goto.bind("online"))
 	else:
-		button.pressed.connect(show_toast.bind("%s is not available yet. It will be enabled when its online service is ready." % title_text.capitalize()))
+		button.pressed.connect(show_toast.bind("%s is planned for a later release." % title_text.capitalize()))
 	return button
 
 
