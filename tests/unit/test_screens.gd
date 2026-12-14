@@ -349,3 +349,47 @@ func test_account_screen_offers_social_sign_in() -> void:
 	assert_eq(script.providers_phrase(["google", "facebook", "phone"]), "Google, Facebook or Phone")
 	screen.queue_free()
 	await tree.process_frame
+
+
+func test_offline_match_is_saved_and_continues_from_home() -> void:
+	var previous := AppState.saved_match
+	var screen: Node = await _open_game(ClassicMode.ID, 2)
+	var local_match: LocalMatch = screen.get("local_match")
+	local_match.dice.queue_rolls([6, 4] as Array[int])
+	screen.call("_on_dice_pressed")
+	await _wait_seconds(2.5)
+	screen.call("_on_dice_pressed")
+	await _wait_seconds(2.5)
+	assert_eq(local_match.state.pawn_progress(0, 0), 4, "six brought a pawn out, then it moved 4")
+	assert_true(AppState.has_saved_match(), "match saved after the turn")
+	assert_eq(int(AppState.saved_match["state"]["progress"]["0"][0]), 4, "saved position")
+	screen.queue_free()
+	await tree.process_frame
+
+	# The home screen offers to continue, and the board opens where it was left.
+	var home: Node = load(SceneRouterScript.SCREENS["home"]).instantiate()
+	tree.root.add_child(home)
+	await tree.process_frame
+	var resume := _find_button(home, "CONTINUE")
+	assert_not_null(resume, "home shows Continue for the saved match")
+	SceneRouter.last_requested = ""
+	if resume != null:
+		resume.pressed.emit()
+	assert_eq(SceneRouter.last_requested, "game", "continue opens the board")
+	home.queue_free()
+	await tree.process_frame
+	var game: Node = load(SceneRouterScript.SCREENS["game"]).instantiate()
+	tree.root.add_child(game)
+	await tree.process_frame
+	var restored: LocalMatch = game.get("local_match")
+	assert_eq(restored.state.pawn_progress(0, 0), 4, "pawn is where it was left")
+	assert_true(AppState.resume_match.is_empty(), "resume data is used once")
+	# Finishing the match clears the save.
+	for pawn in 4:
+		restored.state.set_pawn_progress(0, pawn, BoardLayout.FINISH_PROGRESS)
+	restored.state.phase = MatchState.Phase.GAME_OVER
+	game.call("_autosave")
+	assert_false(AppState.has_saved_match(), "a finished match cannot be continued")
+	game.queue_free()
+	await tree.process_frame
+	AppState.saved_match = previous

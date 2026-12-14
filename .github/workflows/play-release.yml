@@ -132,6 +132,12 @@ jobs:
           echo "CHECK_KEY_ALIAS=check" >> "$GITHUB_ENV"
           echo "CHECK_KEY_PASSWORD=checkonly" >> "$GITHUB_ENV"
 
+      - name: Build in the online server address
+        if: steps.secrets.outputs.has_key == 'true'
+        env:
+          RSLUDO_SERVER_URL: ${{ vars.RSLUDO_SERVER_URL }}
+        run: tools/set_server_url.sh project.godot
+
       - name: Import project
         if: steps.secrets.outputs.has_key == 'true'
         run: timeout 300 /tmp/godot/godot --headless --path . --import

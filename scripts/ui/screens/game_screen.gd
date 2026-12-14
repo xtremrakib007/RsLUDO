@@ -31,6 +31,11 @@ func build() -> void:
 	_setup_match(ClassicMode.ID)
 	local_match = LocalMatch.new(_config)
 	_online = OnlineService.active_match
+	if not _online and not AppState.resume_match.is_empty():
+		var restored := MatchSave.restore_ludo_state(AppState.resume_match, _config)
+		if restored != null:
+			local_match.state = restored
+	AppState.resume_match = {}
 	if _online:
 		_apply_room(OnlineService.room_snapshot)
 		OnlineService.message_received.connect(_on_online_message)
@@ -142,6 +147,7 @@ func _perform_move(chosen: LudoMove) -> void:
 ## Decides what the player does next once all animations have finished.
 func _after_events() -> void:
 	_refresh_ui()
+	_autosave()
 	var state := local_match.state
 	if state.phase == MatchState.Phase.GAME_OVER:
 		_finish_match(_online_ranking if _online and not _online_ranking.is_empty() else local_match.ranking())
@@ -172,6 +178,17 @@ func _after_events() -> void:
 	for candidate in moves:
 		ids.append(Vector2i(candidate.seat, candidate.pawn))
 	board.set_selectable(ids)
+
+
+## Keeps the offline match saved after every turn, so it can be continued later
+## (and on other devices when signed in). A finished match is no longer saved.
+func _autosave() -> void:
+	if _online:
+		return
+	if local_match.state.phase == MatchState.Phase.GAME_OVER:
+		AppState.clear_saved_match()
+	else:
+		AppState.save_match(MatchSave.capture(_config, local_match.state))
 
 
 ## True when every legal move ends the same way (e.g. several pawns in base and a six).

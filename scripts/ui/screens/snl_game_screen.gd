@@ -14,6 +14,11 @@ var _bot_rng := RandomNumberGenerator.new()
 func build() -> void:
 	_setup_match(SnakesLaddersMode.ID)
 	snl_match = SnlMatch.new(_config)
+	if not AppState.resume_match.is_empty():
+		var restored := MatchSave.restore_snl_state(AppState.resume_match, _config)
+		if restored != null:
+			snl_match.state = restored
+	AppState.resume_match = {}
 
 	content.add_child(_corner_row(0, 1))
 	board = SnlBoardView.new()
@@ -120,6 +125,11 @@ func _play_events(events: Array[GameEvent]) -> void:
 
 func _refresh_ui() -> void:
 	var state := snl_match.state
+	# Saved after every turn so the match can be continued later; cleared once it ends.
+	if state.phase == SnlState.Phase.GAME_OVER:
+		AppState.clear_saved_match()
+	else:
+		AppState.save_match(MatchSave.capture(_config, state))
 	_refresh_panels(state.current_seat(), state.phase == SnlState.Phase.GAME_OVER)
 	_hint_label.text = "Match over" if state.phase == SnlState.Phase.GAME_OVER else ("Bot is thinking..." if _config.is_bot(state.current_seat()) else "Tap the dice to roll")
 

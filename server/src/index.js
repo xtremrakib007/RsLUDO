@@ -138,6 +138,18 @@ function boot() {
   });
   setInterval(() => game.tick(), 1000).unref();
   server.listen(port, "0.0.0.0", () => process.stdout.write("RsLUDO online listening on " + port + "\n"));
+  // Save rooms and matches in progress before a restart or redeploy, so players carry on afterwards.
+  let stopping = false;
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      try { game.flush(); } catch (e) { process.stderr.write("Could not save state: " + e.message + "\n"); }
+      for (const client of wss.clients) client.close(1012, "Server restarting");
+      server.close();
+      setTimeout(() => process.exit(0), 500).unref();
+    });
+  }
   return server;
 }
 
