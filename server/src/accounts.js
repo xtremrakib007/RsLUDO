@@ -53,6 +53,51 @@ class AccountService {
 
   get(id) { return this.byId.get(id) || null; }
   findByEmail(email) { return this.accounts.find((a) => a.email === email) || null; }
+  findByGoogle(sub) { return this.accounts.find((a) => a.google_sub === sub) || null; }
+
+  /**
+   * Resolves verified Google claims to an account.
+   * - A known Google identity signs in to its account.
+   * - With `linkAccountId` (a signed-in player asked to link), the identity is attached to that account.
+   * - Otherwise a new account is created, unless the email already belongs to an account:
+   *   then the player must sign in with their password and link Google explicitly.
+   */
+  signInWithGoogle(claims, linkAccountId = null) {
+    const sub = String(claims.sub);
+    const known = this.findByGoogle(sub);
+    if (linkAccountId) {
+      const target = this.get(linkAccountId);
+      if (!target) throw Error("ACCOUNT_NOT_FOUND");
+      if (known && known.id !== target.id) throw Error("GOOGLE_ALREADY_LINKED");
+      if (target.google_sub && target.google_sub !== sub) throw Error("GOOGLE_ALREADY_LINKED");
+      target.google_sub = sub;
+      this.saveAccounts();
+      return { account: target, created: false, linked: true };
+    }
+    if (known) return { account: known, created: false, linked: false };
+    if (claims.email_verified !== true || typeof claims.email !== "string") throw Error("GOOGLE_EMAIL_UNVERIFIED");
+    const email = normalizeEmail(claims.email);
+    if (this.findByEmail(email)) throw Error("GOOGLE_EMAIL_EXISTS");
+    const name = String(claims.given_name || claims.name || email.split("@")[0]).replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 18) || "Player";
+    const account = {
+      id: crypto.randomUUID(), email, password_hash: null, google_sub: sub, display_name: name,
+      created_at: new Date(this.clock()).toISOString(),
+      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0 },
+    };
+    this.accounts.push(account);
+    this.byId.set(account.id, account);
+    this.saveAccounts();
+    return { account, created: true, linked: false };
+  }
+
+  unlinkGoogle(accountId) {
+    const account = this.get(accountId);
+    if (!account || !account.google_sub) throw Error("GOOGLE_NOT_LINKED");
+    // Never leave an account with no way to sign in.
+    if (!account.password_hash) throw Error("SET_PASSWORD_FIRST");
+    delete account.google_sub;
+    this.saveAccounts();
+  }
 
   async register(emailInput, password, displayName) {
     const email = normalizeEmail(emailInput);
@@ -77,8 +122,8 @@ class AccountService {
     const email = normalizeEmail(emailInput);
     const account = this.findByEmail(email);
     if (!this.dummyHash) this.dummyHash = await hashPassword(crypto.randomBytes(12).toString("hex"));
-    const ok = await verifyPassword(String(password || ""), account ? account.password_hash : this.dummyHash);
-    if (!account || !ok) throw Error("INVALID_CREDENTIALS");
+    const ok = await verifyPassword(String(password || ""), account && account.password_hash ? account.password_hash : this.dummyHash);
+    if (!account || !account.password_hash || !ok) throw Error("INVALID_CREDENTIALS");
     return account;
   }
 
@@ -86,7 +131,8 @@ class AccountService {
     const account = this.get(accountId);
     if (!account) throw Error("ACCOUNT_NOT_FOUND");
     validatePassword(newPassword);
-    if (!(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
+    // Accounts created with Google have no password yet; they may set one while signed in.
+    if (account.password_hash && !(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
     account.password_hash = await hashPassword(newPassword);
     // Sign out every other device.
     for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
@@ -152,7 +198,10 @@ class AccountService {
   /** Only what the signed-in player may see about themselves. */
   static privateView(account) {
     if (!account) return null;
-    return { account_id: account.id, email: account.email, display_name: account.display_name, created_at: account.created_at, stats: { ...account.stats } };
+    return {
+      account_id: account.id, email: account.email, display_name: account.display_name, created_at: account.created_at,
+      stats: { ...account.stats }, providers: { password: !!account.password_hash, google: !!account.google_sub },
+    };
   }
 }
 

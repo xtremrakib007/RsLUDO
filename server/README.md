@@ -33,10 +33,14 @@ Use a persistent volume. Back up the data directory. For multi-instance producti
 | `RSLUDO_TURN_SECONDS` | `30` | Turn timer; an idle player's turn is played automatically |
 | `RSLUDO_AUTO_TOURNAMENTS` | on | Keep an open 4-player "Quick Cup" that starts when full (`0` to disable) |
 | `RSLUDO_ADMIN_KEY` | unset | Enables the admin API (at least 16 characters). Keep it secret |
+| `RSLUDO_PUBLIC_URL` | unset | Public HTTPS address of this server, e.g. `https://ludo.example.com` (used for the Google redirect) |
+| `GOOGLE_CLIENT_ID` | unset | Google OAuth client ID (Web application type) |
+| `GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret. Server-side only; never put it in the game or in Git |
 
 ## Code layout
 
 - `src/rules.js` — authoritative Classic Ludo rules (dice outcome, legal moves, captures, forfeits, ranking).
+- `src/google.js` — Google sign-in: PKCE authorization URL, server-side code exchange, ID-token signature and claim checks.
 - `src/accounts.js` — email/password accounts (scrypt hashes) and sign-in sessions (only SHA-256 token hashes stored).
 - `src/tournaments.js` — single-elimination bracket logic (random seeding, byes, advancement).
 - `src/game_server.js` — sessions, presence, rooms, matches, turn timers, tournament orchestration.
@@ -54,6 +58,8 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 
 **Account:** `REGISTER {email,password,display_name}`, `LOGIN {email,password}` → `AUTH_OK {session_token, account}`; `LOGOUT {session_token}`, `CHANGE_PASSWORD {old_password,new_password}` (signs out other devices), `UPDATE_PROFILE {display_name}`, `ACCOUNT`, `MY_HISTORY`, `LEADERBOARD`. Registering from a guest session adds that guest's earlier online results to the new account. Signing in on a second device moves the session there (`SESSION_REPLACED` is sent to the old one).
 
+**Google:** `GOOGLE_SIGN_IN_START {link}` → `GOOGLE_SIGN_IN_URL {url, state, poll_secret}`. The app opens `url` in the system browser. Google redirects to `/auth/google/callback`, where the server exchanges the code and verifies the ID token; the waiting app receives `AUTH_OK` (or `GOOGLE_LINKED` when linking). If the app was in the background, it sends `GOOGLE_SIGN_IN_POLL {state, poll_secret}` to collect the result. `UNLINK_GOOGLE` removes Google from an account that also has a password. `WELCOME.google_sign_in` says whether the server offers Google.
+
 **Players online:** `ONLINE_PLAYERS` → `PRESENCE {online_count, players}` (also pushed on changes); `INVITE_PLAYER {player_id}` sends the target an `INVITE` with the room code; `DECLINE_INVITE`.
 
 **Rooms and matches:** `CREATE_ROOM`, `JOIN_ROOM`, `QUICK_MATCH` (starts automatically when full), `SET_READY`, `START_MATCH`, `ROLL_REQUEST`, `MOVE_REQUEST`, `RESYNC_REQUEST`, `LEAVE_ROOM` / `FORFEIT` (leaving a running match forfeits the seat), `REMATCH` (reopens a finished casual room).
@@ -61,6 +67,21 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 **Tournaments:** `TOURNAMENT_LIST`, `TOURNAMENT_DETAIL {tournament_id}`, `TOURNAMENT_REGISTER`, `TOURNAMENT_WITHDRAW` → `TOURNAMENT_UPDATE`. Entering requires a signed-in account; a registered player cannot join casual rooms until they withdraw or are eliminated.
 
 The client never supplies a dice result, destination, capture list, ranking or winner.
+
+## Google sign-in setup
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create or pick a project. Under **Google Auth Platform**, configure the consent screen (app name, support email, scopes `openid`, `email`, `profile`).
+2. Create an **OAuth client ID** of type **Web application**. Add the authorized redirect URI `https://YOUR-SERVER/auth/google/callback` (it must match `RSLUDO_PUBLIC_URL` exactly).
+3. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `RSLUDO_PUBLIC_URL` on the server (as secrets in your host, not in Git) and restart. The log says "Google sign-in disabled" while any of them is missing.
+4. While the consent screen is in testing mode, only listed test users can sign in. Publish it before launch.
+
+How it works: the game opens Google's page in the system browser (this works on Android, desktop and web without a native plugin; Google does not allow sign-in inside embedded web views). The flow uses PKCE and a single-use `state`; the client secret stays on the server; the ID token's signature, issuer, audience and expiry are checked against Google's published keys.
+
+Account rules:
+- A Google identity that was seen before signs in to its account.
+- A new Google identity creates an account (verified emails only).
+- If the Google email already belongs to an email/password account, the server refuses instead of merging. The player signs in with their password and taps **Link Google** on the Account screen.
+- Google-only accounts can set a password later; Google can be unlinked only once a password exists.
 
 ## Match policies
 
@@ -84,7 +105,7 @@ curl -X POST https://HOST/admin/tournaments/ID/cancel -H "Authorization: Bearer 
 ## Current limits
 
 - Classic Ludo, 2 or 4 players. Tournaments use 2-player matches.
-- Sign-in is email and password. Google, Facebook, Microsoft and phone sign-in need provider credentials and server-side token verification and are not included. Password reset by email needs an email-sending provider and is not included yet.
+- Sign-in is email and password, or Google. Facebook, Microsoft and phone sign-in are not included. Password reset by email needs an email-sending provider and is not included yet.
 - One server process with JSON storage. In-memory rooms are lost on restart (tournament matches are replayed). Use a transactional database and shared pub/sub before running several instances.
 - No entry fees, prizes, chat, voice, spectators or Snakes & Ladders online.
 

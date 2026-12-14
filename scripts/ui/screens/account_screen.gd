@@ -1,6 +1,7 @@
 extends BaseScreen
-## Online account: sign in or create an account with email and password, then
-## view stats, change name or password, and sign out. Guests keep playing without one.
+## Online account: continue with Google or use email and password, then view
+## stats, link sign-in methods, change name or password, and sign out.
+## Guests keep playing without an account.
 
 var _status: Label
 var _signed_out_box: VBoxContainer
@@ -14,6 +15,12 @@ var _new_name: LineEdit
 var _old_password: LineEdit
 var _new_password: LineEdit
 var _history_box: VBoxContainer
+var _google_button: Button
+var _google_note: Label
+var _google_pending: Control
+var _providers_label: Label
+var _link_google_button: Button
+var _password_title: Label
 var _busy := false
 
 
@@ -21,11 +28,13 @@ func build() -> void:
 	add_header("Online Account")
 	_status = UIKit.label("", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	content.add_child(_status)
+	content.add_child(_build_google_pending())
 	content.add_child(_build_signed_out())
 	content.add_child(_build_signed_in())
 	OnlineService.account_changed.connect(func(_account: Dictionary) -> void: _refresh())
 	OnlineService.message_received.connect(_on_message)
 	OnlineService.connection_changed.connect(_on_connection_changed)
+	OnlineService.google_sign_in_changed.connect(_on_google_changed)
 	if not OnlineService.is_connected_to_server():
 		if OnlineService.ensure_connected(AppState.guest_name):
 			_status.text = "Connecting to the online server..."
@@ -48,6 +57,13 @@ func _edit(placeholder: String, secret: bool = false) -> LineEdit:
 func _build_signed_out() -> Control:
 	_signed_out_box = VBoxContainer.new()
 	_signed_out_box.add_theme_constant_override("separation", 10)
+	_google_button = UIKit.button("G   CONTINUE WITH GOOGLE", UIKit.ButtonKind.PRIMARY, 62)
+	UIKit.style_button(_google_button, Color.WHITE, Color("1f1f1f"), 2, 22, Color("dadce0"))
+	_google_button.pressed.connect(_start_google.bind(false))
+	_signed_out_box.add_child(_google_button)
+	_google_note = UIKit.label("", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_signed_out_box.add_child(_google_note)
+	_signed_out_box.add_child(UIKit.label("or use email", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var card := UIKit.card(Palette.PANEL, 20, 16)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
@@ -74,7 +90,7 @@ func _build_signed_out() -> Control:
 	card.add_child(box)
 	_signed_out_box.add_child(card)
 	_signed_out_box.add_child(UIKit.label("An account keeps your wins, match history and tournament results across devices, and is needed to enter tournaments. Your guest games so far are added to a new account.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
-	_signed_out_box.add_child(UIKit.label("Google, Facebook, Microsoft and phone sign-in need provider setup on the server and are not available yet.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	_signed_out_box.add_child(UIKit.label("Facebook, Microsoft and phone sign-in are not available yet.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var guest := UIKit.button("Keep playing as guest", UIKit.ButtonKind.GHOST, 52)
 	guest.pressed.connect(SceneRouter.goto.bind("online"))
 	_signed_out_box.add_child(guest)
@@ -93,6 +109,18 @@ func _build_signed_in() -> Control:
 	hero_box.add_child(_stats_label)
 	hero.add_child(hero_box)
 	_signed_in_box.add_child(hero)
+
+	var methods := UIKit.card(Palette.PANEL, 18, 12)
+	var methods_box := VBoxContainer.new()
+	methods_box.add_theme_constant_override("separation", 8)
+	methods_box.add_child(UIKit.label("SIGN-IN METHODS", 13, Palette.TEXT_MUTED))
+	_providers_label = UIKit.label("", 16, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
+	methods_box.add_child(_providers_label)
+	_link_google_button = UIKit.button("LINK GOOGLE", UIKit.ButtonKind.SECONDARY, 54)
+	_link_google_button.pressed.connect(_toggle_google_link)
+	methods_box.add_child(_link_google_button)
+	methods.add_child(methods_box)
+	_signed_in_box.add_child(methods)
 
 	var name_card := UIKit.card(Palette.PANEL, 18, 12)
 	var name_box := VBoxContainer.new()
@@ -119,7 +147,8 @@ func _build_signed_in() -> Control:
 	var password_card := UIKit.card(Palette.PANEL, 18, 12)
 	var password_box := VBoxContainer.new()
 	password_box.add_theme_constant_override("separation", 8)
-	password_box.add_child(UIKit.label("CHANGE PASSWORD", 13, Palette.TEXT_MUTED))
+	_password_title = UIKit.label("CHANGE PASSWORD", 13, Palette.TEXT_MUTED)
+	password_box.add_child(_password_title)
 	_old_password = _edit("Current password", true)
 	password_box.add_child(_old_password)
 	_new_password = _edit("New password (8+ characters)", true)
@@ -137,7 +166,60 @@ func _build_signed_in() -> Control:
 	return _signed_in_box
 
 
+func _build_google_pending() -> Control:
+	var card := UIKit.card(Color("3b2a6b"), 20, 14)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.add_child(UIKit.label("Finish signing in with Google in your browser, then come back here. This page updates by itself.", 17, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var reopen := UIKit.button("OPEN GOOGLE PAGE", UIKit.ButtonKind.SECONDARY, 52)
+	reopen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reopen.pressed.connect(OnlineService.open_google_page)
+	row.add_child(reopen)
+	var cancel := UIKit.button("CANCEL", UIKit.ButtonKind.GHOST, 52)
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel.pressed.connect(OnlineService.cancel_google_sign_in)
+	row.add_child(cancel)
+	box.add_child(row)
+	card.add_child(box)
+	_google_pending = card
+	return card
+
+
+func _start_google(link: bool) -> void:
+	if not _require_connection():
+		return
+	if not OnlineService.google_available:
+		_status.text = "Google sign-in is not set up on this server yet."
+		return
+	_status.text = "Opening Google..."
+	OnlineService.google_sign_in(link)
+
+
+func _toggle_google_link() -> void:
+	if not _require_connection():
+		return
+	var providers: Dictionary = OnlineService.account.get("providers", {})
+	if bool(providers.get("google", false)):
+		OnlineService.unlink_google()
+	else:
+		_start_google(true)
+
+
+func _on_google_changed(status: String) -> void:
+	_google_pending.visible = status == "browser"
+	match status:
+		"browser":
+			_status.text = "Waiting for Google..."
+		"failed":
+			if _status.text == "Waiting for Google..." or _status.text == "Opening Google...":
+				_status.text = "Google sign-in was not completed."
+	_refresh()
+
+
 func _refresh() -> void:
+	_google_pending.visible = OnlineService.is_google_sign_in_pending()
 	var signed_in := OnlineService.is_signed_in()
 	_signed_in_box.visible = signed_in
 	_signed_out_box.visible = not signed_in
@@ -148,8 +230,24 @@ func _refresh() -> void:
 		_stats_label.text = "%s\nWins %d  •  Games %d  •  Tournaments %d  •  Cups won %d" % [str(account.get("email", "")), int(stats.get("wins", 0)), int(stats.get("games_played", 0)), int(stats.get("tournaments_played", 0)), int(stats.get("tournament_wins", 0))]
 		if _new_name.text.is_empty():
 			_new_name.text = str(account.get("display_name", ""))
+		var providers: Dictionary = account.get("providers", {})
+		var has_password := bool(providers.get("password", true))
+		var has_google := bool(providers.get("google", false))
+		var names: Array[String] = []
+		if has_password:
+			names.append("Email and password")
+		if has_google:
+			names.append("Google")
+		_providers_label.text = ", ".join(names) if not names.is_empty() else "None"
+		_link_google_button.text = "UNLINK GOOGLE" if has_google else "LINK GOOGLE"
+		_link_google_button.visible = has_google or OnlineService.google_available
+		_password_title.text = "CHANGE PASSWORD" if has_password else "SET A PASSWORD (to also sign in with email)"
+		_old_password.visible = has_password
 		if OnlineService.is_connected_to_server():
 			OnlineService.request_history()
+	else:
+		_google_button.disabled = not OnlineService.google_available
+		_google_note.text = "" if OnlineService.google_available else ("Google sign-in is not set up on this server yet." if OnlineService.is_connected_to_server() else "")
 
 
 func _require_connection() -> bool:
@@ -200,6 +298,10 @@ func _save_name() -> void:
 
 
 func _change_password() -> void:
+	var has_password := bool(OnlineService.account.get("providers", {}).get("password", true))
+	if has_password and _old_password.text.is_empty():
+		_status.text = "Enter your current password."
+		return
 	if _new_password.text.length() < 8:
 		_status.text = "New password must be at least 8 characters."
 		return
@@ -236,6 +338,11 @@ func _on_message(message: Dictionary) -> void:
 			_status.text = "Signed out. You can keep playing as a guest."
 		"PROFILE_UPDATED":
 			_status.text = "Display name saved."
+		"GOOGLE_LINKED":
+			_status.text = "Google is now linked. You can sign in with Google on any device."
+			_refresh()
+		"ACCOUNT":
+			_refresh()
 		"MY_HISTORY":
 			_render_history(message.get("matches", []))
 
