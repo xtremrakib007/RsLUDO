@@ -44,8 +44,8 @@ func build() -> void:
 	more.add_theme_constant_override("h_separation", 10)
 	more.add_theme_constant_override("v_separation", 10)
 	more.add_child(_feature_tile("🏆", "TOURNAMENT", "Free online cups", Color("b57a18")))
-	more.add_child(_feature_tile("🎁", "REWARDS", "Coming soon", Color("a64caa")))
-	more.add_child(_feature_tile("🎉", "EVENTS", "Coming soon", Color("287b9e")))
+	more.add_child(_feature_tile("🎁", "REWARDS", _rewards_subtitle(), Color("a64caa")))
+	more.add_child(_feature_tile("🎉", "EVENTS", str(AppState.current_event().event.title), Color("287b9e")))
 	content.add_child(more)
 
 	var footer := GridContainer.new()
@@ -95,13 +95,17 @@ func _refresh_continue() -> void:
 	_continue_box.add_child(panel)
 
 
+func _rewards_subtitle() -> String:
+	if AppState.can_claim_daily():
+		return "Daily bonus ready!"
+	var ready := AppState.claimable_count()
+	return "%d to claim!" % ready if ready > 0 else "%d coins" % AppState.coins
+
+
 func _refresh_identity() -> void:
 	if _name_label == null:
 		return
-	var display_name: String = AppState.guest_name if AppState.has_profile() else "Guest Player"
-	if OnlineService.is_signed_in():
-		display_name = str(OnlineService.account.get("display_name", display_name))
-	_name_label.text = display_name
+	_name_label.text = AppState.player_name()
 	_account_label.text = "Signed in - progress saved to your account" if OnlineService.is_signed_in() else "Ready for a match?"
 
 
@@ -125,6 +129,11 @@ func _top_bar() -> Control:
 	identity.add_child(_account_label)
 	_refresh_identity()
 	row.add_child(identity)
+	var coins := UIKit.button(str(AppState.coins), UIKit.ButtonKind.SECONDARY, 54)
+	coins.icon = UIKit.coin_texture(26)
+	coins.add_theme_font_size_override("font_size", 17)
+	coins.pressed.connect(SceneRouter.goto.bind("rewards"))
+	row.add_child(coins)
 	var settings := UIKit.button("⚙", UIKit.ButtonKind.SECONDARY, 54)
 	settings.custom_minimum_size.x = 54
 	settings.pressed.connect(SceneRouter.goto.bind("settings"))
@@ -175,8 +184,10 @@ func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Co
 		button.pressed.connect(_open_team_up)
 	elif title_text == "TOURNAMENT":
 		button.pressed.connect(SceneRouter.goto.bind("tournaments"))
-	else:
-		button.pressed.connect(show_toast.bind("%s is planned for a later release." % title_text.capitalize()))
+	elif title_text == "REWARDS":
+		button.pressed.connect(SceneRouter.goto.bind("rewards"))
+	elif title_text == "EVENTS":
+		button.pressed.connect(SceneRouter.goto.bind("events"))
 	return button
 
 

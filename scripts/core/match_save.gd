@@ -27,6 +27,7 @@ static func capture(config: MatchConfig, state: Variant) -> Dictionary:
 			"team_mode": config.team_mode,
 			"team_by_seat": teams,
 			"friendly_capture": config.friendly_capture,
+			"owner_seat": config.owner_seat,
 		},
 	}
 	if state is MatchState:
@@ -78,6 +79,9 @@ static func restore_config(data: Dictionary) -> MatchConfig:
 		for key in saved.team_by_seat:
 			config.set_team(int(key), int(saved.team_by_seat[key]))
 	config.friendly_capture = bool(saved.get("friendly_capture", true))
+	var owner := config.player_at_seat(int(saved.get("owner_seat", config.owner_seat)))
+	if owner != null and not owner.is_bot():
+		config.owner_seat = owner.seat
 	return config
 
 

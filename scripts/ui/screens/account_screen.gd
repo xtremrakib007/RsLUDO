@@ -92,7 +92,6 @@ func _build_signed_out() -> Control:
 	card.add_child(box)
 	_signed_out_box.add_child(card)
 	_signed_out_box.add_child(UIKit.label("An account keeps your wins, match history and tournament results across devices, and is needed to enter tournaments. Your guest games so far are added to a new account.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
-	_signed_out_box.add_child(UIKit.label("Facebook, Microsoft and phone sign-in are not available yet.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var guest := UIKit.button("Keep playing as guest", UIKit.ButtonKind.GHOST, 52)
 	guest.pressed.connect(SceneRouter.goto.bind("online"))
 	_signed_out_box.add_child(guest)

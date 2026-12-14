@@ -14,6 +14,7 @@ func build() -> void:
 	preview.custom_minimum_size = Vector2(120, 130)
 	column.add_child(preview)
 	column.add_child(UIKit.title(AppState.guest_name if AppState.has_profile() else "Guest Player", 28, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	column.add_child(UIKit.label("%d matches  •  %d wins  •  %d coins" % [AppState.games_played, AppState.games_won, AppState.coins], 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	hero.add_child(column)
 	content.add_child(hero)
 	content.add_child(UIKit.section_label("DISPLAY NAME"))
@@ -33,7 +34,7 @@ func build() -> void:
 	var save := UIKit.button("SAVE PROFILE")
 	save.pressed.connect(_save)
 	content.add_child(save)
-	content.add_child(UIKit.label("This profile is stored on this device. Your online account (wins, history, tournaments) is managed separately.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	content.add_child(UIKit.label("Your stats, coins, rewards and unfinished game are saved on this device, and to your account when you are signed in, so they follow you to a new phone. Online wins, history and tournaments live on your account.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var online_label := "ONLINE ACCOUNT: %s" % str(OnlineService.account.get("display_name", "")) if OnlineService.is_signed_in() else "SIGN IN TO ONLINE ACCOUNT"
 	var online := UIKit.button(online_label, UIKit.ButtonKind.SECONDARY, 60)
 	online.pressed.connect(SceneRouter.goto.bind("account" if not OnlineService.server_url().is_empty() else "online"))

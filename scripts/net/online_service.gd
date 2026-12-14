@@ -500,6 +500,7 @@ func enter_match(room: Dictionary) -> bool:
 			local_seat = seat
 	if local_seat < 0:
 		return false
+	config.owner_seat = local_seat
 	AppState.match_config = config
 	AppState.resume_match = {}
 	room_snapshot = room
