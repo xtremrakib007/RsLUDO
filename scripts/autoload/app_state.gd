@@ -16,6 +16,9 @@ var pending_mode_id: String = ClassicMode.ID
 var match_config: MatchConfig = null
 ## Seats in finishing order for the last finished match (result screen).
 var last_ranking: Array[int] = []
+## Set by the board when the last match was played online (and in which tournament).
+var last_match_online: bool = false
+var last_match_tournament_id: String = ""
 
 
 func _ready() -> void:

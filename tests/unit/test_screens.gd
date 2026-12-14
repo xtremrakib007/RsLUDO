@@ -291,3 +291,45 @@ func test_home_core_actions_open_real_screens() -> void:
 		assert_not_null(button, "home has a working %s action" % label)
 	screen.queue_free()
 	await tree.process_frame
+
+
+func test_online_account_and_tournament_screens_are_registered() -> void:
+	for screen_id in ["online", "account", "tournaments"]:
+		assert_true(SceneRouterScript.SCREENS.has(screen_id), "%s route is registered" % screen_id)
+
+
+func test_online_screen_shows_room_without_errors() -> void:
+	var scene: PackedScene = load(SceneRouterScript.SCREENS["online"])
+	var screen := scene.instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	# A room update used to crash because the copy/leave buttons were never created.
+	screen.call("_on_message", {"type": "ROOM_SNAPSHOT", "room": {"code": "ABCD1234", "status": "LOBBY", "host_id": "me", "player_count": 2, "players": [{"player_id": "me", "display_name": "Me", "seat": 0, "ready": true, "connected": true}, null]}})
+	var copy_button: Button = screen.get("_copy_code_button")
+	assert_not_null(copy_button, "copy-code button exists")
+	assert_false(copy_button.disabled, "room code can be copied")
+	assert_true((screen.get("_room_card") as Control).visible, "room card is shown")
+	screen.call("_on_message", {"type": "LEFT_ROOM"})
+	assert_false((screen.get("_room_card") as Control).visible, "room card hides after leaving")
+	screen.queue_free()
+	await tree.process_frame
+
+
+func test_tournament_round_names() -> void:
+	var script: GDScript = load("res://scripts/ui/screens/tournaments_screen.gd")
+	assert_eq(script.round_name(2, 3), "Final", "last round is the final")
+	assert_eq(script.round_name(1, 3), "Semi-finals", "second to last is the semi-finals")
+	assert_eq(script.round_name(0, 4), "Round 1", "early rounds are numbered")
+
+
+func test_tournament_screen_renders_a_bracket() -> void:
+	var scene: PackedScene = load(SceneRouterScript.SCREENS["tournaments"])
+	var screen := scene.instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	screen.call("_on_message", {"type": "TOURNAMENT_LIST", "tournaments": [{"tournament_id": "t1", "name": "Quick Cup #1", "status": "REGISTRATION", "capacity": 4, "entrant_count": 2, "registered": false, "starts_at": null, "champion_name": null}]})
+	screen.call("_on_message", {"type": "TOURNAMENT_UPDATE", "tournament": {"tournament_id": "t1", "name": "Quick Cup #1", "status": "COMPLETED", "champion_name": "Ann", "runner_up_name": "Ben", "rounds": [[{"status": "COMPLETED", "result": "completed", "winner_name": "Ann", "players": [{"display_name": "Ann"}, {"display_name": "Cat"}]}, {"status": "COMPLETED", "result": "forfeit", "winner_name": "Ben", "players": [{"display_name": "Ben"}, {"display_name": "Dan"}]}], [{"status": "COMPLETED", "result": "completed", "winner_name": "Ann", "players": [{"display_name": "Ann"}, {"display_name": "Ben"}]}]]}})
+	assert_true((screen.get("_detail_card") as Control).visible, "bracket card is shown")
+	assert_true((screen.get("_detail_box") as Node).get_child_count() >= 6, "bracket lists rounds, matches and champion")
+	screen.queue_free()
+	await tree.process_frame

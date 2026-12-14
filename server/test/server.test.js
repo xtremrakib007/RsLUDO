@@ -1,0 +1,357 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createGameServer } = require("../src/game_server");
+const { MemoryStore } = require("../src/store");
+const T = require("../src/tournaments");
+const rules = require("../src/rules");
+
+/** Fake socket that records every message the server sends. */
+class FakeSocket {
+  constructor() { this.readyState = 1; this.inbox = []; }
+  send(text) { this.inbox.push(JSON.parse(text)); }
+  close() { this.readyState = 3; }
+  last(type) { for (let i = this.inbox.length - 1; i >= 0; i--) if (this.inbox[i].type === type) return this.inbox[i]; return null; }
+  all(type) { return this.inbox.filter((m) => m.type === type); }
+}
+
+function setup(extra = {}) {
+  let now = 1_000_000;
+  const store = extra.store || new MemoryStore();
+  const game = createGameServer({ store, clock: () => now, rateLimits: false, turnTimeoutMs: 30_000, reconnectMs: 90_000, presenceDelayMs: 0, ...extra });
+  const client = async (name, hello = {}) => {
+    const ws = new FakeSocket();
+    const conn = game.connect(ws, "127.0.0.1");
+    const c = {
+      ws, conn,
+      send: (msg) => conn.message(JSON.stringify(msg)),
+      get id() { return ws.last("AUTH_OK")?.player_id || ws.last("WELCOME").player_id; },
+    };
+    await c.send({ type: "HELLO", display_name: name, ...hello });
+    return c;
+  };
+  return { game, store, client, advance: (ms) => { now += ms; game.tick(); }, now: () => now };
+}
+
+const actionId = () => require("node:crypto").randomBytes(8).toString("hex");
+
+test("guest can register, sign out and sign back in; wrong password is rejected", async () => {
+  const { client } = setup();
+  const a = await client("Alice");
+  await a.send({ type: "REGISTER", email: "Alice@Example.com", password: "correct horse", display_name: "Alice" });
+  const auth = a.ws.last("AUTH_OK");
+  assert.ok(auth, "registration signs in");
+  assert.equal(auth.account.email, "alice@example.com");
+  assert.equal(auth.account.display_name, "Alice");
+  assert.match(auth.session_token, /^[a-f0-9]{64}$/);
+
+  await a.send({ type: "REGISTER", email: "alice@example.com", password: "another pass" });
+  assert.equal(a.ws.last("ERROR").reason, "EMAIL_IN_USE");
+
+  await a.send({ type: "LOGOUT", session_token: auth.session_token });
+  assert.ok(a.ws.last("LOGGED_OUT"));
+
+  const b = await client("Someone");
+  await b.send({ type: "LOGIN", email: "alice@example.com", password: "wrong password" });
+  assert.equal(b.ws.last("ERROR").reason, "INVALID_CREDENTIALS");
+  await b.send({ type: "LOGIN", email: "ALICE@example.com", password: "correct horse" });
+  assert.equal(b.ws.last("AUTH_OK").account.display_name, "Alice");
+
+  // The old token was revoked; the new one restores the account on a fresh connection.
+  const stale = await client("X", { session_token: auth.session_token });
+  assert.equal(stale.ws.last("WELCOME").auth_error, "SESSION_EXPIRED");
+  assert.equal(stale.ws.last("WELCOME").account, null);
+  const fresh = await client("X", { session_token: b.ws.last("AUTH_OK").session_token });
+  assert.equal(fresh.ws.last("WELCOME").account.email, "alice@example.com");
+  assert.equal(b.ws.last("SESSION_REPLACED").type, "SESSION_REPLACED", "older device is told it was replaced");
+});
+
+test("registration validates email and password", async () => {
+  const { client } = setup();
+  const a = await client("A");
+  await a.send({ type: "REGISTER", email: "not-an-email", password: "longenough" });
+  assert.equal(a.ws.last("ERROR").reason, "INVALID_EMAIL");
+  await a.send({ type: "REGISTER", email: "a@b.co", password: "short" });
+  assert.equal(a.ws.last("ERROR").reason, "WEAK_PASSWORD");
+});
+
+test("accounts and sessions survive a server restart", async () => {
+  const store = new MemoryStore();
+  const first = setup({ store });
+  const a = await first.client("Ann");
+  await a.send({ type: "REGISTER", email: "ann@example.com", password: "password123" });
+  const token = a.ws.last("AUTH_OK").session_token;
+  const second = setup({ store });
+  const again = await second.client("?", { session_token: token });
+  assert.equal(again.ws.last("WELCOME").account.display_name, "Ann");
+  const stored = JSON.stringify(store.data.accounts);
+  assert.ok(!stored.includes("password123"), "password is never stored in plain text");
+  assert.ok(!JSON.stringify(store.data.sessions).includes(token), "session tokens are stored hashed");
+});
+
+test("presence lists connected players with their status", async () => {
+  const { game, client } = setup();
+  const a = await client("Alice");
+  const b = await client("Bob");
+  await a.send({ type: "CREATE_ROOM", player_count: 2 });
+  await b.send({ type: "ONLINE_PLAYERS" });
+  const presence = b.ws.last("PRESENCE");
+  assert.equal(presence.online_count, 2);
+  const alice = presence.players.find((p) => p.display_name === "Alice");
+  assert.equal(alice.status, "in_room");
+  a.conn.close();
+  game.broadcastPresence();
+  assert.equal(b.ws.last("PRESENCE").online_count, 1);
+});
+
+test("players can invite an online player into their room", async () => {
+  const { client } = setup();
+  const a = await client("Alice");
+  const b = await client("Bob");
+  await a.send({ type: "CREATE_ROOM", player_count: 2 });
+  await a.send({ type: "INVITE_PLAYER", player_id: b.id });
+  const invite = b.ws.last("INVITE");
+  assert.equal(invite.from_name, "Alice");
+  await b.send({ type: "JOIN_ROOM", code: invite.room_code });
+  const room = a.ws.last("ROOM_SNAPSHOT").room;
+  assert.equal(room.players.filter(Boolean).length, 2);
+  await a.send({ type: "INVITE_PLAYER", player_id: b.id });
+  assert.equal(a.ws.last("ERROR").reason, "ROOM_FULL");
+});
+
+test("private room: ready, start, play, rematch and leave", async () => {
+  const { client } = setup({ rollDie: () => 6 });
+  const a = await client("Alice");
+  const b = await client("Bob");
+  await a.send({ type: "CREATE_ROOM", player_count: 2 });
+  const code = a.ws.last("ROOM_CREATED").room.code;
+  await b.send({ type: "JOIN_ROOM", code });
+  await a.send({ type: "START_MATCH" });
+  assert.equal(a.ws.last("ERROR").reason, "PLAYERS_NOT_READY");
+  await b.send({ type: "SET_READY", ready: true });
+  await a.send({ type: "START_MATCH" });
+  const started = b.ws.last("MATCH_STARTED");
+  assert.equal(started.room.status, "PLAYING");
+  assert.equal(started.room.turn_ms_left, 30_000);
+  await b.send({ type: "ROLL_REQUEST", action_id: actionId() });
+  assert.equal(b.ws.last("ERROR").reason, "NOT_YOUR_TURN");
+  await b.send({ type: "RESYNC_REQUEST" });
+  assert.equal(b.ws.last("RESYNC").room.status, "PLAYING", "resync works when it is not your turn");
+  const id = actionId();
+  await a.send({ type: "ROLL_REQUEST", action_id: id });
+  assert.equal(a.ws.last("MATCH_EVENT").events[0].type, "ROLLED");
+  await a.send({ type: "ROLL_REQUEST", action_id: id });
+  assert.equal(a.ws.last("MATCH_EVENT").duplicate, true, "retried action is idempotent");
+  // Bob leaves mid-match: he forfeits and Alice wins.
+  await b.send({ type: "LEAVE_ROOM" });
+  const done = a.ws.last("MATCH_COMPLETED");
+  assert.ok(done, "match completes on forfeit");
+  assert.equal(done.result.status, "forfeit");
+  assert.equal(done.result.players.find((p) => p.display_name === "Alice").place, 1);
+  assert.equal(done.result.final_state, undefined, "public result omits raw state");
+  // Bob can immediately play again elsewhere; Alice can reopen her room.
+  await b.send({ type: "CREATE_ROOM", player_count: 2 });
+  assert.ok(b.ws.last("ROOM_CREATED"));
+  await a.send({ type: "REMATCH" });
+  const lobby = a.ws.last("ROOM_SNAPSHOT").room;
+  assert.equal(lobby.status, "LOBBY");
+  assert.equal(lobby.players.filter(Boolean).length, 1);
+});
+
+test("quick match pairs two players and starts automatically", async () => {
+  const { client } = setup();
+  const a = await client("Alice");
+  const b = await client("Bob");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  assert.equal(a.ws.last("MATCHMAKING_STATUS").status, "SEARCHING");
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  assert.ok(a.ws.last("MATCH_STARTED"), "first player is told the match started");
+  assert.ok(b.ws.last("MATCH_STARTED"), "second player is told the match started");
+});
+
+test("idle turns are played automatically, then the idle player forfeits", async () => {
+  const { client, advance } = setup({ rollDie: () => 3, maxIdleTurns: 2 });
+  const a = await client("Alice");
+  const b = await client("Bob");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  advance(30_000);
+  const auto = b.ws.last("MATCH_EVENT");
+  assert.equal(auto.auto, true);
+  assert.equal(auto.events[0].type, "ROLLED");
+  // Rolls of 3 never leave base, so turns alternate; Alice idles on each of hers.
+  for (let i = 0; i < 6 && !b.ws.last("MATCH_COMPLETED"); i++) advance(30_000);
+  const done = b.ws.last("MATCH_COMPLETED");
+  assert.ok(done, "idle players eventually forfeit so the match ends");
+});
+
+test("a disconnected player can reconnect within the grace period, else forfeits", async () => {
+  const { client, advance } = setup();
+  const a = await client("Alice");
+  const b = await client("Bob");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  const token = b.ws.last("WELCOME").reconnect_token;
+  b.conn.close();
+  advance(20_000);
+  const back = await client("Bob", { reconnect_token: token });
+  assert.equal(back.ws.last("RESYNC").room.status, "PLAYING", "reconnect restores the match");
+  back.conn.close();
+  advance(91_000);
+  assert.ok(a.ws.last("MATCH_COMPLETED"), "absent player forfeits after the grace period");
+});
+
+test("forfeit rules: ranking and turn order", () => {
+  const s = rules.freshState([0, 1, 2, 3]);
+  const events = rules.forfeit(s, 0);
+  assert.equal(events[0].type, "PLAYER_FORFEITED");
+  assert.equal(rules.currentSeat(s), 1, "turn passes on when the current player forfeits");
+  rules.forfeit(s, 2);
+  const end = rules.forfeit(s, 3);
+  assert.equal(end.at(-1).type, "GAME_OVER");
+  assert.deepEqual(rules.ranking(s), [1, 3, 2, 0]);
+});
+
+test("tournament bracket handles byes and advances winners", () => {
+  const t = T.createTournament({ name: "Cup", capacity: 8 }, 0);
+  for (const name of ["a", "b", "c", "d", "e"]) T.register(t, { account_id: name, display_name: name.toUpperCase() }, 0);
+  assert.throws(() => T.register(t, { account_id: "a", display_name: "A" }, 0), /ALREADY_REGISTERED/);
+  let ready = T.start(t, 1, () => 0);
+  assert.equal(t.rounds.length, 3);
+  // 8 slots, 5 entrants: 3 byes. One real first-round match, and two bye winners already meet in round two.
+  assert.deepEqual(ready.map((m) => m.round).sort(), [0, 1]);
+  assert.ok(t.rounds[0].every((m) => m.players[0] || m.players[1]), "no bye-versus-bye match");
+  const playAll = () => {
+    while ((ready = T.pendingMatches(t)).length) for (const m of ready) T.recordResult(t, m.round, m.index, m.players[0], "completed", 2);
+  };
+  playAll();
+  assert.equal(t.status, "COMPLETED");
+  assert.ok(t.champion);
+  assert.ok(t.runner_up && t.runner_up !== t.champion);
+  assert.throws(() => T.recordResult(t, 2, 0, t.champion, "completed", 3), /TOURNAMENT_NOT_ACTIVE/, "results cannot be rewritten");
+});
+
+async function signedIn(client, name) {
+  const c = await client(name);
+  await c.send({ type: "REGISTER", email: name.toLowerCase() + "@example.com", password: "password123", display_name: name });
+  assert.ok(c.ws.last("AUTH_OK"), name + " signed in");
+  return c;
+}
+
+test("tournament: sign-in required, starts when full, plays to a champion", async () => {
+  const { client, game } = setup({ rollDie: () => 6 });
+  const guest = await client("Guest");
+  await guest.send({ type: "TOURNAMENT_LIST" });
+  const cup = guest.ws.last("TOURNAMENT_LIST").tournaments.find((t) => t.auto && t.status === "REGISTRATION");
+  assert.ok(cup, "an open Quick Cup is always listed");
+  await guest.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
+  assert.equal(guest.ws.last("ERROR").reason, "ACCOUNT_REQUIRED");
+
+  const names = ["Ann", "Ben", "Cat", "Dan"];
+  const cs = [];
+  for (const n of names) cs.push(await signedIn(client, n));
+  for (const c of cs.slice(0, 3)) await c.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
+  await cs[0].send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
+  assert.equal(cs[0].ws.last("ERROR").reason, "ALREADY_REGISTERED");
+  await cs[0].send({ type: "CREATE_ROOM", player_count: 2 });
+  assert.equal(cs[0].ws.last("ERROR").reason, "IN_TOURNAMENT", "registered players cannot wander into casual rooms");
+  await cs[3].send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
+  for (const c of cs) assert.ok(c.ws.last("MATCH_STARTED"), "every entrant is seated in a first-round match");
+  assert.equal(cs[0].ws.last("TOURNAMENT_UPDATE").tournament.status, "IN_PROGRESS");
+
+  // In each match the player to move forfeits until one champion is left.
+  const t = game._internals.tournaments.get(cup.tournament_id);
+  for (let guard = 0; guard < 10 && t.status === "IN_PROGRESS"; guard++) {
+    for (const match of T.pendingMatches(t).concat(t.rounds.flat().filter((m) => m.status === "PLAYING"))) {
+      const loser = cs.find((c) => c.ws.last("AUTH_OK").account.account_id === match.players[1]);
+      await loser.send({ type: "FORFEIT" });
+    }
+  }
+  assert.equal(t.status, "COMPLETED");
+  const update = cs[0].ws.last("TOURNAMENT_UPDATE").tournament;
+  assert.equal(update.status, "COMPLETED");
+  assert.ok(update.champion_name);
+  await cs[0].send({ type: "LEADERBOARD" });
+  const board = cs[0].ws.last("LEADERBOARD").entries;
+  assert.equal(board[0].display_name, update.champion_name);
+  assert.equal(board[0].tournament_wins, 1);
+  assert.ok(!JSON.stringify(board).includes("@"), "leaderboard never exposes emails");
+  // A new Quick Cup opened for the next group.
+  await cs[0].send({ type: "TOURNAMENT_LIST" });
+  assert.ok(cs[0].ws.last("TOURNAMENT_LIST").tournaments.some((x) => x.auto && x.status === "REGISTRATION" && x.tournament_id !== cup.tournament_id));
+});
+
+test("scheduled admin tournament starts at its time or is cancelled", async () => {
+  const { client, game, advance, now } = setup({ autoTournaments: false });
+  const t1 = game.admin.createTournament({ name: "Evening Cup", capacity: 8, starts_at: now() + 60_000 });
+  const t2 = game.admin.createTournament({ name: "Empty Cup", capacity: 4, starts_at: now() + 60_000 });
+  const a = await signedIn(client, "Ann");
+  const b = await signedIn(client, "Ben");
+  const c = await signedIn(client, "Cat");
+  for (const x of [a, b, c]) await x.send({ type: "TOURNAMENT_REGISTER", tournament_id: t1.tournament_id });
+  await c.send({ type: "TOURNAMENT_WITHDRAW", tournament_id: t1.tournament_id });
+  advance(61_000);
+  const internal = game._internals.tournaments;
+  assert.equal(internal.get(t1.tournament_id).status, "IN_PROGRESS");
+  assert.equal(internal.get(t2.tournament_id).status, "CANCELLED");
+  assert.ok(a.ws.last("MATCH_STARTED") && b.ws.last("MATCH_STARTED"));
+  assert.equal(c.ws.last("MATCH_STARTED"), null);
+});
+
+test("history is stored and visible to the player; guest history moves to a new account", async () => {
+  const { client } = setup();
+  const a = await client("Alice");
+  const b = await client("Bob");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  await b.send({ type: "FORFEIT" });
+  await a.send({ type: "MY_HISTORY" });
+  const rows = a.ws.last("MY_HISTORY").matches;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].won, true);
+  await a.send({ type: "REGISTER", email: "alice@example.com", password: "password123" });
+  assert.equal(a.ws.last("AUTH_OK").account.stats.wins, 1, "guest win counts toward the new account");
+});
+
+test("admin HTTP API requires the admin key", async () => {
+  const http = require("node:http");
+  const { createHttpHandler } = require("../src/index");
+  const { game } = setup({ autoTournaments: false });
+  const key = "k".repeat(32);
+  const server = http.createServer(createHttpHandler(game, key));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + server.address().port;
+  try {
+    let res = await fetch(base + "/admin/tournaments", { method: "POST", body: "{}" });
+    assert.equal(res.status, 401);
+    res = await fetch(base + "/admin/tournaments", { method: "POST", headers: { authorization: "Bearer " + key }, body: JSON.stringify({ name: "Weekend Cup", capacity: 8 }) });
+    assert.equal(res.status, 201);
+    const created = (await res.json()).tournament;
+    assert.equal(created.name, "Weekend Cup");
+    res = await fetch(base + "/admin/tournaments/" + created.tournament_id + "/cancel", { method: "POST", headers: { authorization: "Bearer " + key }, body: "{}" });
+    assert.equal((await res.json()).tournament.status, "CANCELLED");
+    res = await fetch(base + "/health");
+    assert.equal((await res.json()).ok, true);
+  } finally {
+    server.close();
+  }
+});
+
+test("tournament matches restart after a server restart", async () => {
+  const store = new MemoryStore();
+  const first = setup({ store });
+  const a = await signedIn(first.client, "Ann");
+  const b = await signedIn(first.client, "Ben");
+  await a.send({ type: "TOURNAMENT_LIST" });
+  const cup = a.ws.last("TOURNAMENT_LIST").tournaments[0];
+  const t = first.game._internals.tournaments.get(cup.tournament_id);
+  await a.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
+  await b.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
+  first.game.admin.startTournament(cup.tournament_id);
+  assert.equal(t.rounds[0][0].status, "PLAYING");
+  const tokenA = a.ws.last("AUTH_OK").session_token;
+  const second = setup({ store });
+  const again = await second.client("?", { session_token: tokenA });
+  assert.equal(again.ws.last("RESYNC").room.status, "PLAYING", "player is placed back into the restarted match");
+  assert.equal(again.ws.last("RESYNC").room.tournament_name, cup.name);
+});

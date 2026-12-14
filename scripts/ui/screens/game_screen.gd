@@ -15,6 +15,16 @@ var last_capture_style: int = -1
 var _rng := RandomNumberGenerator.new()
 var _bot_rng := RandomNumberGenerator.new()
 var _online := false
+## Server messages waiting to be animated, in order.
+var _online_queue: Array[Dictionary] = []
+var _draining := false
+var _last_sequence := -1
+var _online_ranking: Array[int] = []
+var _forfeited: Array[int] = []
+## Ticks (ms) when the current turn's server timer runs out; -1 when unknown.
+var _turn_deadline_ms := -1
+var _timer_label: Label
+var _connection_note := ""
 
 
 func build() -> void:
@@ -22,8 +32,9 @@ func build() -> void:
 	local_match = LocalMatch.new(_config)
 	_online = OnlineService.active_match
 	if _online:
-		_apply_online_snapshot(OnlineService.room_snapshot.get("state",{}))
+		_apply_room(OnlineService.room_snapshot)
 		OnlineService.message_received.connect(_on_online_message)
+		OnlineService.connection_changed.connect(_on_online_connection)
 	_rng.randomize()
 
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -39,6 +50,9 @@ func build() -> void:
 	content.add_child(board_holder)
 	content.add_child(_corner_row(3, 2))
 	content.add_child(_dice_panel())
+	if _online:
+		_timer_label = UIKit.label("", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+		_hint_label.get_parent().add_child(_timer_label)
 
 	_finish_setup()
 	resized.connect(_fit_board)
@@ -130,7 +144,7 @@ func _after_events() -> void:
 	_refresh_ui()
 	var state := local_match.state
 	if state.phase == MatchState.Phase.GAME_OVER:
-		_finish_match(local_match.ranking())
+		_finish_match(_online_ranking if _online and not _online_ranking.is_empty() else local_match.ranking())
 		return
 	if state.phase == MatchState.Phase.AWAITING_ROLL:
 		if _online and state.current_seat() != OnlineService.local_seat:
@@ -236,6 +250,33 @@ func _play_capture(seat: int, pawn: int, victim_seat: int, victim_pawn: int) -> 
 	await CaptureAnimator.celebrate(board, attacker, board.cell_size())
 
 
+func _is_online() -> bool:
+	return _online
+
+
+func _subtitle() -> String:
+	if OnlineService.active_match:
+		var room := OnlineService.room_snapshot
+		if room.get("tournament_name") != null:
+			return "Online tournament • %s" % str(room.tournament_name)
+		return "Online match • server dice"
+	return super._subtitle()
+
+
+## Applies a server room snapshot: board state, timer and forfeited seats.
+func _apply_room(room: Dictionary) -> void:
+	_apply_online_snapshot(room.get("state", {}))
+	if room.get("turn_ms_left") != null:
+		_turn_deadline_ms = Time.get_ticks_msec() + int(room.turn_ms_left)
+	else:
+		_turn_deadline_ms = -1
+	var state: Dictionary = room.get("state", {}) if room.get("state") is Dictionary else {}
+	_forfeited.clear()
+	for seat in state.get("forfeited", []):
+		_forfeited.append(int(seat))
+	_last_sequence = maxi(_last_sequence, int(state.get("sequence", -1)))
+
+
 func _apply_online_snapshot(snapshot: Dictionary) -> void:
 	if snapshot.is_empty(): return
 	var seats: Array[int] = []
@@ -255,17 +296,56 @@ func _apply_online_snapshot(snapshot: Dictionary) -> void:
 	local_match.state = state
 
 
+func _on_online_connection(connected: bool, detail: String) -> void:
+	_connection_note = "" if connected else detail
+	if connected:
+		OnlineService.request_resync()
+
+
 func _on_online_message(message: Dictionary) -> void:
 	if not _online: return
-	if str(message.get("type","")) == "ERROR":
-		_busy = false
-		_refresh_ui()
-		_after_events()
+	var kind := str(message.get("type", ""))
+	if kind == "ERROR":
+		if not _draining:
+			show_toast(OnlineService.error_text(message))
+			_busy = false
+			_after_events()
 		return
-	if str(message.get("type","")) != "MATCH_EVENT": return
-	var room: Dictionary = message.get("room",{})
-	_apply_online_snapshot(room.get("state",{}))
-	var mapped: Array[GameEvent] = []
+	if kind in ["MATCH_EVENT", "RESYNC"]:
+		_online_queue.append(message)
+		if not _draining:
+			_drain_online_queue()
+	elif kind == "SESSION_REPLACED":
+		show_toast("You signed in on another device.")
+
+
+## Plays queued server messages one at a time so animations never overlap.
+func _drain_online_queue() -> void:
+	_draining = true
+	_busy = true
+	board.set_selectable([] as Array[Vector2i])
+	_stop_dice_pulse()
+	while not _online_queue.is_empty() and is_inside_tree():
+		var message: Dictionary = _online_queue.pop_front()
+		var room: Dictionary = message.get("room", {})
+		if str(message.get("type", "")) == "RESYNC":
+			_apply_room(room)
+			board.sync(local_match.state)
+			continue
+		var sequence := int(message.get("sequence", -1))
+		if sequence <= _last_sequence:
+			continue
+		# The board animates from the event data, then syncs to the new snapshot.
+		_apply_room(room)
+		_last_sequence = sequence
+		await _play_online_events(message.get("events", []))
+	_draining = false
+	_busy = false
+	if is_inside_tree():
+		_after_events()
+
+
+func _play_online_events(items: Array) -> void:
 	var event_types := {
 		"ROLLED": GameEvent.Type.ROLLED,
 		"NO_MOVES": GameEvent.Type.NO_MOVES,
@@ -276,22 +356,46 @@ func _on_online_message(message: Dictionary) -> void:
 		"PLAYER_FINISHED": GameEvent.Type.PLAYER_FINISHED,
 		"GAME_OVER": GameEvent.Type.GAME_OVER,
 	}
-	for item in message.get("events",[]):
-		var event_name := str(item.get("type",""))
-		if event_types.has(event_name):
+	var mapped: Array[GameEvent] = []
+	var forfeits: Array[int] = []
+	for item in items:
+		if not item is Dictionary:
+			continue
+		var event_name := str(item.get("type", ""))
+		if event_name == "PLAYER_FORFEITED":
+			forfeits.append(int(item.get("seat", -1)))
+		elif event_name == "GAME_OVER":
+			_online_ranking.clear()
+			for seat in item.get("ranking", []):
+				_online_ranking.append(int(seat))
+		elif event_name == "ROLLED":
+			var value := int(item.get("value", 1))
+			AudioManager.start_dice_roll()
+			await _animate_dice(value)
+			AudioManager.stop_dice_roll()
+			AudioManager.play_dice_land(value)
+		elif event_types.has(event_name):
 			var data: Dictionary = item.duplicate()
 			data.erase("type")
-			mapped.append(GameEvent.new(event_types[event_name],data))
-	_busy = true
-	for event in mapped:
-		if event.type == GameEvent.Type.ROLLED:
-			AudioManager.start_dice_roll()
-			await _animate_dice(int(event.data.get("value",1)))
-			AudioManager.stop_dice_roll()
-			AudioManager.play_dice_land(int(event.data.get("value",1)))
+			mapped.append(GameEvent.new(event_types[event_name], data))
 	await _play_events(mapped)
-	_busy = false
-	_after_events()
+	for seat in forfeits:
+		_show_banner("%s left the match" % _name(seat), Palette.TEXT_MUTED)
+		await _wait(0.9)
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if _timer_label == null:
+		return
+	if not _connection_note.is_empty():
+		_timer_label.text = _connection_note
+	elif _turn_deadline_ms >= 0 and local_match.state.phase != MatchState.Phase.GAME_OVER:
+		var left := maxi(0, int(ceil((_turn_deadline_ms - Time.get_ticks_msec()) / 1000.0)))
+		var mine := local_match.state.current_seat() == OnlineService.local_seat
+		_timer_label.text = ("Your turn: %ds left, then it is played for you" if mine else "Turn timer: %ds") % left
+	else:
+		_timer_label.text = ""
 
 
 func _refresh_ui() -> void:
@@ -307,6 +411,8 @@ func _refresh_ui() -> void:
 
 
 func _panel_status(seat: int) -> String:
+	if _online and seat in _forfeited:
+		return "Left the match"
 	var home := "Home %d/4" % local_match.state.pawns_finished(seat)
 	if _config.team_mode:
 		return "TEAM %s • %s" % ["A" if _config.team_for_seat(seat) == 0 else "B", home]

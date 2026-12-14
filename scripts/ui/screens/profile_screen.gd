@@ -1,5 +1,5 @@
 extends BaseScreen
-## Editable local guest profile. Online identity providers are deliberately not simulated.
+## Editable local guest profile, with a link to the online account screen.
 
 var _name_input: LineEdit
 var _avatar_choice: OptionButton
@@ -33,7 +33,11 @@ func build() -> void:
 	var save := UIKit.button("SAVE PROFILE")
 	save.pressed.connect(_save)
 	content.add_child(save)
-	content.add_child(UIKit.label("This profile is stored on this device. It is not an online account.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	content.add_child(UIKit.label("This profile is stored on this device. Your online account (wins, history, tournaments) is managed separately.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var online_label := "ONLINE ACCOUNT: %s" % str(OnlineService.account.get("display_name", "")) if OnlineService.is_signed_in() else "SIGN IN TO ONLINE ACCOUNT"
+	var online := UIKit.button(online_label, UIKit.ButtonKind.SECONDARY, 60)
+	online.pressed.connect(SceneRouter.goto.bind("account" if not OnlineService.server_url().is_empty() else "online"))
+	content.add_child(online)
 
 func _save() -> void:
 	var entered := _name_input.text.strip_edges()

@@ -49,6 +49,9 @@ func build() -> void:
 
 
 func _add_buttons(can_replay: bool) -> void:
+	if AppState.last_match_online:
+		_add_online_buttons()
+		return
 	if can_replay:
 		var again := UIKit.button("Play Again")
 		var mode := ModeRegistry.get_mode(AppState.match_config.mode_id)
@@ -59,6 +62,35 @@ func _add_buttons(can_replay: bool) -> void:
 	content.add_child(home)
 
 
+func _add_online_buttons() -> void:
+	if not AppState.last_match_tournament_id.is_empty():
+		var bracket := UIKit.button("Tournament Bracket")
+		bracket.pressed.connect(SceneRouter.goto.bind("tournaments"))
+		content.add_child(bracket)
+	else:
+		var again := UIKit.button("Rematch")
+		again.pressed.connect(_rematch)
+		content.add_child(again)
+		var lobby := UIKit.button("Online Lobby", UIKit.ButtonKind.SECONDARY)
+		lobby.pressed.connect(_leave_to_online)
+		content.add_child(lobby)
+	var home := UIKit.button("Home", UIKit.ButtonKind.SECONDARY)
+	home.pressed.connect(SceneRouter.goto.bind("home"))
+	content.add_child(home)
+
+
+## Reopens the same online room so everyone still there can play again.
+func _rematch() -> void:
+	OnlineService.rematch()
+	SceneRouter.goto("online")
+
+
+func _leave_to_online() -> void:
+	if OnlineService.is_connected_to_server() and not OnlineService.room_snapshot.is_empty():
+		OnlineService.leave_room()
+	SceneRouter.goto("online")
+
+
 func _celebrate(target: Control) -> void:
 	target.pivot_offset = target.custom_minimum_size * 0.5
 	var tween := create_tween().set_loops(3)
@@ -67,4 +99,4 @@ func _celebrate(target: Control) -> void:
 
 
 func handle_back() -> void:
-	SceneRouter.goto("home")
+	SceneRouter.goto("online" if AppState.last_match_online else "home")
