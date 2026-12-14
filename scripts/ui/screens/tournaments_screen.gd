@@ -116,7 +116,7 @@ func _tournament_card(t: Dictionary) -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	var status := str(t.get("status", ""))
-	var title := UIKit.title("🏆  " + str(t.get("name", "Tournament")), 20, Color("ffe17a") if status == "REGISTRATION" else Palette.TEXT)
+	var title := UIKit.title(str(t.get("name", "Tournament")), 20, Color("ffe17a") if status == "REGISTRATION" else Palette.TEXT)
 	box.add_child(title)
 	var info := "%s  •  %d/%d players" % [STATUS_TEXT.get(status, status), int(t.get("entrant_count", 0)), int(t.get("capacity", 0))]
 	if t.get("starts_at") != null:
