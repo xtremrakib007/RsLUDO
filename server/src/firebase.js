@@ -3,7 +3,7 @@
 // server; that page uses the Firebase web SDK (Google, Facebook, Microsoft or
 // phone, as enabled in the Firebase console) and posts the resulting Firebase
 // ID token back here. The server verifies the token before trusting any claim.
-const crypto = require("node:crypto");
+const webcrypto = globalThis.crypto;
 
 const JWKS_ENDPOINT = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const CLOCK_SKEW_S = 60;
@@ -29,8 +29,15 @@ async function verifyFirebaseIdToken(idToken, { projectId, getKeys, now = Date.n
   if (header.alg !== "RS256" || typeof header.kid !== "string") throw Error("SIGN_IN_TOKEN_INVALID");
   const jwk = (await getKeys()).find((k) => k.kid === header.kid);
   if (!jwk) throw Error("SIGN_IN_TOKEN_INVALID");
-  const key = crypto.createPublicKey({ key: { kty: jwk.kty, n: jwk.n, e: jwk.e }, format: "jwk" });
-  if (!crypto.verify("RSA-SHA256", Buffer.from(parts[0] + "." + parts[1]), key, fromB64url(parts[2]))) throw Error("SIGN_IN_TOKEN_INVALID");
+  // WebCrypto works the same in Node and on Cloudflare Workers.
+  let valid = false;
+  try {
+    const key = await webcrypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    valid = await webcrypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromB64url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  } catch (_) {
+    valid = false;
+  }
+  if (!valid) throw Error("SIGN_IN_TOKEN_INVALID");
   const nowS = Math.floor(now / 1000);
   if (claims.iss !== "https://securetoken.google.com/" + projectId) throw Error("SIGN_IN_TOKEN_INVALID");
   if (claims.aud !== projectId) throw Error("SIGN_IN_TOKEN_INVALID");

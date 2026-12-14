@@ -37,6 +37,20 @@ Use a persistent volume. Back up the data directory. For multi-instance producti
 | `RSLUDO_SIGN_IN_PROVIDERS` | `google` | Sign-in buttons to show, comma-separated: `google`, `facebook`, `microsoft`, `phone`. Each must also be enabled in Firebase |
 | `FIREBASE_WEB_CONFIG` | unset | Firebase web config as JSON. Overrides `firebase-web-config.json` |
 
+## Cloudflare Workers
+
+`cloudflare/` runs the same server on Cloudflare: one Durable Object (`GameHub`) holds every player, room, account and tournament, and keeps them in its SQLite storage, so redeploys and restarts keep accounts, cloud saves and matches in progress. Passwords use PBKDF2 there (scrypt is too slow for Workers); old scrypt hashes still verify.
+
+```sh
+cd server/cloudflare
+npm install
+npx wrangler dev          # local test on http://localhost:8787
+npx wrangler login        # once
+npx wrangler deploy       # prints https://rsludo-online.<your-subdomain>.workers.dev
+```
+
+Then point the app at `wss://rsludo-online.<your-subdomain>.workers.dev` (the `RSLUDO_SERVER_URL` repository variable, or `rsludo/online/server_url` in `project.godot`) and add `rsludo-online.<your-subdomain>.workers.dev` to Firebase Authentication → Settings → Authorized domains. Optional settings: `RSLUDO_ADMIN_KEY` (`npx wrangler secret put RSLUDO_ADMIN_KEY`), `RSLUDO_PUBLIC_URL`, `RSLUDO_TURN_SECONDS`, `RSLUDO_SIGN_IN_PROVIDERS`, `FIREBASE_WEB_CONFIG`.
+
 ## Code layout
 
 - `src/rules.js` — authoritative Classic Ludo rules (dice outcome, legal moves, captures, forfeits, ranking).

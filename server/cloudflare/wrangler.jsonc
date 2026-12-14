@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "rsludo-online",
+  "main": "worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "durable_objects": {
+    "bindings": [{ "name": "GAME_HUB", "class_name": "GameHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameHub"] }],
+  "vars": {
+    "RSLUDO_TURN_SECONDS": "30",
+    "RSLUDO_SIGN_IN_PROVIDERS": "google"
+  },
+  "observability": { "enabled": true }
+}
