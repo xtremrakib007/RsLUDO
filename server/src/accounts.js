@@ -1,0 +1,159 @@
+"use strict";
+// Email/password accounts and sign-in sessions.
+// Passwords are hashed with scrypt (random salt per account); session tokens are
+// random 256-bit values and only their SHA-256 hash is stored.
+const crypto = require("node:crypto");
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
+
+function normalizeEmail(value) {
+  return String(value || "").trim().toLowerCase();
+}
+function validateEmail(email) {
+  if (email.length > 254 || !EMAIL_RE.test(email)) throw Error("INVALID_EMAIL");
+}
+function validatePassword(password) {
+  if (typeof password !== "string" || password.length < 8) throw Error("WEAK_PASSWORD");
+  if (password.length > 128) throw Error("PASSWORD_TOO_LONG");
+}
+function scrypt(password, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p }, (err, key) => err ? reject(err) : resolve(key));
+  });
+}
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const key = await scrypt(password, salt);
+  return ["scrypt", SCRYPT.N, salt.toString("base64"), key.toString("base64")].join("$");
+}
+async function verifyPassword(password, stored) {
+  const parts = String(stored || "").split("$");
+  if (parts.length !== 4 || parts[0] !== "scrypt") return false;
+  const expected = Buffer.from(parts[3], "base64");
+  const key = await scrypt(password, Buffer.from(parts[2], "base64"));
+  return key.length === expected.length && crypto.timingSafeEqual(key, expected);
+}
+const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
+
+class AccountService {
+  constructor(store, clock = Date.now) {
+    this.store = store;
+    this.clock = clock;
+    this.accounts = store.load("accounts", []);
+    this.sessions = store.load("sessions", {});
+    this.byId = new Map(this.accounts.map((a) => [a.id, a]));
+    // A fixed dummy hash so a login for an unknown email costs the same time.
+    this.dummyHash = null;
+  }
+
+  saveAccounts() { this.store.save("accounts", this.accounts); }
+  saveSessions() { this.store.save("sessions", this.sessions); }
+
+  get(id) { return this.byId.get(id) || null; }
+  findByEmail(email) { return this.accounts.find((a) => a.email === email) || null; }
+
+  async register(emailInput, password, displayName) {
+    const email = normalizeEmail(emailInput);
+    validateEmail(email);
+    validatePassword(password);
+    if (this.findByEmail(email)) throw Error("EMAIL_IN_USE");
+    const passwordHash = await hashPassword(password);
+    // Re-check after the async hash in case of a concurrent registration.
+    if (this.findByEmail(email)) throw Error("EMAIL_IN_USE");
+    const account = {
+      id: crypto.randomUUID(), email, password_hash: passwordHash, display_name: displayName,
+      created_at: new Date(this.clock()).toISOString(),
+      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0 },
+    };
+    this.accounts.push(account);
+    this.byId.set(account.id, account);
+    this.saveAccounts();
+    return account;
+  }
+
+  async login(emailInput, password) {
+    const email = normalizeEmail(emailInput);
+    const account = this.findByEmail(email);
+    if (!this.dummyHash) this.dummyHash = await hashPassword(crypto.randomBytes(12).toString("hex"));
+    const ok = await verifyPassword(String(password || ""), account ? account.password_hash : this.dummyHash);
+    if (!account || !ok) throw Error("INVALID_CREDENTIALS");
+    return account;
+  }
+
+  async changePassword(accountId, oldPassword, newPassword) {
+    const account = this.get(accountId);
+    if (!account) throw Error("ACCOUNT_NOT_FOUND");
+    validatePassword(newPassword);
+    if (!(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
+    account.password_hash = await hashPassword(newPassword);
+    // Sign out every other device.
+    for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
+    this.saveAccounts();
+    this.saveSessions();
+  }
+
+  createSession(accountId) {
+    const token = crypto.randomBytes(32).toString("hex");
+    const now = this.clock();
+    this.sessions[sha256(token)] = { account_id: accountId, created_at: now, last_used_at: now };
+    this.pruneSessions();
+    this.saveSessions();
+    return token;
+  }
+
+  resolveSession(token) {
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
+    const session = this.sessions[sha256(token)];
+    if (!session) return null;
+    const now = this.clock();
+    if (now - session.last_used_at > SESSION_TTL_MS) {
+      delete this.sessions[sha256(token)];
+      this.saveSessions();
+      return null;
+    }
+    session.last_used_at = now;
+    return this.get(session.account_id);
+  }
+
+  revokeSession(token) {
+    if (typeof token !== "string") return;
+    const hash = sha256(token);
+    if (this.sessions[hash]) { delete this.sessions[hash]; this.saveSessions(); }
+  }
+
+  pruneSessions() {
+    const now = this.clock();
+    for (const [hash, session] of Object.entries(this.sessions)) if (now - session.last_used_at > SESSION_TTL_MS) delete this.sessions[hash];
+  }
+
+  setDisplayName(accountId, name) {
+    const account = this.get(accountId);
+    if (!account) return;
+    account.display_name = name;
+    this.saveAccounts();
+  }
+
+  addStats(accountId, delta) {
+    const account = this.get(accountId);
+    if (!account) return;
+    for (const [key, value] of Object.entries(delta)) account.stats[key] = (account.stats[key] || 0) + value;
+  }
+
+  leaderboard(limit = 20) {
+    return this.accounts
+      .filter((a) => a.stats.games_played > 0 || a.stats.tournament_wins > 0)
+      .sort((a, b) => b.stats.tournament_wins - a.stats.tournament_wins || b.stats.wins - a.stats.wins || a.stats.games_played - b.stats.games_played)
+      .slice(0, limit)
+      .map((a, i) => ({ rank: i + 1, player_id: a.id, display_name: a.display_name, ...a.stats }));
+  }
+
+  /** Only what the signed-in player may see about themselves. */
+  static privateView(account) {
+    if (!account) return null;
+    return { account_id: account.id, email: account.email, display_name: account.display_name, created_at: account.created_at, stats: { ...account.stats } };
+  }
+}
+
+module.exports = { AccountService, normalizeEmail, hashPassword, verifyPassword };

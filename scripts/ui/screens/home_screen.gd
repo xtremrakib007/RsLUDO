@@ -36,7 +36,7 @@ func build() -> void:
 	more.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	more.add_theme_constant_override("h_separation", 10)
 	more.add_theme_constant_override("v_separation", 10)
-	more.add_child(_feature_tile("🏆", "TOURNAMENT", "Coming soon", Color("b57a18")))
+	more.add_child(_feature_tile("🏆", "TOURNAMENT", "Free online cups", Color("b57a18")))
 	more.add_child(_feature_tile("🎁", "REWARDS", "Coming soon", Color("a64caa")))
 	more.add_child(_feature_tile("🎉", "EVENTS", "Coming soon", Color("287b9e")))
 	content.add_child(more)
@@ -68,7 +68,7 @@ func _top_bar() -> Control:
 	identity.alignment = BoxContainer.ALIGNMENT_CENTER
 	var display_name: String = AppState.guest_name if AppState.has_profile() else "Guest Player"
 	identity.add_child(UIKit.title(display_name, 22))
-	identity.add_child(UIKit.label("Ready for a match?", 15, Palette.TEXT_MUTED))
+	identity.add_child(UIKit.label("Signed in online" if OnlineService.is_signed_in() else "Ready for a match?", 15, Palette.TEXT_MUTED))
 	row.add_child(identity)
 	var settings := UIKit.button("⚙", UIKit.ButtonKind.SECONDARY, 54)
 	settings.custom_minimum_size.x = 54
@@ -114,8 +114,12 @@ func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Co
 	stack.add_child(UIKit.title(emoji, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.title(title_text, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.label(subtitle, 11, Color("e4edff"), HORIZONTAL_ALIGNMENT_CENTER))
-	if title_text in ["ONLINE", "TEAM UP", "FRIENDS"]:
+	if title_text in ["ONLINE", "FRIENDS"]:
 		button.pressed.connect(SceneRouter.goto.bind("online"))
+	elif title_text == "TEAM UP":
+		button.pressed.connect(_open_team_up)
+	elif title_text == "TOURNAMENT":
+		button.pressed.connect(SceneRouter.goto.bind("tournaments"))
 	else:
 		button.pressed.connect(show_toast.bind("%s is planned for a later release." % title_text.capitalize()))
 	return button
@@ -140,6 +144,11 @@ func _game_tile(emoji: String, title_text: String, subtitle: String, tint: Color
 	button.pressed.connect(_open_mode.bind(mode_id))
 	UIKit.add_press_feedback(button)
 	return button
+
+
+## Team Up is a Classic offline option (2 vs 2) chosen on the player-count screen.
+func _open_team_up() -> void:
+	_open_mode(ClassicMode.ID)
 
 
 func _open_mode(mode_id: String) -> void:

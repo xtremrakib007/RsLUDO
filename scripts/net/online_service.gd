@@ -1,103 +1,348 @@
 extends Node
+## WebSocket client for the RsLUDO online server: connection, sign-in, presence,
+## rooms, matches and tournaments. Screens call the request functions and listen
+## to the signals; the server is authoritative for everything.
+
 signal connection_changed(connected: bool, detail: String)
 signal message_received(message: Dictionary)
+signal account_changed(account: Dictionary)
+signal presence_changed(online_count: int, players: Array)
+
 const PROFILE_PATH := "user://online_profile.cfg"
+const MAX_RECONNECT_ATTEMPTS := 6
+## Human-readable text for server error codes.
+const ERROR_TEXT := {
+	"INVALID_CREDENTIALS": "Email or password is incorrect.",
+	"EMAIL_IN_USE": "An account with this email already exists. Sign in instead.",
+	"INVALID_EMAIL": "Enter a valid email address.",
+	"WEAK_PASSWORD": "Password must be at least 8 characters.",
+	"ACCOUNT_REQUIRED": "Sign in or create an account to join tournaments.",
+	"IN_TOURNAMENT": "You are registered in a tournament. Withdraw or finish it first.",
+	"RATE_LIMITED": "Too many requests. Please wait a moment.",
+}
+
 var _socket := WebSocketPeer.new()
 var _server_url := ""
 var _display_name := "Guest"
 var _reconnect_token := ""
+var _session_token := ""
 var _hello_sent := false
+## True while a socket is open or being opened and must be polled.
+var _socket_active := false
 var _connected_once := false
+var _want_connection := false
+var _retry_attempt := 0
+var _retry_at_ms := -1
+## Shown instead of the generic message when the server closed us on purpose.
+var _close_detail := ""
+
 var player_id := ""
 var local_seat := -1
 var active_match := false
 var room_snapshot: Dictionary = {}
+## Signed-in account ({account_id, email, display_name, stats}); empty for guests.
+var account: Dictionary = {}
+var online_count := 0
+var online_players: Array = []
+## Most recent room invitation not yet answered.
+var pending_invite: Dictionary = {}
+## Tournament of the match being played (empty for casual matches).
+var match_tournament_id := ""
+
 
 func _ready() -> void:
 	_load_profile()
 
+
 func _process(_delta: float) -> void:
-	if _socket.get_ready_state() == WebSocketPeer.STATE_CLOSED: return
+	if _retry_at_ms >= 0 and Time.get_ticks_msec() >= _retry_at_ms:
+		_retry_at_ms = -1
+		_open_socket()
+	if not _socket_active:
+		return
 	_socket.poll()
 	var state := _socket.get_ready_state()
-	if state == WebSocketPeer.STATE_OPEN and not _hello_sent:
-		_hello_sent = true
-		_send({"type":"HELLO","display_name":_display_name,"reconnect_token":_reconnect_token})
 	if state == WebSocketPeer.STATE_OPEN:
+		if not _hello_sent:
+			_hello_sent = true
+			_send({"type": "HELLO", "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
 		while _socket.get_available_packet_count() > 0:
-			var packet := _socket.get_packet()
-			var parsed: Variant = JSON.parse_string(packet.get_string_from_utf8())
+			var parsed: Variant = JSON.parse_string(_socket.get_packet().get_string_from_utf8())
 			if parsed is Dictionary:
-				if parsed.get("room") is Dictionary:
-					room_snapshot = parsed.room
-				if parsed.get("type","") == "MATCH_STARTED": active_match = true
-				if parsed.get("type","") == "RESYNC" and room_snapshot.get("status","") == "PLAYING": active_match = true
-				if parsed.get("type","") == "MATCH_COMPLETED": active_match = false
-				if parsed.get("type","") == "WELCOME":
-					_reconnect_token = str(parsed.get("reconnect_token",""))
-					player_id = str(parsed.get("player_id",""))
-					_save_profile()
-					_connected_once = true
-					connection_changed.emit(true,"Connected to RsLUDO online.")
-				message_received.emit(parsed)
-	elif state == WebSocketPeer.STATE_CLOSED and _connected_once:
+				_handle(parsed)
+	elif state == WebSocketPeer.STATE_CLOSED:
+		_socket_active = false
+		_hello_sent = false
+		var was_connected := _connected_once
 		_connected_once = false
-		connection_changed.emit(false,"Connection closed. Reconnect to continue.")
+		if _want_connection and _retry_attempt < MAX_RECONNECT_ATTEMPTS:
+			_retry_attempt += 1
+			_retry_at_ms = Time.get_ticks_msec() + mini(1000 * (1 << (_retry_attempt - 1)), 15000)
+			connection_changed.emit(false, "Connection lost. Reconnecting (attempt %d)..." % _retry_attempt)
+		elif was_connected or _want_connection:
+			_want_connection = false
+			var detail := _close_detail if not _close_detail.is_empty() else "Could not reach the online server. Check the address and try again."
+			_close_detail = ""
+			connection_changed.emit(false, detail)
+
+
+func _handle(message: Dictionary) -> void:
+	var kind := str(message.get("type", ""))
+	if message.get("room") is Dictionary:
+		room_snapshot = message.room
+	match kind:
+		"WELCOME":
+			player_id = str(message.get("player_id", ""))
+			_reconnect_token = str(message.get("reconnect_token", ""))
+			_set_account(message.get("account"))
+			if str(message.get("auth_error", "")) == "SESSION_EXPIRED":
+				_session_token = ""
+			_save_profile()
+			_connected_once = true
+			_retry_attempt = 0
+			connection_changed.emit(true, "Connected to RsLUDO online.")
+		"AUTH_OK":
+			player_id = str(message.get("player_id", player_id))
+			_reconnect_token = str(message.get("reconnect_token", _reconnect_token))
+			_session_token = str(message.get("session_token", ""))
+			_set_account(message.get("account"))
+			_save_profile()
+		"LOGGED_OUT":
+			_session_token = ""
+			_set_account(null)
+			_save_profile()
+		"ACCOUNT", "PROFILE_UPDATED":
+			if message.get("account") is Dictionary:
+				_set_account(message.account)
+			if message.has("display_name"):
+				_display_name = str(message.display_name)
+				_save_profile()
+		"PRESENCE":
+			online_count = int(message.get("online_count", 0))
+			online_players = message.get("players", []) if message.get("players") is Array else []
+			presence_changed.emit(online_count, online_players)
+		"INVITE":
+			pending_invite = message
+		"SESSION_REPLACED":
+			_want_connection = false
+			_close_detail = "You are now playing on another device."
+		"MATCH_STARTED":
+			enter_match(message.get("room", room_snapshot))
+		"RESYNC":
+			if str(room_snapshot.get("status", "")) == "PLAYING" and not active_match:
+				enter_match(room_snapshot)
+		"MATCH_COMPLETED":
+			active_match = false
+		"LEFT_ROOM", "ROOM_CLOSED":
+			room_snapshot = {}
+			active_match = false
+	message_received.emit(message)
+
+
+func _set_account(value: Variant) -> void:
+	account = value if value is Dictionary else {}
+	if not account.is_empty():
+		_display_name = str(account.get("display_name", _display_name))
+	account_changed.emit(account)
+
+
+# --- Connection ------------------------------------------------------------
 
 func connect_server(url: String, display_name: String) -> Error:
 	var clean := url.strip_edges()
-	if not (clean.begins_with("ws://") or clean.begins_with("wss://")): return ERR_INVALID_PARAMETER
-	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED: _socket.close()
-	_socket = WebSocketPeer.new()
+	if not (clean.begins_with("ws://") or clean.begins_with("wss://")):
+		return ERR_INVALID_PARAMETER
 	_server_url = clean
-	_display_name = display_name.strip_edges().substr(0,18)
-	if _display_name.is_empty(): _display_name = "Guest"
+	_display_name = display_name.strip_edges().substr(0, 18)
+	if _display_name.is_empty():
+		_display_name = "Guest"
+	_want_connection = true
+	_retry_attempt = 0
+	_save_profile()
+	return _open_socket()
+
+
+func _open_socket() -> Error:
+	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		_socket.close()
+	_socket = WebSocketPeer.new()
 	_hello_sent = false
 	_connected_once = false
-	return _socket.connect_to_url(_server_url)
+	var err := _socket.connect_to_url(_server_url)
+	_socket_active = err == OK
+	return err
+
+
+## Connects with the saved server address if not connected yet. Returns false when no address is known.
+func ensure_connected(display_name: String = "") -> bool:
+	if is_connected_to_server() or is_connecting():
+		return true
+	if _server_url.is_empty():
+		return false
+	return connect_server(_server_url, display_name if not display_name.is_empty() else _display_name) == OK
+
 
 func reconnect_server() -> Error:
 	if _server_url.is_empty():
 		return ERR_UNCONFIGURED
 	return connect_server(_server_url, _display_name)
 
+
 func disconnect_server() -> void:
+	_want_connection = false
+	_retry_at_ms = -1
 	active_match = false
 	local_seat = -1
 	room_snapshot = {}
-	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED: _socket.close()
+	var was_open := _socket_active
+	_socket_active = false
+	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		_socket.close()
 	_hello_sent = false
 	_connected_once = false
+	if was_open:
+		connection_changed.emit(false, "Disconnected from the online server.")
+
 
 func is_connected_to_server() -> bool:
-	return _socket.get_ready_state() == WebSocketPeer.STATE_OPEN and _hello_sent
+	return _socket.get_ready_state() == WebSocketPeer.STATE_OPEN and _connected_once
 
 
 ## True only after a live WebSocket connection is established.
 func is_available() -> bool:
 	return is_connected_to_server()
 
-func create_room(player_count: int) -> void: _send({"type":"CREATE_ROOM","player_count":player_count})
-func join_room(room_code: String) -> void: _send({"type":"JOIN_ROOM","code":room_code.strip_edges().to_upper()})
-func quick_match(player_count: int) -> void: _send({"type":"QUICK_MATCH","player_count":player_count})
-func set_ready(ready: bool) -> void: _send({"type":"SET_READY","ready":ready})
-func start_match() -> void: _send({"type":"START_MATCH"})
-func request_resync() -> void: _send({"type":"RESYNC_REQUEST"})
-func roll() -> void: _send({"type":"ROLL_REQUEST","action_id":Crypto.new().generate_random_bytes(16).hex_encode()})
-func move_pawn(pawn_index: int) -> void: _send({"type":"MOVE_REQUEST","action_id":Crypto.new().generate_random_bytes(16).hex_encode(),"pawn_index":pawn_index})
-func leave_room() -> void: _send({"type":"LEAVE_ROOM"})
+
+func is_connecting() -> bool:
+	return (_socket_active or _retry_at_ms >= 0) and not is_connected_to_server()
+
+
+func server_url() -> String:
+	return _server_url
+
+
+func is_signed_in() -> bool:
+	return not account.is_empty()
+
+
+func display_name() -> String:
+	return _display_name
+
+
+# --- Requests --------------------------------------------------------------
+
+func register_account(email: String, password: String, name: String) -> void:
+	_send({"type": "REGISTER", "email": email.strip_edges(), "password": password, "display_name": name.strip_edges()})
+func sign_in(email: String, password: String) -> void:
+	_send({"type": "LOGIN", "email": email.strip_edges(), "password": password})
+func sign_out() -> void:
+	_send({"type": "LOGOUT", "session_token": _session_token})
+func change_password(old_password: String, new_password: String) -> void:
+	_send({"type": "CHANGE_PASSWORD", "old_password": old_password, "new_password": new_password})
+func update_display_name(name: String) -> void:
+	_send({"type": "UPDATE_PROFILE", "display_name": name.strip_edges()})
+func request_account() -> void: _send({"type": "ACCOUNT"})
+func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
+func request_leaderboard() -> void: _send({"type": "LEADERBOARD"})
+func request_history() -> void: _send({"type": "MY_HISTORY"})
+func invite_player(target_id: String) -> void: _send({"type": "INVITE_PLAYER", "player_id": target_id})
+func accept_invite() -> void:
+	if pending_invite.is_empty():
+		return
+	join_room(str(pending_invite.get("room_code", "")))
+	pending_invite = {}
+func decline_invite() -> void:
+	if pending_invite.is_empty():
+		return
+	_send({"type": "DECLINE_INVITE", "player_id": str(pending_invite.get("from_player_id", ""))})
+	pending_invite = {}
+
+func create_room(player_count: int) -> void: _send({"type": "CREATE_ROOM", "player_count": player_count})
+func join_room(room_code: String) -> void: _send({"type": "JOIN_ROOM", "code": room_code.strip_edges().to_upper()})
+func quick_match(player_count: int) -> void: _send({"type": "QUICK_MATCH", "player_count": player_count})
+func set_ready(ready: bool) -> void: _send({"type": "SET_READY", "ready": ready})
+func start_match() -> void: _send({"type": "START_MATCH"})
+func request_resync() -> void: _send({"type": "RESYNC_REQUEST"})
+func roll() -> void: _send({"type": "ROLL_REQUEST", "action_id": _action_id()})
+func move_pawn(pawn_index: int) -> void: _send({"type": "MOVE_REQUEST", "action_id": _action_id(), "pawn_index": pawn_index})
+func leave_room() -> void: _send({"type": "LEAVE_ROOM"})
+func forfeit() -> void:
+	active_match = false
+	_send({"type": "FORFEIT"})
+func rematch() -> void: _send({"type": "REMATCH"})
+
+func list_tournaments() -> void: _send({"type": "TOURNAMENT_LIST"})
+func tournament_detail(tournament_id: String) -> void: _send({"type": "TOURNAMENT_DETAIL", "tournament_id": tournament_id})
+func tournament_register(tournament_id: String) -> void: _send({"type": "TOURNAMENT_REGISTER", "tournament_id": tournament_id})
+func tournament_withdraw(tournament_id: String) -> void: _send({"type": "TOURNAMENT_WITHDRAW", "tournament_id": tournament_id})
+
+
+## Text to show for an ERROR message from the server.
+static func error_text(message: Dictionary) -> String:
+	var reason := str(message.get("reason", ""))
+	if ERROR_TEXT.has(reason):
+		return ERROR_TEXT[reason]
+	return str(message.get("message", "Online request failed."))
+
+
+func _action_id() -> String:
+	return Crypto.new().generate_random_bytes(16).hex_encode()
+
 
 func _send(message: Dictionary) -> void:
 	if _socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
-		connection_changed.emit(false,"Connect to the online server first.")
+		connection_changed.emit(false, "Connect to the online server first.")
 		return
 	_socket.send_text(JSON.stringify(message))
 
+
+# --- Matches ---------------------------------------------------------------
+
+## Builds the local match setup from a server room and opens the board.
+## Works from any screen, so tournament matches start even from the home screen.
+func enter_match(room: Dictionary) -> bool:
+	var players: Array = room.get("players", [])
+	var count := int(room.get("player_count", players.size()))
+	var config := MatchConfig.create(ClassicMode.ID, count)
+	if config == null:
+		return false
+	local_seat = -1
+	for data in players:
+		if not data is Dictionary:
+			continue
+		var seat := int(data.get("seat", -1))
+		var player := config.player_at_seat(seat)
+		if player != null:
+			player.display_name = str(data.get("display_name", "Guest"))
+		if str(data.get("player_id", "")) == player_id:
+			local_seat = seat
+	if local_seat < 0:
+		return false
+	AppState.match_config = config
+	room_snapshot = room
+	active_match = true
+	match_tournament_id = str(room.get("tournament_id", "")) if room.get("tournament_id") != null else ""
+	SceneRouter.goto("game")
+	return true
+
+
+# --- Saved settings ----------------------------------------------------------
+
 func _load_profile() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(PROFILE_PATH) == OK: _reconnect_token = str(cfg.get_value("online","reconnect_token",""))
+	if cfg.load(PROFILE_PATH) == OK:
+		_reconnect_token = str(cfg.get_value("online", "reconnect_token", ""))
+		_session_token = str(cfg.get_value("online", "session_token", ""))
+		_server_url = str(cfg.get_value("online", "server_url", ""))
+		_display_name = str(cfg.get_value("online", "display_name", "Guest"))
+	if _server_url.is_empty():
+		_server_url = str(ProjectSettings.get_setting("rsludo/online/server_url", ""))
+
 
 func _save_profile() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("online","reconnect_token",_reconnect_token)
+	cfg.set_value("online", "reconnect_token", _reconnect_token)
+	cfg.set_value("online", "session_token", _session_token)
+	cfg.set_value("online", "server_url", _server_url)
+	cfg.set_value("online", "display_name", _display_name)
 	cfg.save(PROFILE_PATH)

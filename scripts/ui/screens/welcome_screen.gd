@@ -1,5 +1,5 @@
 extends BaseScreen
-## First-launch welcome with the guest play option. Accounts come with online play.
+## First-launch welcome: play as a guest, or sign in to an online account.
 
 
 func build() -> void:
@@ -22,7 +22,10 @@ func build() -> void:
 	guest.pressed.connect(_on_guest)
 	content.add_child(guest)
 
-	content.add_child(UIKit.label("Online sign-in options are being prepared. You can play locally as a guest now.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var sign_in := UIKit.button("Sign in / Create account", UIKit.ButtonKind.SECONDARY)
+	sign_in.pressed.connect(_on_sign_in)
+	content.add_child(sign_in)
+	content.add_child(UIKit.label("An online account saves your wins and lets you enter tournaments. You can sign in any time later from the Online screen.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 	content.add_child(UIKit.label("As a guest, your name and progress stay on this device.", 24, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 
@@ -30,6 +33,13 @@ func build() -> void:
 func _on_guest() -> void:
 	AppState.create_guest_profile()
 	SceneRouter.goto("home")
+
+
+func _on_sign_in() -> void:
+	if not AppState.has_profile():
+		AppState.create_guest_profile()
+	# The account screen needs a server address; the online screen asks for it first.
+	SceneRouter.goto("account" if not OnlineService.server_url().is_empty() else "online")
 
 
 func handle_back() -> void:

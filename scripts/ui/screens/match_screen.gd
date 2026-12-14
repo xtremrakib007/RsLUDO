@@ -258,8 +258,15 @@ func _wait(seconds: float) -> void:
 	await tween.finished
 
 
+## Overridden by boards that can play online matches.
+func _is_online() -> bool:
+	return false
+
+
 func _finish_match(ranking: Array[int]) -> void:
 	AppState.last_ranking = ranking
+	AppState.last_match_online = _is_online()
+	AppState.last_match_tournament_id = OnlineService.match_tournament_id if _is_online() else ""
 	await _wait(1.2)
 	SceneRouter.goto("result")
 
@@ -294,6 +301,17 @@ func _build_pause_menu() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 18)
 	panel.add_child(box)
+	if _is_online():
+		# Online matches keep running on the server; the menu only offers leaving.
+		box.add_child(UIKit.title("Online match", 46, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+		box.add_child(UIKit.label("The match keeps going while this menu is open. Leaving forfeits your seat.", 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+		var back := UIKit.button("Back to Game")
+		back.pressed.connect(_toggle_pause)
+		box.add_child(back)
+		var leave := UIKit.button("Forfeit and Leave", UIKit.ButtonKind.GHOST)
+		leave.pressed.connect(_forfeit_online)
+		box.add_child(leave)
+		return
 	box.add_child(UIKit.title("Paused", 54, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var resume := UIKit.button("Resume")
 	resume.pressed.connect(_toggle_pause)
@@ -306,6 +324,11 @@ func _build_pause_menu() -> void:
 	box.add_child(quit)
 
 
+func _forfeit_online() -> void:
+	OnlineService.forfeit()
+	SceneRouter.goto("tournaments" if not OnlineService.match_tournament_id.is_empty() else "online")
+
+
 func is_paused() -> bool:
 	return _pause_layer != null and _pause_layer.visible
 
@@ -313,7 +336,7 @@ func is_paused() -> bool:
 func _toggle_pause() -> void:
 	_pause_layer.visible = not _pause_layer.visible
 	var frozen := _pausable()
-	if frozen != null:
+	if frozen != null and not _is_online():
 		frozen.process_mode = Node.PROCESS_MODE_DISABLED if _pause_layer.visible else Node.PROCESS_MODE_INHERIT
 	if _pause_layer.visible:
 		_pause_panel.pivot_offset = _pause_panel.size * 0.5
