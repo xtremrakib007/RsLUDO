@@ -6,12 +6,13 @@ const crypto = require("node:crypto");
 const rules = require("./rules");
 const T = require("./tournaments");
 const { AccountService } = require("./accounts");
+const { providerName } = require("./firebase");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
 const RATE_WINDOWS = {
   HELLO: [8, 60_000], CREATE_ROOM: [5, 10 * 60_000], JOIN_ROOM: [8, 60_000], QUICK_MATCH: [8, 60_000],
-  REGISTER: [5, 60 * 60_000], LOGIN: [10, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
+  REGISTER: [5, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [10, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
   INVITE_PLAYER: [10, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
   DEFAULT: [40, 10_000],
 };
@@ -45,9 +46,22 @@ const ERROR_TEXT = {
   NOT_REGISTERED: "You are not registered in this tournament.",
   TOURNAMENT_NOT_FOUND: "Tournament not found.",
   INVALID_NAME: "Enter a display name.",
+  SOCIAL_NOT_CONFIGURED: "Google and other sign-in options are not set up on this server yet.",
+  SOCIAL_EMAIL_EXISTS: "An account with this email already exists. Sign in with your password, then link it from the Account screen.",
+  SOCIAL_ALREADY_LINKED: "That sign-in is already linked to a different RsLUDO account.",
+  SOCIAL_NOT_LINKED: "No Google or other sign-in is linked to this account.",
+  SET_PASSWORD_FIRST: "Set an email and password before unlinking, so you can still sign in.",
+  SOCIAL_SIGN_IN_EXPIRED: "That sign-in expired. Please try again.",
+  SOCIAL_SIGN_IN_CANCELLED: "Sign-in was cancelled.",
+  SIGN_IN_TOKEN_INVALID: "Sign-in could not be verified. Please try again.",
+  SIGN_IN_TOKEN_EXPIRED: "Sign-in could not be verified. Please try again.",
+  SIGN_IN_UNAVAILABLE: "Sign-in is not reachable right now. Please try again.",
 };
+const SOCIAL_PENDING_TTL_MS = 10 * 60_000;
 
 const id = () => crypto.randomUUID();
+const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
+const safeEqual = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const roomCode = () => crypto.randomBytes(4).toString("hex").toUpperCase();
 
 /** Fixed-window rate limiter: at most `limit` calls per key per `windowMs`. */
@@ -81,6 +95,9 @@ function createGameServer(options = {}) {
   const rateLimits = options.rateLimits ?? true;
 
   const accounts = new AccountService(store, clock);
+  const social = options.social || null;
+  // Browser sign-ins (Firebase) waiting to finish: state -> { session_id, poll_hash, link_account_id, created_at, result }
+  const socialPending = new Map();
   const players = new Map(); // session id -> session
   const tokens = new Map(); // reconnect token -> session id
   const rooms = new Map();
@@ -449,7 +466,7 @@ function createGameServer(options = {}) {
     send(ws, {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: AccountService.privateView(accounts.get(session.account_id)), auth_error: authError,
-      turn_timeout_ms: TURN_MS, server_time: new Date(clock()).toISOString(),
+      turn_timeout_ms: TURN_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
     afterIdentity(ws, session);
   }
@@ -468,6 +485,34 @@ function createGameServer(options = {}) {
       const account = await accounts.login(msg.email, msg.password);
       const current = bindAccount(ws, ws.player || session, account);
       sendAuth(ws, current, accounts.createSession(account.id));
+    },
+    SOCIAL_SIGN_IN_START(ws, session, msg) {
+      if (!social) throw Error("SOCIAL_NOT_CONFIGURED");
+      const link = !!msg.link;
+      if (link && !session.account_id) throw Error("NOT_SIGNED_IN");
+      for (const [key, p] of socialPending) if (p.session_id === session.id) socialPending.delete(key);
+      const state = crypto.randomBytes(24).toString("hex");
+      // The poll secret goes only to this app over its socket, never into the browser URL,
+      // so only this app can collect the result, even after reconnecting as a new session.
+      const pollSecret = crypto.randomBytes(24).toString("hex");
+      socialPending.set(state, { session_id: session.id, poll_hash: sha256(pollSecret), link_account_id: link ? session.account_id : null, created_at: clock(), result: null });
+      send(ws, { type: "SOCIAL_SIGN_IN_URL", url: social.startUrl(state), state, poll_secret: pollSecret, link, providers: social.providers });
+    },
+    SOCIAL_SIGN_IN_POLL(ws, session, msg) {
+      const pending = socialPending.get(String(msg.state || ""));
+      const secretOk = pending && typeof msg.poll_secret === "string" && safeEqual(sha256(msg.poll_secret), pending.poll_hash);
+      if (!pending || !secretOk || clock() - pending.created_at > SOCIAL_PENDING_TTL_MS) {
+        if (pending && secretOk) socialPending.delete(String(msg.state));
+        throw Error("SOCIAL_SIGN_IN_EXPIRED");
+      }
+      if (!pending.result) { send(ws, { type: "SOCIAL_SIGN_IN_WAITING" }); return; }
+      socialPending.delete(String(msg.state));
+      finishSocialSignIn(ws, session, pending.result);
+    },
+    UNLINK_SOCIAL(ws, session) {
+      if (!session.account_id) throw Error("NOT_SIGNED_IN");
+      accounts.unlinkFirebase(session.account_id);
+      send(ws, { type: "ACCOUNT", account: AccountService.privateView(accounts.get(session.account_id)) });
     },
     LOGOUT(ws, session, msg) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");
@@ -646,6 +691,66 @@ function createGameServer(options = {}) {
     },
   };
 
+  /** Applies a completed browser sign-in (or its error) to the waiting connection. */
+  function finishSocialSignIn(ws, session, result) {
+    if (result.error) { fail(ws, result.error, { request: "SOCIAL_SIGN_IN" }); return; }
+    const account = accounts.get(result.account_id);
+    if (!account) { fail(ws, "ACCOUNT_NOT_FOUND"); return; }
+    if (result.linked) {
+      send(ws, { type: "SOCIAL_LINKED", account: AccountService.privateView(account) });
+      return;
+    }
+    const current = bindAccount(ws, session, account);
+    if (result.created) linkGuestHistory(current, account.id);
+    sendAuth(ws, current, accounts.createSession(account.id));
+  }
+
+  function livePending(state) {
+    const pending = socialPending.get(String(state || ""));
+    if (!social || !pending || pending.result || clock() - pending.created_at > SOCIAL_PENDING_TTL_MS) return null;
+    return pending;
+  }
+
+  const socialAuth = {
+    /** Whether the sign-in page may be shown for this state. */
+    pageAllowed(state) { return !!livePending(state); },
+    config() { return social ? { firebase: social.webConfig, providers: social.providers } : null; },
+    /** Player closed or cancelled the sign-in page. */
+    cancel(state) {
+      const pending = livePending(state);
+      if (!pending) return { ok: false };
+      socialPending.delete(String(state));
+      const session = players.get(pending.session_id);
+      if (session && session.connected) fail(session.ws, "SOCIAL_SIGN_IN_CANCELLED", { request: "SOCIAL_SIGN_IN" });
+      return { ok: true };
+    },
+    /** The sign-in page posts the Firebase ID token here. Returns what the page shows. */
+    async complete(state, idToken) {
+      const pending = livePending(state);
+      if (!pending) return { ok: false, message: "This sign-in link has expired. Return to RsLUDO and try again." };
+      let result;
+      try {
+        const claims = await social.verify(idToken);
+        const outcome = accounts.signInWithFirebase(claims, providerName(claims), pending.link_account_id);
+        result = { account_id: outcome.account.id, created: outcome.created, linked: outcome.linked };
+      } catch (e) {
+        const reason = String((e && e.message) || "SIGN_IN_TOKEN_INVALID");
+        // A bad token can be retried from the same page; account conflicts are final.
+        if (reason.startsWith("SIGN_IN_TOKEN") || reason === "SIGN_IN_UNAVAILABLE") return { ok: false, message: ERROR_TEXT[reason] || "Sign-in could not be verified." };
+        result = { error: reason };
+      }
+      // Keep the result until the app collects it: a phone that switched to the browser
+      // may hold a socket that looks open but is already dead.
+      pending.result = result;
+      const session = players.get(pending.session_id);
+      if (session && session.connected && session.ws) {
+        try { finishSocialSignIn(session.ws, session, result); } catch (e) { fail(session.ws, String(e.message || "REQUEST_FAILED")); }
+      }
+      if (result.error) return { ok: false, message: ERROR_TEXT[result.error] || "Sign-in failed. Return to RsLUDO and try again." };
+      return { ok: true, message: result.linked ? "Linked to your RsLUDO account. You can return to the game." : "You are signed in. You can close this tab and return to RsLUDO." };
+    },
+  };
+
   function matchAction(ws, session, msg, apply) {
     const room = rooms.get(session.room_id);
     if (!room || room.status !== "PLAYING") throw Error("MATCH_NOT_ACTIVE");
@@ -734,6 +839,7 @@ function createGameServer(options = {}) {
       if (!p.connected && !p.room_id && now - p.disconnected_at > 24 * 60 * 60_000) dropSession(p);
     }
     for (const [key, bucket] of rateBuckets) if (now - bucket.started_at > 60 * 60_000) rateBuckets.delete(key);
+    for (const [key, pending] of socialPending) if (now - pending.created_at > SOCIAL_PENDING_TTL_MS) socialPending.delete(key);
   }
 
   // --- admin ---------------------------------------------------------------
@@ -774,7 +880,7 @@ function createGameServer(options = {}) {
   ensureQuickCup();
   resumeTournamentsAfterRestart();
 
-  return { connect, tick, admin, health, broadcastPresence, _internals: { players, rooms, tournaments, accounts, history: () => history } };
+  return { connect, tick, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, _internals: { players, rooms, tournaments, accounts, history: () => history } };
 }
 
 module.exports = { createGameServer, safeDisplayName, makeRateLimiter, PROTOCOL_VERSION };

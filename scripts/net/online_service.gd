@@ -7,9 +7,13 @@ signal connection_changed(connected: bool, detail: String)
 signal message_received(message: Dictionary)
 signal account_changed(account: Dictionary)
 signal presence_changed(online_count: int, players: Array)
+## Browser sign-in (Google and others via Firebase): "browser" (waiting), "done" or "failed".
+signal social_sign_in_changed(status: String)
 
 const PROFILE_PATH := "user://online_profile.cfg"
 const MAX_RECONNECT_ATTEMPTS := 6
+const SOCIAL_POLL_MS := 3000
+const SOCIAL_TIMEOUT_MS := 10 * 60 * 1000
 ## Human-readable text for server error codes.
 const ERROR_TEXT := {
 	"INVALID_CREDENTIALS": "Email or password is incorrect.",
@@ -33,6 +37,8 @@ var _connected_once := false
 var _want_connection := false
 var _retry_attempt := 0
 var _retry_at_ms := -1
+## Sockets we closed that still need polling to finish the close handshake.
+var _closing_sockets: Array[WebSocketPeer] = []
 ## Shown instead of the generic message when the server closed us on purpose.
 var _close_detail := ""
 
@@ -48,13 +54,35 @@ var online_players: Array = []
 var pending_invite: Dictionary = {}
 ## Tournament of the match being played (empty for casual matches).
 var match_tournament_id := ""
+## Sign-in options the connected server offers in the browser (e.g. ["google", "phone"]).
+var social_providers: Array = []
+## Browser sign-in waiting to finish: its state, URL and start time.
+var social_state := ""
+var social_url := ""
+## Secret the server gave only to this app, needed to collect the sign-in result.
+var _social_poll_secret := ""
+var _social_started_ms := -1
+var _social_next_poll_ms := -1
 
 
 func _ready() -> void:
 	_load_profile()
 
 
+func _notification(what: int) -> void:
+	# Returning from the browser: collect the sign-in result straight away.
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
+		if is_social_sign_in_pending():
+			_social_next_poll_ms = 0
+			ensure_connected()
+
+
 func _process(_delta: float) -> void:
+	_poll_social()
+	for old in _closing_sockets.duplicate():
+		old.poll()
+		if old.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+			_closing_sockets.erase(old)
 	if _retry_at_ms >= 0 and Time.get_ticks_msec() >= _retry_at_ms:
 		_retry_at_ms = -1
 		_open_socket()
@@ -100,13 +128,32 @@ func _handle(message: Dictionary) -> void:
 			_save_profile()
 			_connected_once = true
 			_retry_attempt = 0
+			social_providers = message.get("social_sign_in", []) if message.get("social_sign_in") is Array else []
 			connection_changed.emit(true, "Connected to RsLUDO online.")
+			if is_social_sign_in_pending():
+				_social_next_poll_ms = 0
 		"AUTH_OK":
 			player_id = str(message.get("player_id", player_id))
 			_reconnect_token = str(message.get("reconnect_token", _reconnect_token))
 			_session_token = str(message.get("session_token", ""))
 			_set_account(message.get("account"))
 			_save_profile()
+			_finish_social("done")
+		"SOCIAL_SIGN_IN_URL":
+			social_state = str(message.get("state", ""))
+			_social_poll_secret = str(message.get("poll_secret", ""))
+			social_url = str(message.get("url", ""))
+			_social_started_ms = Time.get_ticks_msec()
+			_social_next_poll_ms = Time.get_ticks_msec() + SOCIAL_POLL_MS
+			open_sign_in_page()
+			social_sign_in_changed.emit("browser")
+		"SOCIAL_LINKED":
+			_set_account(message.get("account"))
+			_finish_social("done")
+		"ERROR":
+			var reason := str(message.get("reason", ""))
+			if is_social_sign_in_pending() and (reason.begins_with("SOCIAL") or str(message.get("request", "")).begins_with("SOCIAL")):
+				_finish_social("failed")
 		"LOGGED_OUT":
 			_session_token = ""
 			_set_account(null)
@@ -165,6 +212,7 @@ func connect_server(url: String, display_name: String) -> Error:
 func _open_socket() -> Error:
 	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
 		_socket.close()
+		_closing_sockets.append(_socket)
 	_socket = WebSocketPeer.new()
 	_hello_sent = false
 	_connected_once = false
@@ -195,9 +243,12 @@ func disconnect_server() -> void:
 	local_seat = -1
 	room_snapshot = {}
 	var was_open := _socket_active
-	_socket_active = false
 	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
 		_socket.close()
+		# Keep polling the old socket so its close frame is actually sent.
+		_closing_sockets.append(_socket)
+		_socket = WebSocketPeer.new()
+	_socket_active = false
 	_hello_sent = false
 	_connected_once = false
 	if was_open:
@@ -242,6 +293,23 @@ func change_password(old_password: String, new_password: String) -> void:
 func update_display_name(name: String) -> void:
 	_send({"type": "UPDATE_PROFILE", "display_name": name.strip_edges()})
 func request_account() -> void: _send({"type": "ACCOUNT"})
+
+## Starts sign-in with Google (or Facebook, Microsoft, phone, as the server offers)
+## through Firebase, or links it to the signed-in account. The server replies with
+## the URL of its sign-in page, which opens in the system browser.
+func social_sign_in(link: bool = false) -> void:
+	_send({"type": "SOCIAL_SIGN_IN_START", "link": link})
+func unlink_social() -> void: _send({"type": "UNLINK_SOCIAL"})
+func cancel_social_sign_in() -> void:
+	_finish_social("failed")
+func is_social_sign_in_pending() -> bool:
+	return not social_state.is_empty()
+func has_social_sign_in() -> bool:
+	return not social_providers.is_empty()
+## Opens (or re-opens) the sign-in page. On the web this must follow a tap to avoid pop-up blocking.
+func open_sign_in_page() -> void:
+	if not social_url.is_empty():
+		OS.shell_open(social_url)
 func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
 func request_leaderboard() -> void: _send({"type": "LEADERBOARD"})
 func request_history() -> void: _send({"type": "MY_HISTORY"})
@@ -275,6 +343,28 @@ func list_tournaments() -> void: _send({"type": "TOURNAMENT_LIST"})
 func tournament_detail(tournament_id: String) -> void: _send({"type": "TOURNAMENT_DETAIL", "tournament_id": tournament_id})
 func tournament_register(tournament_id: String) -> void: _send({"type": "TOURNAMENT_REGISTER", "tournament_id": tournament_id})
 func tournament_withdraw(tournament_id: String) -> void: _send({"type": "TOURNAMENT_WITHDRAW", "tournament_id": tournament_id})
+
+
+func _poll_social() -> void:
+	if social_state.is_empty() or _social_next_poll_ms < 0 or Time.get_ticks_msec() < _social_next_poll_ms:
+		return
+	if Time.get_ticks_msec() - _social_started_ms > SOCIAL_TIMEOUT_MS:
+		_finish_social("failed")
+		return
+	_social_next_poll_ms = Time.get_ticks_msec() + SOCIAL_POLL_MS
+	if is_connected_to_server():
+		_send({"type": "SOCIAL_SIGN_IN_POLL", "state": social_state, "poll_secret": _social_poll_secret})
+
+
+func _finish_social(status: String) -> void:
+	if social_state.is_empty():
+		return
+	social_state = ""
+	social_url = ""
+	_social_poll_secret = ""
+	_social_started_ms = -1
+	_social_next_poll_ms = -1
+	social_sign_in_changed.emit(status)
 
 
 ## Text to show for an ERROR message from the server.

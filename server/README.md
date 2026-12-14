@@ -33,10 +33,16 @@ Use a persistent volume. Back up the data directory. For multi-instance producti
 | `RSLUDO_TURN_SECONDS` | `30` | Turn timer; an idle player's turn is played automatically |
 | `RSLUDO_AUTO_TOURNAMENTS` | on | Keep an open 4-player "Quick Cup" that starts when full (`0` to disable) |
 | `RSLUDO_ADMIN_KEY` | unset | Enables the admin API (at least 16 characters). Keep it secret |
+| `RSLUDO_PUBLIC_URL` | unset | Public HTTPS address of this server, e.g. `https://ludo.example.com`. Required for Google/Firebase sign-in |
+| `RSLUDO_SIGN_IN_PROVIDERS` | `google` | Sign-in buttons to show, comma-separated: `google`, `facebook`, `microsoft`, `phone`. Each must also be enabled in Firebase |
+| `FIREBASE_WEB_CONFIG` | unset | Firebase web config as JSON. Overrides `firebase-web-config.json` |
 
 ## Code layout
 
 - `src/rules.js` — authoritative Classic Ludo rules (dice outcome, legal moves, captures, forfeits, ranking).
+- `src/firebase.js` — Firebase Authentication: verifies Firebase ID tokens (signature with Google's published keys, project, issuer, expiry).
+- `src/pages/sign_in.html` — the browser sign-in page (Firebase web SDK).
+- `firebase-web-config.json` — the Firebase web app config (public values, safe to commit).
 - `src/accounts.js` — email/password accounts (scrypt hashes) and sign-in sessions (only SHA-256 token hashes stored).
 - `src/tournaments.js` — single-elimination bracket logic (random seeding, byes, advancement).
 - `src/game_server.js` — sessions, presence, rooms, matches, turn timers, tournament orchestration.
@@ -54,6 +60,8 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 
 **Account:** `REGISTER {email,password,display_name}`, `LOGIN {email,password}` → `AUTH_OK {session_token, account}`; `LOGOUT {session_token}`, `CHANGE_PASSWORD {old_password,new_password}` (signs out other devices), `UPDATE_PROFILE {display_name}`, `ACCOUNT`, `MY_HISTORY`, `LEADERBOARD`. Registering from a guest session adds that guest's earlier online results to the new account. Signing in on a second device moves the session there (`SESSION_REPLACED` is sent to the old one).
 
+**Google and other providers (Firebase):** `SOCIAL_SIGN_IN_START {link}` → `SOCIAL_SIGN_IN_URL {url, state, poll_secret, providers}`. The app opens `url` (this server's `/auth/start` page) in the system browser. The page signs in with Firebase and posts the Firebase ID token to `/auth/complete`; the server verifies it and the waiting app receives `AUTH_OK` (or `SOCIAL_LINKED` when linking). If the app was in the background, it sends `SOCIAL_SIGN_IN_POLL {state, poll_secret}` to collect the result. `UNLINK_SOCIAL` removes the link from an account that also has an email and password. `WELCOME.social_sign_in` lists the offered providers.
+
 **Players online:** `ONLINE_PLAYERS` → `PRESENCE {online_count, players}` (also pushed on changes); `INVITE_PLAYER {player_id}` sends the target an `INVITE` with the room code; `DECLINE_INVITE`.
 
 **Rooms and matches:** `CREATE_ROOM`, `JOIN_ROOM`, `QUICK_MATCH` (starts automatically when full), `SET_READY`, `START_MATCH`, `ROLL_REQUEST`, `MOVE_REQUEST`, `RESYNC_REQUEST`, `LEAVE_ROOM` / `FORFEIT` (leaving a running match forfeits the seat), `REMATCH` (reopens a finished casual room).
@@ -61,6 +69,23 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 **Tournaments:** `TOURNAMENT_LIST`, `TOURNAMENT_DETAIL {tournament_id}`, `TOURNAMENT_REGISTER`, `TOURNAMENT_WITHDRAW` → `TOURNAMENT_UPDATE`. Entering requires a signed-in account; a registered player cannot join casual rooms until they withdraw or are eliminated.
 
 The client never supplies a dice result, destination, capture list, ranking or winner.
+
+## Google sign-in setup (Firebase Authentication)
+
+The server ships with the Firebase web config for project `report-95401783` in `firebase-web-config.json`. These values are public identifiers, not secrets; Firebase is protected by its authorized domains and security rules. No client secret is needed on this server.
+
+1. Firebase console → **Authentication → Sign-in method**: enable **Google** (and any of Facebook, Microsoft, Phone you want).
+2. Firebase console → **Authentication → Settings → Authorized domains**: add the game server's domain (the host of `RSLUDO_PUBLIC_URL`).
+3. Set `RSLUDO_PUBLIC_URL` on the server (and `RSLUDO_SIGN_IN_PROVIDERS` if you enabled more than Google), then restart. The log says "Google/Firebase sign-in disabled" while it is missing.
+4. Facebook and Microsoft also need their app ID and secret entered in the Firebase console (not on this server). Phone sign-in needs the server's domain authorized for reCAPTCHA (step 2 covers it).
+
+How it works: the game opens this server's sign-in page in the system browser (works on Android, desktop and web without a native plugin). The page uses the Firebase web SDK with in-memory persistence (no Firebase session is kept in the browser) and posts the Firebase ID token back. The server verifies the token's signature against Google's published keys and checks project, issuer and expiry before trusting it. Only the game that started the sign-in can collect the result (one-time state plus a poll secret that never appears in the browser).
+
+Account rules:
+- A Firebase user seen before signs in to its account.
+- A new Firebase user creates an account. Only a verified email is stored; phone-only users have no email.
+- If the verified email already belongs to an email/password account, the server refuses instead of merging. The player signs in with their password and taps **Link** on the Account screen.
+- Accounts created this way can add a password later (if they have an email); unlinking requires one.
 
 ## Match policies
 
@@ -84,7 +109,7 @@ curl -X POST https://HOST/admin/tournaments/ID/cancel -H "Authorization: Bearer 
 ## Current limits
 
 - Classic Ludo, 2 or 4 players. Tournaments use 2-player matches.
-- Sign-in is email and password. Google, Facebook, Microsoft and phone sign-in need provider credentials and server-side token verification and are not included. Password reset by email needs an email-sending provider and is not included yet.
+- Sign-in is email and password, or Firebase Authentication (Google by default; Facebook, Microsoft and phone once enabled). Password reset by email needs an email-sending provider and is not included yet.
 - One server process with JSON storage. In-memory rooms are lost on restart (tournament matches are replayed). Use a transactional database and shared pub/sub before running several instances.
 - No entry fees, prizes, chat, voice, spectators or Snakes & Ladders online.
 

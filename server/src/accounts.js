@@ -52,8 +52,7 @@ class AccountService {
   saveSessions() { this.store.save("sessions", this.sessions); }
 
   get(id) { return this.byId.get(id) || null; }
-  findByEmail(email) { return this.accounts.find((a) => a.email === email) || null; }
-
+  findByEmail(email) { return email ? this.accounts.find((a) => a.email === email) || null : null; }
   async register(emailInput, password, displayName) {
     const email = normalizeEmail(emailInput);
     validateEmail(email);
@@ -77,16 +76,73 @@ class AccountService {
     const email = normalizeEmail(emailInput);
     const account = this.findByEmail(email);
     if (!this.dummyHash) this.dummyHash = await hashPassword(crypto.randomBytes(12).toString("hex"));
-    const ok = await verifyPassword(String(password || ""), account ? account.password_hash : this.dummyHash);
-    if (!account || !ok) throw Error("INVALID_CREDENTIALS");
+    const ok = await verifyPassword(String(password || ""), account && account.password_hash ? account.password_hash : this.dummyHash);
+    if (!account || !account.password_hash || !ok) throw Error("INVALID_CREDENTIALS");
     return account;
+  }
+
+  findByFirebase(uid) { return this.accounts.find((a) => a.firebase_uid === uid) || null; }
+
+  /**
+   * Resolves verified Firebase claims to an account.
+   * - A known Firebase user signs in to its account.
+   * - With `linkAccountId` (a signed-in player asked to link), the Firebase user is attached to that account.
+   * - Otherwise a new account is created. A verified email that already belongs to another account is
+   *   refused: the owner must sign in with their password and link explicitly. Unverified emails are
+   *   never stored, so they can neither collide with nor take over an account.
+   */
+  signInWithFirebase(claims, provider, linkAccountId = null) {
+    const uid = String(claims.sub);
+    const known = this.findByFirebase(uid);
+    const remember = (account) => {
+      account.social_providers = [...new Set([...(account.social_providers || []), provider])];
+    };
+    if (linkAccountId) {
+      const target = this.get(linkAccountId);
+      if (!target) throw Error("ACCOUNT_NOT_FOUND");
+      if (known && known.id !== target.id) throw Error("SOCIAL_ALREADY_LINKED");
+      if (target.firebase_uid && target.firebase_uid !== uid) throw Error("SOCIAL_ALREADY_LINKED");
+      target.firebase_uid = uid;
+      remember(target);
+      this.saveAccounts();
+      return { account: target, created: false, linked: true };
+    }
+    if (known) {
+      remember(known);
+      this.saveAccounts();
+      return { account: known, created: false, linked: false };
+    }
+    const verifiedEmail = claims.email_verified === true && typeof claims.email === "string" ? normalizeEmail(claims.email) : null;
+    if (verifiedEmail && this.findByEmail(verifiedEmail)) throw Error("SOCIAL_EMAIL_EXISTS");
+    const fallback = verifiedEmail ? verifiedEmail.split("@")[0] : "Player";
+    const name = String(claims.name || fallback).replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 18) || "Player";
+    const account = {
+      id: crypto.randomUUID(), email: verifiedEmail, password_hash: null, firebase_uid: uid, social_providers: [provider],
+      display_name: name, created_at: new Date(this.clock()).toISOString(),
+      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0 },
+    };
+    this.accounts.push(account);
+    this.byId.set(account.id, account);
+    this.saveAccounts();
+    return { account, created: true, linked: false };
+  }
+
+  unlinkFirebase(accountId) {
+    const account = this.get(accountId);
+    if (!account || !account.firebase_uid) throw Error("SOCIAL_NOT_LINKED");
+    // Never leave an account with no way to sign in.
+    if (!account.password_hash || !account.email) throw Error("SET_PASSWORD_FIRST");
+    delete account.firebase_uid;
+    account.social_providers = [];
+    this.saveAccounts();
   }
 
   async changePassword(accountId, oldPassword, newPassword) {
     const account = this.get(accountId);
     if (!account) throw Error("ACCOUNT_NOT_FOUND");
     validatePassword(newPassword);
-    if (!(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
+    // Accounts created with Google have no password yet; they may set one while signed in.
+    if (account.password_hash && !(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
     account.password_hash = await hashPassword(newPassword);
     // Sign out every other device.
     for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
@@ -152,7 +208,11 @@ class AccountService {
   /** Only what the signed-in player may see about themselves. */
   static privateView(account) {
     if (!account) return null;
-    return { account_id: account.id, email: account.email, display_name: account.display_name, created_at: account.created_at, stats: { ...account.stats } };
+    return {
+      account_id: account.id, email: account.email, display_name: account.display_name, created_at: account.created_at,
+      stats: { ...account.stats },
+      providers: { password: !!account.password_hash, linked: !!account.firebase_uid, social: account.firebase_uid ? [...(account.social_providers || [])] : [] },
+    };
   }
 }
 
