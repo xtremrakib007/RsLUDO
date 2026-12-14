@@ -16,6 +16,10 @@ func build() -> void:
 		_config = MatchConfig.create(ClassicMode.ID, 4)
 		AppState.match_config = _config
 	var mode := ModeRegistry.get_mode(_config.mode_id)
+	# Your seat starts with your profile name, so wins count for you.
+	var you := _config.player_at_seat(_config.owner_seat)
+	if you != null and you.display_name == MatchConfig.default_name(you.seat, you.control_type) and AppState.has_profile():
+		you.display_name = AppState.player_name().substr(0, MAX_NAME_LENGTH)
 	add_header("Game Lobby")
 	var subtitle := UIKit.label("%s  •  %d players  •  Human or Bot" % [mode.title, _config.player_count()], 22, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	content.add_child(subtitle)
@@ -70,7 +74,7 @@ func _player_row(index: int, player: LudoPlayer) -> Control:
 	var fields := VBoxContainer.new()
 	fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fields.add_theme_constant_override("separation", 3)
-	fields.add_child(UIKit.title(player.color_name().to_upper(), 17, player.color()))
+	fields.add_child(UIKit.title(player.color_name().to_upper() + ("  (YOU)" if player.seat == _config.owner_seat else ""), 17, player.color()))
 	var edit := LineEdit.new()
 	edit.custom_minimum_size = Vector2(0, 44)
 	edit.add_theme_font_size_override("font_size", 19)

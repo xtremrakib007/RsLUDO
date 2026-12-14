@@ -18,6 +18,9 @@ var team_mode: bool = false
 var team_by_seat: Dictionary = {0: 0, 1: 1, 2: 0, 3: 1}
 ## When false, a player cannot capture their teammate.
 var friendly_capture: bool = true
+## Seat of the person who owns this device ("you"): their wins count in the
+## profile stats. The first human seat offline; the player's own seat online.
+var owner_seat: int = -1
 
 
 ## Seats used for a player count. Two players sit opposite each other.
@@ -46,6 +49,7 @@ static func create(p_mode_id: String, count: int, bots: int = 0) -> MatchConfig:
 		var is_computer := i >= count - bot_count
 		var control := LudoPlayer.ControlType.COMPUTER if is_computer else LudoPlayer.ControlType.LOCAL_HUMAN
 		config.players.append(LudoPlayer.new(seats[i], default_name(seats[i], control), control))
+	config.owner_seat = seats[0]
 	return config
 
 
@@ -93,6 +97,13 @@ func set_player_control(index: int, control: int) -> bool:
 	player.control_type = control
 	if had_default:
 		player.display_name = default_name(player.seat, control)
+	# "You" must be a human seat: move to the first human when the owner becomes a bot.
+	var owner := player_at_seat(owner_seat)
+	if owner == null or owner.is_bot():
+		for candidate in players:
+			if not candidate.is_bot():
+				owner_seat = candidate.seat
+				break
 	return true
 
 

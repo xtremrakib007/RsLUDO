@@ -31,6 +31,20 @@ var saved_match: Dictionary = {}
 var resume_match: Dictionary = {}
 ## Unix time of the last change to the stats and history (for syncing with the server).
 var profile_saved_at: float = 0.0
+## Set when the board finishes a match; cleared once the result is counted (counted once).
+var last_match_pending: bool = false
+
+## Rewards (see Rewards): coins, match counters, daily bonus, achievements, dice, weekly event.
+var coins: int = 0
+var stats: Dictionary = {}
+var daily_last_day: int = -1
+var daily_streak: int = 0
+var claimed_achievements: Array = []
+var owned_dice: Array = ["classic"]
+var dice_style: String = "classic"
+var event_week: int = -1
+var event_progress: int = 0
+var event_claimed: bool = false
 
 
 func _ready() -> void:
@@ -109,6 +123,7 @@ func profile_cloud_data() -> Dictionary:
 		"games_played": games_played,
 		"games_won": games_won,
 		"match_history": match_history.duplicate(true),
+		"rewards": _rewards_data(),
 	}
 
 
@@ -117,7 +132,7 @@ func profile_cloud_data() -> Dictionary:
 func merge_cloud_profile(remote: Variant) -> bool:
 	if not remote is Dictionary:
 		return false
-	var local_empty := games_played == 0 and match_history.is_empty()
+	var local_empty := games_played == 0 and match_history.is_empty() and coins == 0
 	if float(remote.get("saved_at", 0.0)) <= profile_saved_at and not local_empty:
 		return false
 	avatar_seat = clampi(int(remote.get("avatar_seat", avatar_seat)), 0, BoardLayout.SEAT_COUNT - 1)
@@ -128,6 +143,8 @@ func merge_cloud_profile(remote: Variant) -> bool:
 		for entry in remote.match_history:
 			if entry is Dictionary and match_history.size() < HISTORY_LIMIT:
 				match_history.append(entry)
+	if remote.get("rewards") is Dictionary:
+		_apply_rewards_data(remote.rewards)
 	profile_saved_at = float(remote.get("saved_at", 0.0))
 	_save_profile(false)
 	return true
@@ -135,6 +152,13 @@ func merge_cloud_profile(remote: Variant) -> bool:
 
 func has_profile() -> bool:
 	return not guest_name.is_empty()
+
+
+## Name shown for you: the online account's name when signed in, else the profile name.
+func player_name() -> String:
+	if OnlineService.is_signed_in():
+		return str(OnlineService.account.get("display_name", guest_name))
+	return guest_name if has_profile() else "Guest Player"
 
 
 func create_guest_profile() -> void:
@@ -146,35 +170,199 @@ func save_profile() -> void:
 	_save_profile()
 
 
+## Counts the match the result screen shows, once. "You" is the config's owner
+## seat (your seat online); in Team Up a win by your teammate is your win too.
 func record_completed_match() -> void:
-	if match_config == null or last_ranking.is_empty():
+	if match_config == null or last_ranking.is_empty() or not last_match_pending:
 		return
+	last_match_pending = false
 	var mode := ModeRegistry.get_mode(match_config.mode_id)
 	var winner := match_config.player_at_seat(last_ranking[0])
 	if winner == null:
 		return
-	var won_by_guest := winner.display_name == guest_name
+	var you := match_config.owner_seat
+	var won := winner.seat == you
 	var winner_name := winner.display_name
 	if match_config.team_mode:
 		var winning_team := match_config.team_for_seat(winner.seat)
 		winner_name = "Team %s" % ("A" if winning_team == 0 else "B")
-		for seat in match_config.seats():
-			var teammate := match_config.player_at_seat(seat)
-			if teammate != null and match_config.team_for_seat(seat) == winning_team and teammate.display_name == guest_name:
-				won_by_guest = true
+		won = you >= 0 and match_config.team_for_seat(you) == winning_team
 	games_played += 1
-	if won_by_guest:
+	if won:
 		games_won += 1
+	for key in Rewards.match_stats(match_config.mode_id, match_config.team_mode, last_match_online, won):
+		stats[key] = int(stats.get(key, 0)) + 1
+		_count_event(key)
 	match_history.push_front({
 		"winner": winner_name,
 		"mode": mode.title if mode != null else match_config.mode_id,
 		"players": match_config.player_count(),
 		"date": Time.get_datetime_string_from_system(),
-		"won": winner.display_name == guest_name,
+		"won": won,
+		"online": last_match_online,
 	})
 	while match_history.size() > HISTORY_LIMIT:
 		match_history.pop_back()
 	_save_profile()
+
+
+# --- Rewards ----------------------------------------------------------------
+
+## A counter's value; "games" and "wins" are the overall totals.
+func stat(key: String) -> int:
+	match key:
+		"games":
+			return games_played
+		"wins":
+			return games_won
+	return int(stats.get(key, 0))
+
+
+func can_claim_daily(day: int = Rewards.today()) -> bool:
+	return day != daily_last_day
+
+
+## Coins the daily bonus gives if claimed today.
+func daily_bonus_preview(day: int = Rewards.today()) -> int:
+	return Rewards.daily_coins(Rewards.next_streak(daily_last_day, daily_streak, day))
+
+
+## Claims today's bonus. Returns the coins added (0 when already claimed today).
+func claim_daily(day: int = Rewards.today()) -> int:
+	if not can_claim_daily(day):
+		return 0
+	daily_streak = Rewards.next_streak(daily_last_day, daily_streak, day)
+	daily_last_day = day
+	stats["best_streak"] = maxi(int(stats.get("best_streak", 0)), daily_streak)
+	var amount := Rewards.daily_coins(daily_streak)
+	coins += amount
+	_save_profile()
+	return amount
+
+
+func achievement_progress(entry: Dictionary) -> int:
+	return mini(stat(str(entry.stat)), int(entry.target))
+
+
+func can_claim_achievement(achievement_id: String) -> bool:
+	var entry := Rewards.achievement(achievement_id)
+	return not entry.is_empty() and not (achievement_id in claimed_achievements) and achievement_progress(entry) >= int(entry.target)
+
+
+## Coins for every finished achievement not yet claimed.
+func claimable_count() -> int:
+	var count := 0
+	for entry in Rewards.ACHIEVEMENTS:
+		if can_claim_achievement(entry.id):
+			count += 1
+	if can_claim_event():
+		count += 1
+	return count
+
+
+func claim_achievement(achievement_id: String) -> int:
+	if not can_claim_achievement(achievement_id):
+		return 0
+	claimed_achievements.append(achievement_id)
+	var amount := int(Rewards.achievement(achievement_id).coins)
+	coins += amount
+	_save_profile()
+	return amount
+
+
+## Buys a dice style (if affordable) and uses it. Returns false when it cannot.
+func buy_dice(style_id: String) -> bool:
+	var style := Rewards.dice_style(style_id)
+	if style.id != style_id:
+		return false
+	if not (style_id in owned_dice):
+		if coins < int(style.price):
+			return false
+		coins -= int(style.price)
+		owned_dice.append(style_id)
+	dice_style = style_id
+	_save_profile()
+	return true
+
+
+func dice_colors() -> Array[Color]:
+	var style := Rewards.dice_style(dice_style)
+	return [Color(str(style.body)), Color(str(style.pip))] as Array[Color]
+
+
+## The weekly challenge with its progress: {event, progress, claimed, days_left}.
+func current_event(day: int = Rewards.today()) -> Dictionary:
+	var week := Rewards.week_of(day)
+	var same_week := week == event_week
+	return {
+		"event": Rewards.event_for_week(week),
+		"progress": event_progress if same_week else 0,
+		"claimed": event_claimed if same_week else false,
+		"days_left": Rewards.days_left_in_week(day),
+	}
+
+
+func can_claim_event(day: int = Rewards.today()) -> bool:
+	var info := current_event(day)
+	return not info.claimed and int(info.progress) >= int(info.event.target)
+
+
+func claim_event(day: int = Rewards.today()) -> int:
+	if not can_claim_event(day):
+		return 0
+	event_claimed = true
+	var amount := int(current_event(day).event.coins)
+	coins += amount
+	_save_profile()
+	return amount
+
+
+func _count_event(key: String) -> void:
+	var day := Rewards.today()
+	var week := Rewards.week_of(day)
+	if week != event_week:
+		event_week = week
+		event_progress = 0
+		event_claimed = false
+	if key == str(Rewards.event_for_week(week).stat):
+		event_progress += 1
+
+
+func _rewards_data() -> Dictionary:
+	return {
+		"coins": coins, "stats": stats.duplicate(), "daily_last_day": daily_last_day, "daily_streak": daily_streak,
+		"claimed_achievements": claimed_achievements.duplicate(), "owned_dice": owned_dice.duplicate(), "dice_style": dice_style,
+		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed,
+	}
+
+
+func _apply_rewards_data(data: Dictionary) -> void:
+	coins = maxi(0, int(data.get("coins", 0)))
+	stats.clear()
+	if data.get("stats") is Dictionary:
+		for key in data.stats:
+			stats[str(key)] = maxi(0, int(data.stats[key]))
+	daily_last_day = int(data.get("daily_last_day", -1))
+	daily_streak = maxi(0, int(data.get("daily_streak", 0)))
+	claimed_achievements = _strings(data.get("claimed_achievements"))
+	owned_dice = _strings(data.get("owned_dice"))
+	if not ("classic" in owned_dice):
+		owned_dice.push_front("classic")
+	dice_style = str(data.get("dice_style", "classic"))
+	if not (dice_style in owned_dice):
+		dice_style = "classic"
+	event_week = int(data.get("event_week", -1))
+	event_progress = maxi(0, int(data.get("event_progress", 0)))
+	event_claimed = bool(data.get("event_claimed", false))
+
+
+static func _strings(value: Variant) -> Array:
+	var out: Array = []
+	if value is Array:
+		for item in value:
+			if not (str(item) in out):
+				out.append(str(item))
+	return out
 
 
 func clear_match_history() -> void:
@@ -197,6 +385,8 @@ func _load_profile() -> void:
 			for entry in saved_history:
 				if entry is Dictionary:
 					match_history.append(entry)
+		var saved_rewards: Variant = cfg.get_value("rewards", "data", {})
+		_apply_rewards_data(saved_rewards if saved_rewards is Dictionary else {})
 
 
 ## changed: the stats were changed on this device (not taken from the server).
@@ -210,6 +400,7 @@ func _save_profile(changed: bool = true) -> void:
 	cfg.set_value("stats", "games_won", games_won)
 	cfg.set_value("stats", "match_history", match_history)
 	cfg.set_value("stats", "saved_at", profile_saved_at)
+	cfg.set_value("rewards", "data", _rewards_data())
 	var err := cfg.save(PROFILE_PATH)
 	if err != OK:
 		push_warning("Could not save profile (error %d)." % err)

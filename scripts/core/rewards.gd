@@ -1,0 +1,100 @@
+class_name Rewards
+extends RefCounted
+## Coins, daily bonus, achievements, dice styles and weekly events.
+## Plain data and pure functions; AppState keeps the player's progress.
+
+## Coins for day 1..7 of a daily-bonus streak (then it starts over at day 1's amount).
+const DAILY_COINS := [50, 75, 100, 125, 150, 200, 300]
+
+## stat: a counter from match_stats() (or "best_streak"); target: how many are needed.
+const ACHIEVEMENTS := [
+	{"id": "first_game", "title": "First Roll", "text": "Finish your first match", "stat": "games", "target": 1, "coins": 50},
+	{"id": "first_win", "title": "Winner", "text": "Win a match", "stat": "wins", "target": 1, "coins": 100},
+	{"id": "games_10", "title": "Regular", "text": "Finish 10 matches", "stat": "games", "target": 10, "coins": 150},
+	{"id": "wins_10", "title": "Champion", "text": "Win 10 matches", "stat": "wins", "target": 10, "coins": 300},
+	{"id": "classic_5", "title": "Classic Master", "text": "Win 5 Classic Ludo matches", "stat": "wins_classic", "target": 5, "coins": 200},
+	{"id": "snl_5", "title": "Snake Charmer", "text": "Win 5 Snakes & Ladders matches", "stat": "wins_snakes_ladders", "target": 5, "coins": 200},
+	{"id": "team_3", "title": "Team Player", "text": "Win 3 Team Up matches", "stat": "wins_team", "target": 3, "coins": 200},
+	{"id": "online_1", "title": "Online Debut", "text": "Finish an online match", "stat": "games_online", "target": 1, "coins": 150},
+	{"id": "online_5", "title": "Online Star", "text": "Win 5 online matches", "stat": "wins_online", "target": 5, "coins": 500},
+	{"id": "streak_7", "title": "Loyal Player", "text": "Claim the daily bonus 7 days in a row", "stat": "best_streak", "target": 7, "coins": 300},
+	{"id": "wins_50", "title": "Ludo Legend", "text": "Win 50 matches", "stat": "wins", "target": 50, "coins": 1000},
+]
+
+## Dice looks bought with coins. Colours are body and pips.
+const DICE_STYLES := [
+	{"id": "classic", "title": "Classic", "price": 0, "body": "f5f7ff", "pip": "28345f"},
+	{"id": "gold", "title": "Gold", "price": 500, "body": "ffd65a", "pip": "5a3b00"},
+	{"id": "ruby", "title": "Ruby", "price": 800, "body": "e0435a", "pip": "ffffff"},
+	{"id": "emerald", "title": "Emerald", "price": 800, "body": "2fbf71", "pip": "ffffff"},
+	{"id": "ocean", "title": "Ocean", "price": 800, "body": "2e86de", "pip": "ffffff"},
+	{"id": "midnight", "title": "Midnight", "price": 1500, "body": "1d2140", "pip": "ffd65a"},
+]
+
+## One challenge runs each week (Monday to Sunday), in this order.
+const EVENTS := [
+	{"id": "classic_week", "title": "Classic Week", "text": "Win 3 Classic Ludo matches", "stat": "wins_classic", "target": 3, "coins": 300},
+	{"id": "snake_rush", "title": "Snake Rush", "text": "Finish 5 Snakes & Ladders matches", "stat": "games_snakes_ladders", "target": 5, "coins": 300},
+	{"id": "team_week", "title": "Team Week", "text": "Win 2 Team Up matches", "stat": "wins_team", "target": 2, "coins": 300},
+	{"id": "online_week", "title": "Online Week", "text": "Finish 3 online matches", "stat": "games_online", "target": 3, "coins": 400},
+	{"id": "marathon", "title": "Marathon", "text": "Finish 8 matches of any kind", "stat": "games", "target": 8, "coins": 350},
+]
+
+
+## Days since 1970-01-01 in the device's time zone.
+static func today() -> int:
+	var bias := int(Time.get_time_zone_from_system().get("bias", 0))
+	return floori((Time.get_unix_time_from_system() + bias * 60.0) / 86400.0)
+
+
+## Week number for a day; weeks start on Monday (1970-01-01 was a Thursday).
+static func week_of(day: int) -> int:
+	return floori((day + 3) / 7.0)
+
+
+## Days left in the week, counting today (1 on Sunday).
+static func days_left_in_week(day: int) -> int:
+	return 7 - posmod(day + 3, 7)
+
+
+static func event_for_week(week: int) -> Dictionary:
+	return EVENTS[posmod(week, EVENTS.size())]
+
+
+## Streak after claiming today: consecutive days continue it, a gap restarts it.
+static func next_streak(last_day: int, streak: int, day: int) -> int:
+	return streak + 1 if day - last_day == 1 else 1
+
+
+static func daily_coins(streak: int) -> int:
+	return DAILY_COINS[posmod(maxi(streak, 1) - 1, DAILY_COINS.size())]
+
+
+## Counters a finished match adds one to.
+static func match_stats(mode_id: String, team_mode: bool, online: bool, won: bool) -> Array[String]:
+	var keys: Array[String] = ["games", "games_" + mode_id]
+	if team_mode:
+		keys.append("games_team")
+	if online:
+		keys.append("games_online")
+	if won:
+		keys.append_array(["wins", "wins_" + mode_id] as Array[String])
+		if team_mode:
+			keys.append("wins_team")
+		if online:
+			keys.append("wins_online")
+	return keys
+
+
+static func dice_style(style_id: String) -> Dictionary:
+	for style in DICE_STYLES:
+		if style.id == style_id:
+			return style
+	return DICE_STYLES[0]
+
+
+static func achievement(achievement_id: String) -> Dictionary:
+	for entry in ACHIEVEMENTS:
+		if entry.id == achievement_id:
+			return entry
+	return {}

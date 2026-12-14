@@ -139,3 +139,27 @@ static func ignore_mouse_recursive(node: Node) -> void:
 		if child is Control:
 			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ignore_mouse_recursive(child)
+
+
+## A gold coin picture (drawn, so it does not depend on emoji fonts).
+static func coin_texture(diameter: int = 32) -> Texture2D:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.55, 0.72, 0.86, 0.9])
+	gradient.colors = PackedColorArray([Color("fff3a6"), Color("ffcf3f"), Color("e0a21b"), Color("b87a0e"), Color(0.72, 0.48, 0.05, 0.0)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	texture.width = diameter
+	texture.height = diameter
+	return texture
+
+
+static func coin_icon(diameter: int = 32) -> TextureRect:
+	var rect := TextureRect.new()
+	rect.texture = coin_texture(diameter)
+	rect.custom_minimum_size = Vector2(diameter, diameter)
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect

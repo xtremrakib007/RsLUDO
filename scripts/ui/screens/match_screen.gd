@@ -108,8 +108,9 @@ func _player_panel(seat: int) -> Control:
 func _refresh_panels(current_seat: int, game_over: bool) -> void:
 	var player := _config.player_at_seat(current_seat)
 	# Keep the dice neutral; do not advertise the active seat with turn-colour UI.
-	_dice.body_color = Color("f5f7ff")
-	_dice.pip_color = Color("28345f")
+	var colors := AppState.dice_colors()
+	_dice.body_color = colors[0]
+	_dice.pip_color = colors[1]
 	if current_seat != _dice_seat:
 		_move_dice_to(current_seat)
 	for seat in _panels:
@@ -265,6 +266,7 @@ func _is_online() -> bool:
 
 func _finish_match(ranking: Array[int]) -> void:
 	AppState.last_ranking = ranking
+	AppState.last_match_pending = true
 	AppState.last_match_online = _is_online()
 	AppState.last_match_tournament_id = OnlineService.match_tournament_id if _is_online() else ""
 	await _wait(1.2)
