@@ -319,9 +319,11 @@ func _build_pause_menu() -> void:
 	var restart := UIKit.button("Restart Match", UIKit.ButtonKind.SECONDARY)
 	restart.pressed.connect(SceneRouter.goto.bind(_mode.game_screen))
 	box.add_child(restart)
-	var quit := UIKit.button("Quit to Home", UIKit.ButtonKind.GHOST)
+	var quit := UIKit.button("Save and Quit", UIKit.ButtonKind.GHOST)
 	quit.pressed.connect(SceneRouter.goto.bind("home"))
 	box.add_child(quit)
+	var note := "Saved to your account. Continue it from the home screen on any device." if OnlineService.is_signed_in() else "Your game is saved. Continue it from the home screen."
+	box.add_child(UIKit.label(note, 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 
 func _forfeit_online() -> void:

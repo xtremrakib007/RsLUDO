@@ -13,7 +13,7 @@ const OPEN = 1;
 const RATE_WINDOWS = {
   HELLO: [8, 60_000], CREATE_ROOM: [5, 10 * 60_000], JOIN_ROOM: [8, 60_000], QUICK_MATCH: [8, 60_000],
   REGISTER: [5, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [10, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
-  INVITE_PLAYER: [10, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
+  INVITE_PLAYER: [10, 60_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
   DEFAULT: [40, 10_000],
 };
 const ERROR_TEXT = {
@@ -46,6 +46,8 @@ const ERROR_TEXT = {
   NOT_REGISTERED: "You are not registered in this tournament.",
   TOURNAMENT_NOT_FOUND: "Tournament not found.",
   INVALID_NAME: "Enter a display name.",
+  INVALID_SAVE: "That saved game could not be stored.",
+  SAVE_TOO_LARGE: "That saved game is too large to store.",
   SOCIAL_NOT_CONFIGURED: "Google and other sign-in options are not set up on this server yet.",
   SOCIAL_EMAIL_EXISTS: "An account with this email already exists. Sign in with your password, then link it from the Account screen.",
   SOCIAL_ALREADY_LINKED: "That sign-in is already linked to a different RsLUDO account.",
@@ -58,6 +60,9 @@ const ERROR_TEXT = {
   SIGN_IN_UNAVAILABLE: "Sign-in is not reachable right now. Please try again.",
 };
 const SOCIAL_PENDING_TTL_MS = 10 * 60_000;
+/** Largest cloud save (profile + unfinished offline match) kept per account, in bytes of JSON. */
+const CLOUD_SAVE_MAX = 12 * 1024;
+const CLOUD_SLOTS = ["profile", "match"];
 
 const id = () => crypto.randomUUID();
 const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -103,6 +108,9 @@ function createGameServer(options = {}) {
   const rooms = new Map();
   const rateBuckets = new Map();
   let history = store.load("history", []);
+  // account id -> { profile, match, updated_at }: each signed-in player's saved game and stats.
+  const cloud = new Map(Object.entries(store.load("cloud", {}) || {}));
+  function persistCloud() { store.save("cloud", Object.fromEntries(cloud)); }
   const tournaments = new Map(store.load("tournaments", []).map((t) => [t.id, t]));
   let presenceTimer = null;
 
@@ -119,16 +127,74 @@ function createGameServer(options = {}) {
     return null;
   }
   function newSession(name, accountId = null) {
-    const session = { id: id(), token: crypto.randomBytes(32).toString("hex"), name, account_id: accountId, ws: null, connected: false, room_id: null, seat: null, disconnected_at: clock() };
+    const token = crypto.randomBytes(32).toString("hex");
+    const session = { id: id(), token, token_hash: sha256(token), name, account_id: accountId, ws: null, connected: false, room_id: null, seat: null, disconnected_at: clock() };
     players.set(session.id, session);
-    tokens.set(session.token, session.id);
+    tokens.set(session.token_hash, session.id);
     return session;
   }
   function dropSession(session) {
     players.delete(session.id);
-    tokens.delete(session.token);
+    tokens.delete(session.token_hash);
+  }
+  /** Restored sessions only know their token's hash; give them a fresh token to hand out. */
+  function ensureToken(session) {
+    if (session.token) return;
+    tokens.delete(session.token_hash);
+    session.token = crypto.randomBytes(32).toString("hex");
+    session.token_hash = sha256(session.token);
+    tokens.set(session.token_hash, session.id);
   }
   function persistTournaments() { store.save("tournaments", [...tournaments.values()]); }
+
+  // --- live state (survives restarts) -------------------------------------
+  // Sessions in a room, guests' identities and every open room and match in progress
+  // are written to the store, so a restart or redeploy does not lose games.
+  let lastLive = "";
+  function liveSnapshot() {
+    const roomsOut = [...rooms.values()].map(({ action_results, ...room }) => room);
+    const sessionsOut = [...players.values()].map((p) => ({
+      id: p.id, token_hash: p.token_hash, name: p.name, account_id: p.account_id,
+      room_id: p.room_id, seat: p.seat, disconnected_at: p.connected ? clock() : p.disconnected_at,
+    }));
+    return { version: 1, saved_at: clock(), sessions: sessionsOut, rooms: roomsOut };
+  }
+  function persistLive(force = false) {
+    const snap = liveSnapshot();
+    const key = JSON.stringify({ ...snap, saved_at: 0, sessions: snap.sessions.map(({ disconnected_at, ...s }) => s) });
+    if (!force && key === lastLive) return;
+    lastLive = key;
+    store.save("live", snap);
+  }
+  function restoreLive() {
+    const saved = store.load("live", null);
+    if (!saved || !Array.isArray(saved.sessions) || !Array.isArray(saved.rooms)) return;
+    const now = clock();
+    for (const s of saved.sessions) {
+      if (!s || typeof s.id !== "string" || typeof s.token_hash !== "string") continue;
+      const session = { id: s.id, token: null, token_hash: s.token_hash, name: safeDisplayName(s.name), account_id: s.account_id || null, ws: null, connected: false, room_id: s.room_id || null, seat: s.seat ?? null, disconnected_at: now };
+      if (session.account_id && !accounts.get(session.account_id)) session.account_id = null;
+      players.set(session.id, session);
+      tokens.set(session.token_hash, session.id);
+    }
+    for (const r of saved.rooms) {
+      if (!r || typeof r.id !== "string" || !Array.isArray(r.seats)) continue;
+      const room = { ...r, action_results: new Map() };
+      if (room.status === "PLAYING") {
+        if (!room.state) continue;
+        // Everyone gets a fresh turn timer and the full reconnect grace after downtime.
+        room.turn_deadline = now + TURN_MS;
+        for (const m of room.seats) if (m) m.absent_since = now;
+      }
+      rooms.set(room.id, room);
+    }
+    // Sessions pointing at a room that did not survive are free again.
+    for (const p of players.values()) {
+      const room = rooms.get(p.room_id);
+      if (p.room_id && (!room || !findMember(room, p.id))) { p.room_id = null; p.seat = null; }
+    }
+    lastLive = "";
+  }
 
   // --- presence ----------------------------------------------------------
   function playerStatus(p) {
@@ -234,6 +300,7 @@ function createGameServer(options = {}) {
       if (!p || !p.connected) m.absent_since = clock();
     }
     broadcast(room, { type: "MATCH_STARTED", match_id: room.match_id, sequence: 0 });
+    persistLive(true);
     schedulePresence();
   }
 
@@ -279,6 +346,7 @@ function createGameServer(options = {}) {
       const p = players.get(m.id);
       if (p && p.account_id && p.room_id === room.id) sendTo(p, { type: "ACCOUNT", account: AccountService.privateView(accounts.get(p.account_id)) });
     }
+    persistLive(true);
     if (room.tournament_id) onTournamentMatchDone(room, result);
     schedulePresence();
   }
@@ -360,6 +428,8 @@ function createGameServer(options = {}) {
     for (const t of tournaments.values()) {
       if (t.status !== "IN_PROGRESS") continue;
       for (const round of t.rounds) for (const match of round) if (match.status === "PLAYING") {
+        const room = rooms.get(match.room_id);
+        if (room && room.status === "PLAYING" && room.tournament_id === t.id) continue; // restored with the server
         match.status = "PENDING";
         match.room_id = null;
         t.audit.push({ at: clock(), action: "MATCH_RESTARTED_AFTER_SERVER_RESTART", round: match.round, index: match.index });
@@ -404,6 +474,7 @@ function createGameServer(options = {}) {
     if (changed) { store.save("history", history); accounts.saveAccounts(); }
   }
   function sendAuth(ws, session, token) {
+    ensureToken(session);
     const account = accounts.get(session.account_id);
     send(ws, { type: "AUTH_OK", player_id: session.id, reconnect_token: session.token, session_token: token, account: AccountService.privateView(account) });
     afterIdentity(ws, session);
@@ -455,10 +526,15 @@ function createGameServer(options = {}) {
       } else authError = "SESSION_EXPIRED";
     }
     if (!session && typeof msg.reconnect_token === "string") {
-      const existing = players.get(tokens.get(msg.reconnect_token));
-      if (existing && !existing.account_id) { session = existing; session.name = safeDisplayName(msg.display_name || existing.name); }
+      const existing = players.get(tokens.get(sha256(msg.reconnect_token)));
+      if (existing && !existing.account_id) {
+        session = existing;
+        session.token = msg.reconnect_token;
+        session.name = safeDisplayName(msg.display_name || existing.name);
+      }
     }
     if (!session) session = newSession(safeDisplayName(msg.display_name));
+    ensureToken(session);
     if (session.ws && session.ws !== ws && session.connected) { send(session.ws, { type: "SESSION_REPLACED" }); session.ws.close(); }
     session.ws = ws;
     session.connected = true;
@@ -534,6 +610,31 @@ function createGameServer(options = {}) {
       send(ws, { type: "PROFILE_UPDATED", display_name: name, account: AccountService.privateView(accounts.get(session.account_id)) });
       const room = rooms.get(session.room_id);
       if (room) sendRoom(room); else schedulePresence();
+    },
+    CLOUD_LOAD(ws, session) {
+      if (!session.account_id) throw Error("NOT_SIGNED_IN");
+      send(ws, { type: "CLOUD_DATA", save: cloud.get(session.account_id) || null });
+    },
+    /** Stores the given slots ("profile", "match"); a slot set to null is cleared. */
+    CLOUD_SAVE(ws, session, msg) {
+      if (!session.account_id) throw Error("NOT_SIGNED_IN");
+      const incoming = msg.save;
+      if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) throw Error("INVALID_SAVE");
+      const current = { ...(cloud.get(session.account_id) || {}) };
+      let changed = false;
+      for (const slot of CLOUD_SLOTS) {
+        if (!(slot in incoming)) continue;
+        const value = incoming[slot];
+        if (value !== null && (typeof value !== "object" || Array.isArray(value))) throw Error("INVALID_SAVE");
+        if (value === null) delete current[slot]; else current[slot] = value;
+        changed = true;
+      }
+      if (!changed) throw Error("INVALID_SAVE");
+      current.updated_at = new Date(clock()).toISOString();
+      if (Buffer.byteLength(JSON.stringify(current)) > CLOUD_SAVE_MAX) throw Error("SAVE_TOO_LARGE");
+      cloud.set(session.account_id, current);
+      persistCloud();
+      send(ws, { type: "CLOUD_SAVED", updated_at: current.updated_at, slots: CLOUD_SLOTS.filter((slot) => slot in incoming), request_id: typeof msg.request_id === "string" ? msg.request_id.slice(0, 64) : null });
     },
     ACCOUNT(ws, session) {
       send(ws, { type: "ACCOUNT", account: AccountService.privateView(accounts.get(session.account_id)) });
@@ -840,6 +941,7 @@ function createGameServer(options = {}) {
     }
     for (const [key, bucket] of rateBuckets) if (now - bucket.started_at > 60 * 60_000) rateBuckets.delete(key);
     for (const [key, pending] of socialPending) if (now - pending.created_at > SOCIAL_PENDING_TTL_MS) socialPending.delete(key);
+    persistLive();
   }
 
   // --- admin ---------------------------------------------------------------
@@ -877,10 +979,31 @@ function createGameServer(options = {}) {
     };
   }
 
+  restoreLive();
+  // Tournament rooms whose bracket no longer expects them are not resumed.
+  for (const room of [...rooms.values()]) {
+    if (!room.tournament_id) continue;
+    const t = tournaments.get(room.tournament_id);
+    const match = t && t.status === "IN_PROGRESS" && (t.rounds[room.tournament_round] || [])[room.tournament_match];
+    if (room.status === "PLAYING" && !(match && match.status === "PLAYING" && match.room_id === room.id)) {
+      rooms.delete(room.id);
+      for (const p of players.values()) if (p.room_id === room.id) { p.room_id = null; p.seat = null; }
+    }
+  }
   ensureQuickCup();
   resumeTournamentsAfterRestart();
+  persistLive(true);
 
-  return { connect, tick, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, _internals: { players, rooms, tournaments, accounts, history: () => history } };
+  /** Writes everything to the store now (call before the process exits). */
+  function flush() {
+    persistLive(true);
+    persistTournaments();
+    persistCloud();
+    store.save("history", history);
+    accounts.saveAccounts();
+  }
+
+  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, _internals: { players, rooms, tournaments, accounts, history: () => history } };
 }
 
 module.exports = { createGameServer, safeDisplayName, makeRateLimiter, PROTOCOL_VERSION };

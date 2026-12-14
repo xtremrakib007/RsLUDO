@@ -337,7 +337,7 @@ test("admin HTTP API requires the admin key", async () => {
   }
 });
 
-test("tournament matches restart after a server restart", async () => {
+test("tournament matches continue after a server restart", async () => {
   const store = new MemoryStore();
   const first = setup({ store });
   const a = await signedIn(first.client, "Ann");
@@ -354,4 +354,96 @@ test("tournament matches restart after a server restart", async () => {
   const again = await second.client("?", { session_token: tokenA });
   assert.equal(again.ws.last("RESYNC").room.status, "PLAYING", "player is placed back into the restarted match");
   assert.equal(again.ws.last("RESYNC").room.tournament_name, cup.name);
+  assert.equal(again.ws.last("RESYNC").room.match_id, t.rounds[0][0].match_id, "the same match continues");
+});
+
+test("casual matches and lobbies survive a server restart", async () => {
+  const store = new MemoryStore();
+  const first = setup({ store, rollDie: () => 6 });
+  const a = await first.client("Alice");
+  const b = await first.client("Bob");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  await a.send({ type: "ROLL_REQUEST", action_id: actionId() });
+  const before = a.ws.last("MATCH_EVENT").room;
+  assert.equal(before.state.sequence, 1);
+  const c = await first.client("Cara");
+  await c.send({ type: "CREATE_ROOM", player_count: 4 });
+  const lobbyCode = c.ws.last("ROOM_CREATED").room.code;
+  first.advance(1000); // the regular tick saves the live state
+  const tokenA = a.ws.last("WELCOME").reconnect_token;
+  const tokenB = b.ws.last("WELCOME").reconnect_token;
+  const tokenC = c.ws.last("WELCOME").reconnect_token;
+
+  const second = setup({ store, rollDie: () => 2 });
+  const a2 = await second.client("Alice", { reconnect_token: tokenA });
+  assert.equal(a2.ws.last("WELCOME").player_id, before.players[0].player_id, "same player identity after restart");
+  const resync = a2.ws.last("RESYNC").room;
+  assert.equal(resync.status, "PLAYING");
+  assert.equal(resync.match_id, before.match_id);
+  assert.deepEqual(resync.state.progress, before.state.progress, "board position is kept");
+  assert.equal(resync.turn_ms_left, 30_000, "the turn timer starts fresh after a restart");
+  // Alice rolled a six and has a pawn to move: the match carries on.
+  await a2.send({ type: "MOVE_REQUEST", action_id: actionId(), pawn_index: 0 });
+  assert.equal(a2.ws.last("MATCH_EVENT").sequence, 2);
+  const b2 = await second.client("Bob", { reconnect_token: tokenB });
+  assert.equal(b2.ws.last("RESYNC").room.state.sequence, 2);
+  // The lobby is still there and can be joined by code.
+  const c2 = await second.client("Cara", { reconnect_token: tokenC });
+  assert.equal(c2.ws.last("RESYNC").room.code, lobbyCode);
+  const d = await second.client("Dan");
+  await d.send({ type: "JOIN_ROOM", code: lobbyCode });
+  assert.equal(d.ws.last("ROOM_JOINED")?.room.code ?? d.ws.last("ROOM_SNAPSHOT").room.code, lobbyCode);
+  // A player who never comes back still forfeits after the grace period.
+  b2.conn.close();
+  second.advance(91_000);
+  assert.ok(a2.ws.last("MATCH_COMPLETED"), "match ends when the other player stays away");
+});
+
+test("restored guest sessions do not accept a wrong reconnect token", async () => {
+  const store = new MemoryStore();
+  const first = setup({ store });
+  const a = await first.client("Alice");
+  await a.send({ type: "CREATE_ROOM", player_count: 2 });
+  first.advance(1000);
+  const saved = JSON.stringify(store.data.live);
+  assert.ok(!saved.includes(a.ws.last("WELCOME").reconnect_token), "raw reconnect tokens are not written to disk");
+  const second = setup({ store });
+  const x = await second.client("Mallory", { reconnect_token: "f".repeat(64) });
+  assert.notEqual(x.ws.last("WELCOME").player_id, a.ws.last("WELCOME").player_id);
+  assert.equal(x.ws.last("RESYNC"), null);
+});
+
+test("cloud save keeps a signed-in player's offline game and stats", async () => {
+  const store = new MemoryStore();
+  const first = setup({ store });
+  const guest = await first.client("Guest");
+  await guest.send({ type: "CLOUD_SAVE", save: { match: { mode: "classic" } } });
+  assert.equal(guest.ws.last("ERROR").reason, "NOT_SIGNED_IN");
+  const a = await signedIn(first.client, "Ann");
+  await a.send({ type: "CLOUD_LOAD" });
+  assert.equal(a.ws.last("CLOUD_DATA").save, null);
+  const match = { mode_id: "classic", saved_at: 100, state: { turn_index: 1 } };
+  await a.send({ type: "CLOUD_SAVE", save: { match, profile: { games_played: 3 } } });
+  assert.deepEqual(a.ws.last("CLOUD_SAVED").slots, ["profile", "match"]);
+  await a.send({ type: "CLOUD_SAVE", save: { profile: { games_played: 4 } } });
+  await a.send({ type: "CLOUD_SAVE", save: [] });
+  assert.equal(a.ws.last("ERROR").reason, "INVALID_SAVE");
+  await a.send({ type: "CLOUD_SAVE", save: { match: { blob: "x".repeat(13_000) } } });
+  assert.equal(a.ws.last("ERROR").reason, "SAVE_TOO_LARGE");
+
+  const token = a.ws.last("AUTH_OK").session_token;
+  const second = setup({ store });
+  const again = await second.client("?", { session_token: token });
+  await again.send({ type: "CLOUD_LOAD" });
+  const save = again.ws.last("CLOUD_DATA").save;
+  assert.deepEqual(save.match, match, "unfinished game survives a restart");
+  assert.equal(save.profile.games_played, 4);
+  await again.send({ type: "CLOUD_SAVE", save: { match: null } });
+  await again.send({ type: "CLOUD_LOAD" });
+  assert.equal(again.ws.last("CLOUD_DATA").save.match, undefined, "finished game is cleared");
+  // Another account sees nothing of it.
+  const other = await signedIn(second.client, "Ben");
+  await other.send({ type: "CLOUD_LOAD" });
+  assert.equal(other.ws.last("CLOUD_DATA").save, null);
 });

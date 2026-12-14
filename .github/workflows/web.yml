@@ -51,6 +51,11 @@ jobs:
           unzip -j -o /tmp/templates.tpz templates/web_nothreads_release.zip templates/web_nothreads_debug.zip templates/version.txt -d "$TEMPLATES_DIR"
           rm /tmp/templates.tpz
 
+      - name: Build in the online server address
+        env:
+          RSLUDO_SERVER_URL: ${{ vars.RSLUDO_SERVER_URL }}
+        run: tools/set_server_url.sh project.godot
+
       - name: Import project
         run: timeout 300 /tmp/godot/godot --headless --path . --import
 

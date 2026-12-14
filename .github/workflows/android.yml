@@ -76,6 +76,11 @@ jobs:
           SETTINGS
           cat ~/.config/godot/editor_settings-4.4.tres
 
+      - name: Build in the online server address
+        env:
+          RSLUDO_SERVER_URL: ${{ vars.RSLUDO_SERVER_URL }}
+        run: tools/set_server_url.sh project.godot
+
       - name: Import project
         run: timeout 300 /tmp/godot/godot --headless --path . --import
 

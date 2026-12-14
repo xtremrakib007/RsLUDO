@@ -9,11 +9,15 @@ signal account_changed(account: Dictionary)
 signal presence_changed(online_count: int, players: Array)
 ## Browser sign-in (Google and others via Firebase): "browser" (waiting), "done" or "failed".
 signal social_sign_in_changed(status: String)
+## The signed-in account's saved game or stats were loaded from the server.
+signal cloud_synced(changed: bool)
 
 const PROFILE_PATH := "user://online_profile.cfg"
 const MAX_RECONNECT_ATTEMPTS := 6
 const SOCIAL_POLL_MS := 3000
 const SOCIAL_TIMEOUT_MS := 10 * 60 * 1000
+## Saved games are sent to the server at most this often (every turn would be too many requests).
+const CLOUD_SAVE_INTERVAL_MS := 4000
 ## Human-readable text for server error codes.
 const ERROR_TEXT := {
 	"INVALID_CREDENTIALS": "Email or password is incorrect.",
@@ -63,10 +67,23 @@ var social_url := ""
 var _social_poll_secret := ""
 var _social_started_ms := -1
 var _social_next_poll_ms := -1
+## True once the account's cloud save was loaded and merged this connection;
+## local changes are only uploaded after that, so a newer copy is never overwritten.
+var cloud_ready := false
+## Slots ("match", "profile") changed on this device and not yet on the server.
+var _cloud_dirty: Dictionary = {}
+var _cloud_next_ms := 0
+## Last known: this device was in an online room (reconnect at launch to continue).
+var _was_in_room := false
 
 
 func _ready() -> void:
 	_load_profile()
+	AppState.progress_saved.connect(_on_progress_saved)
+	# Signed-in players and players with a match in progress reconnect at launch,
+	# so their saved game, stats, tournaments and online match carry on.
+	if not _server_url.is_empty() and (not _session_token.is_empty() or _was_in_room):
+		call_deferred("ensure_connected")
 
 
 func _notification(what: int) -> void:
@@ -79,6 +96,7 @@ func _notification(what: int) -> void:
 
 func _process(_delta: float) -> void:
 	_poll_social()
+	_flush_cloud()
 	for old in _closing_sockets.duplicate():
 		old.poll()
 		if old.get_ready_state() == WebSocketPeer.STATE_CLOSED:
@@ -103,7 +121,8 @@ func _process(_delta: float) -> void:
 		_hello_sent = false
 		var was_connected := _connected_once
 		_connected_once = false
-		if _want_connection and _retry_attempt < MAX_RECONNECT_ATTEMPTS:
+		# During an online match keep trying: the server may be restarting and keeps the match.
+		if _want_connection and (_retry_attempt < MAX_RECONNECT_ATTEMPTS or active_match):
 			_retry_attempt += 1
 			_retry_at_ms = Time.get_ticks_msec() + mini(1000 * (1 << (_retry_attempt - 1)), 15000)
 			connection_changed.emit(false, "Connection lost. Reconnecting (attempt %d)..." % _retry_attempt)
@@ -132,6 +151,9 @@ func _handle(message: Dictionary) -> void:
 			connection_changed.emit(true, "Connected to RsLUDO online.")
 			if is_social_sign_in_pending():
 				_social_next_poll_ms = 0
+			_start_cloud_sync()
+			# The server follows WELCOME with RESYNC when this player is still in a room.
+			_set_in_room(false)
 		"AUTH_OK":
 			player_id = str(message.get("player_id", player_id))
 			_reconnect_token = str(message.get("reconnect_token", _reconnect_token))
@@ -139,6 +161,7 @@ func _handle(message: Dictionary) -> void:
 			_set_account(message.get("account"))
 			_save_profile()
 			_finish_social("done")
+			_start_cloud_sync()
 		"SOCIAL_SIGN_IN_URL":
 			social_state = str(message.get("state", ""))
 			_social_poll_secret = str(message.get("poll_secret", ""))
@@ -156,8 +179,11 @@ func _handle(message: Dictionary) -> void:
 				_finish_social("failed")
 		"LOGGED_OUT":
 			_session_token = ""
+			cloud_ready = false
 			_set_account(null)
 			_save_profile()
+		"CLOUD_DATA":
+			_merge_cloud(message.get("save"))
 		"ACCOUNT", "PROFILE_UPDATED":
 			if message.get("account") is Dictionary:
 				_set_account(message.account)
@@ -178,11 +204,16 @@ func _handle(message: Dictionary) -> void:
 		"RESYNC":
 			if str(room_snapshot.get("status", "")) == "PLAYING" and not active_match:
 				enter_match(room_snapshot)
+			_set_in_room(str(room_snapshot.get("status", "")) in ["LOBBY", "PLAYING"])
+		"ROOM_CREATED", "ROOM_SNAPSHOT":
+			_set_in_room(str(room_snapshot.get("status", "")) in ["LOBBY", "PLAYING"])
 		"MATCH_COMPLETED":
 			active_match = false
+			_set_in_room(false)
 		"LEFT_ROOM", "ROOM_CLOSED":
 			room_snapshot = {}
 			active_match = false
+			_set_in_room(false)
 	message_received.emit(message)
 
 
@@ -336,6 +367,7 @@ func move_pawn(pawn_index: int) -> void: _send({"type": "MOVE_REQUEST", "action_
 func leave_room() -> void: _send({"type": "LEAVE_ROOM"})
 func forfeit() -> void:
 	active_match = false
+	_set_in_room(false)
 	_send({"type": "FORFEIT"})
 func rematch() -> void: _send({"type": "REMATCH"})
 
@@ -386,6 +418,66 @@ func _send(message: Dictionary) -> void:
 	_socket.send_text(JSON.stringify(message))
 
 
+# --- Cloud save ------------------------------------------------------------
+# A signed-in player's unfinished offline match and stats are kept on the server,
+# so they are not lost with the phone and continue on any device.
+
+func _start_cloud_sync() -> void:
+	cloud_ready = false
+	if is_signed_in():
+		_send({"type": "CLOUD_LOAD"})
+
+
+func _merge_cloud(save: Variant) -> void:
+	var remote: Dictionary = save if save is Dictionary else {}
+	var changed := false
+	if AppState.merge_cloud_match(remote.get("match")):
+		changed = true
+		_cloud_dirty.erase("match")
+	elif not AppState.saved_match.is_empty():
+		_cloud_dirty["match"] = true
+	if AppState.merge_cloud_profile(remote.get("profile")):
+		changed = true
+		_cloud_dirty.erase("profile")
+	elif AppState.profile_saved_at > float((remote.get("profile", {}) if remote.get("profile") is Dictionary else {}).get("saved_at", 0.0)):
+		_cloud_dirty["profile"] = true
+	cloud_ready = true
+	_cloud_next_ms = 0
+	cloud_synced.emit(changed)
+
+
+func _on_progress_saved(slot: String) -> void:
+	_cloud_dirty[slot] = true
+
+
+## Sends changed slots once the account's copy was merged, at most every few seconds.
+func _flush_cloud() -> void:
+	if _cloud_dirty.is_empty() or not cloud_ready or not is_signed_in() or not is_connected_to_server():
+		return
+	if Time.get_ticks_msec() < _cloud_next_ms:
+		return
+	var save := {}
+	if _cloud_dirty.has("match"):
+		save["match"] = AppState.saved_match.duplicate(true)
+	if _cloud_dirty.has("profile"):
+		save["profile"] = AppState.profile_cloud_data()
+	_cloud_dirty.clear()
+	_cloud_next_ms = Time.get_ticks_msec() + CLOUD_SAVE_INTERVAL_MS
+	_send({"type": "CLOUD_SAVE", "save": save})
+
+
+## True when there are local changes the server does not have yet.
+func has_unsynced_progress() -> bool:
+	return not _cloud_dirty.is_empty()
+
+
+func _set_in_room(value: bool) -> void:
+	if _was_in_room == value:
+		return
+	_was_in_room = value
+	_save_profile()
+
+
 # --- Matches ---------------------------------------------------------------
 
 ## Builds the local match setup from a server room and opens the board.
@@ -409,8 +501,10 @@ func enter_match(room: Dictionary) -> bool:
 	if local_seat < 0:
 		return false
 	AppState.match_config = config
+	AppState.resume_match = {}
 	room_snapshot = room
 	active_match = true
+	_set_in_room(true)
 	match_tournament_id = str(room.get("tournament_id", "")) if room.get("tournament_id") != null else ""
 	SceneRouter.goto("game")
 	return true
@@ -425,6 +519,7 @@ func _load_profile() -> void:
 		_session_token = str(cfg.get_value("online", "session_token", ""))
 		_server_url = str(cfg.get_value("online", "server_url", ""))
 		_display_name = str(cfg.get_value("online", "display_name", "Guest"))
+		_was_in_room = bool(cfg.get_value("online", "in_room", false))
 	if _server_url.is_empty():
 		_server_url = str(ProjectSettings.get_setting("rsludo/online/server_url", ""))
 
@@ -435,4 +530,5 @@ func _save_profile() -> void:
 	cfg.set_value("online", "session_token", _session_token)
 	cfg.set_value("online", "server_url", _server_url)
 	cfg.set_value("online", "display_name", _display_name)
+	cfg.set_value("online", "in_room", _was_in_room)
 	cfg.save(PROFILE_PATH)

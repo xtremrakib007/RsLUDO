@@ -13,7 +13,7 @@ npm test
 npm start
 ```
 
-The WebSocket endpoint is `ws://localhost:8787`. Set `PORT` and `RSLUDO_DATA_DIR` to configure the listener and durable JSON storage directory. Put the service behind HTTPS/WSS at deployment; never expose a plain WebSocket endpoint on the public internet.
+The WebSocket endpoint is `ws://localhost:8787`. To build the address into the app, set the repository variable `RSLUDO_SERVER_URL` (GitHub: Settings → Secrets and variables → Actions → Variables) to e.g. `wss://ludo.example.com`; the web, APK and Play builds then connect without players typing it. The web version served over HTTPS can only use a `wss://` address. Set `PORT` and `RSLUDO_DATA_DIR` to configure the listener and durable JSON storage directory. Put the service behind HTTPS/WSS at deployment; never expose a plain WebSocket endpoint on the public internet.
 
 ## Docker
 
@@ -29,7 +29,7 @@ Use a persistent volume. Back up the data directory. For multi-instance producti
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `8787` | Listener port |
-| `RSLUDO_DATA_DIR` | `server/data` | Durable JSON storage (accounts, sessions, match history, tournaments) |
+| `RSLUDO_DATA_DIR` | `server/data` | Durable JSON storage: accounts, sessions, match history, tournaments, rooms and matches in progress, players' cloud saves. Must be on a persistent disk (a Docker volume or your host's persistent disk), or everything is lost on redeploy |
 | `RSLUDO_TURN_SECONDS` | `30` | Turn timer; an idle player's turn is played automatically |
 | `RSLUDO_AUTO_TOURNAMENTS` | on | Keep an open 4-player "Quick Cup" that starts when full (`0` to disable) |
 | `RSLUDO_ADMIN_KEY` | unset | Enables the admin API (at least 16 characters). Keep it secret |
@@ -66,6 +66,8 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 
 **Rooms and matches:** `CREATE_ROOM`, `JOIN_ROOM`, `QUICK_MATCH` (starts automatically when full), `SET_READY`, `START_MATCH`, `ROLL_REQUEST`, `MOVE_REQUEST`, `RESYNC_REQUEST`, `LEAVE_ROOM` / `FORFEIT` (leaving a running match forfeits the seat), `REMATCH` (reopens a finished casual room).
 
+**Cloud save (signed-in players):** `CLOUD_LOAD` → `CLOUD_DATA {save}`; `CLOUD_SAVE {save:{match?, profile?}}` → `CLOUD_SAVED`. `match` is the player's unfinished offline match and `profile` their offline stats and history, each with the app's `saved_at` time; a slot set to `null` is cleared. At most 12 KB per account. The app uploads after each turn (at most every few seconds) and keeps whichever copy is newer, so a game started on one phone can be continued on another.
+
 **Tournaments:** `TOURNAMENT_LIST`, `TOURNAMENT_DETAIL {tournament_id}`, `TOURNAMENT_REGISTER`, `TOURNAMENT_WITHDRAW` → `TOURNAMENT_UPDATE`. Entering requires a signed-in account; a registered player cannot join casual rooms until they withdraw or are eliminated.
 
 The client never supplies a dice result, destination, capture list, ranking or winner.
@@ -92,10 +94,11 @@ Account rules:
 - **Turn timer:** after `RSLUDO_TURN_SECONDS` the server plays the turn (roll, or move the most advanced legal pawn). A player idle for more than 3 turns in a row forfeits.
 - **Disconnects:** a player can reconnect to the same seat within 90 seconds; after that the seat is forfeited so the match can finish.
 - **Forfeits:** a forfeited player ranks below everyone still racing. When only one player remains, they win.
+- **Restarts and redeploys:** open rooms, matches in progress (board, turn and players) and guest identities are saved to `live-state.json` every second, at every match start and end, and on `SIGTERM`/`SIGINT`. After a restart the apps reconnect by themselves and the match carries on; each player gets a fresh turn timer and the full 90-second reconnect grace.
 
 ## Tournaments
 
-Free-entry single-elimination cups for 2-player Classic Ludo, with 4, 8 or 16 slots. Seeding is random and recorded; byes go to the first seeds. Each bracket match is a normal server-authoritative room, created automatically, and the verified winner advances. Results and an audit trail are stored in `tournaments.json`; champions and tournament counts appear on the leaderboard. A scheduled tournament starts at its start time with at least two players, otherwise it is cancelled. If the server restarts during a tournament, matches that were in progress are replayed from the start.
+Free-entry single-elimination cups for 2-player Classic Ludo, with 4, 8 or 16 slots. Seeding is random and recorded; byes go to the first seeds. Each bracket match is a normal server-authoritative room, created automatically, and the verified winner advances. Results and an audit trail are stored in `tournaments.json`; champions and tournament counts appear on the leaderboard. A scheduled tournament starts at its start time with at least two players, otherwise it is cancelled. If the server restarts during a tournament, matches in progress continue where they were.
 
 Admin API (requires `Authorization: Bearer $RSLUDO_ADMIN_KEY`):
 
@@ -110,7 +113,7 @@ curl -X POST https://HOST/admin/tournaments/ID/cancel -H "Authorization: Bearer 
 
 - Classic Ludo, 2 or 4 players. Tournaments use 2-player matches.
 - Sign-in is email and password, or Firebase Authentication (Google by default; Facebook, Microsoft and phone once enabled). Password reset by email needs an email-sending provider and is not included yet.
-- One server process with JSON storage. In-memory rooms are lost on restart (tournament matches are replayed). Use a transactional database and shared pub/sub before running several instances.
+- One server process with JSON storage (rooms and matches survive restarts). Use a transactional database and shared pub/sub before running several instances.
 - No entry fees, prizes, chat, voice, spectators or Snakes & Ladders online.
 
 Do not enable paid tournaments until the separate legal, store-policy, payment-provider and admin approval gates in `docs/ONLINE_TOURNAMENT_PRD.md` are met.

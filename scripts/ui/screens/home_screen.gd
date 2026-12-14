@@ -3,11 +3,18 @@ extends BaseScreen
 
 const EXIT_CONFIRM_MS := 2000
 var _last_back_ms: int = -EXIT_CONFIRM_MS
+var _name_label: Label
+var _account_label: Label
+## Holds the "Continue your game" card when an unfinished offline match is saved.
+var _continue_box: VBoxContainer
 
 
 func build() -> void:
 	content.add_theme_constant_override("separation", 18)
 	content.add_child(_top_bar())
+	_continue_box = VBoxContainer.new()
+	content.add_child(_continue_box)
+	_refresh_continue()
 	content.add_child(_hero_panel())
 	content.add_child(_section_title("PLAY WITH FRIENDS"))
 	var social := GridContainer.new()
@@ -52,6 +59,50 @@ func build() -> void:
 		button.pressed.connect(SceneRouter.goto.bind(item.to_lower()))
 		footer.add_child(button)
 	content.add_child(footer)
+	OnlineService.account_changed.connect(_on_account_changed)
+	OnlineService.cloud_synced.connect(_on_cloud_synced)
+
+
+func _on_account_changed(_account: Dictionary) -> void:
+	_refresh_identity()
+
+
+func _on_cloud_synced(_changed: bool) -> void:
+	_refresh_continue()
+
+
+## Shows the saved offline match, if any, with a button to carry on playing it.
+func _refresh_continue() -> void:
+	for child in _continue_box.get_children():
+		child.queue_free()
+	if not AppState.has_saved_match():
+		return
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("173b79"), 22, Color("ffdb76"), 2, 14))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	panel.add_child(row)
+	var texts := VBoxContainer.new()
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.alignment = BoxContainer.ALIGNMENT_CENTER
+	texts.add_child(UIKit.title("Continue your game", 20, Color("ffe17a")))
+	texts.add_child(UIKit.label(MatchSave.describe(AppState.saved_match), 15, Color("d8eaff"), HORIZONTAL_ALIGNMENT_LEFT, true))
+	row.add_child(texts)
+	var resume := UIKit.button("CONTINUE", UIKit.ButtonKind.PRIMARY, 58)
+	resume.custom_minimum_size.x = 150
+	resume.pressed.connect(func() -> void: AppState.continue_saved_match())
+	row.add_child(resume)
+	_continue_box.add_child(panel)
+
+
+func _refresh_identity() -> void:
+	if _name_label == null:
+		return
+	var display_name: String = AppState.guest_name if AppState.has_profile() else "Guest Player"
+	if OnlineService.is_signed_in():
+		display_name = str(OnlineService.account.get("display_name", display_name))
+	_name_label.text = display_name
+	_account_label.text = "Signed in - progress saved to your account" if OnlineService.is_signed_in() else "Ready for a match?"
 
 
 func _top_bar() -> Control:
@@ -66,9 +117,13 @@ func _top_bar() -> Control:
 	var identity := VBoxContainer.new()
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.alignment = BoxContainer.ALIGNMENT_CENTER
-	var display_name: String = AppState.guest_name if AppState.has_profile() else "Guest Player"
-	identity.add_child(UIKit.title(display_name, 22))
-	identity.add_child(UIKit.label("Signed in online" if OnlineService.is_signed_in() else "Ready for a match?", 15, Palette.TEXT_MUTED))
+	_name_label = UIKit.title("", 22)
+	_name_label.clip_text = true
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	identity.add_child(_name_label)
+	_account_label = UIKit.label("", 15, Palette.TEXT_MUTED)
+	identity.add_child(_account_label)
+	_refresh_identity()
 	row.add_child(identity)
 	var settings := UIKit.button("⚙", UIKit.ButtonKind.SECONDARY, 54)
 	settings.custom_minimum_size.x = 54

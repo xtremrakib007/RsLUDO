@@ -32,4 +32,7 @@ func _spin_dice(t: float) -> void:
 
 
 func _finish() -> void:
+	# An online match resumed while the logo played has already opened its board.
+	if OnlineService.active_match:
+		return
 	SceneRouter.goto("home" if AppState.has_profile() else "welcome")

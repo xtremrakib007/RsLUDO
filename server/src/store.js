@@ -13,6 +13,8 @@ class JsonStore {
       sessions: "sessions.json",
       history: "match-history.json",
       tournaments: "tournaments.json",
+      live: "live-state.json",
+      cloud: "cloud-saves.json",
     };
   }
 
