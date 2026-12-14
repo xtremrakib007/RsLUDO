@@ -335,14 +335,17 @@ func test_tournament_screen_renders_a_bracket() -> void:
 	await tree.process_frame
 
 
-func test_account_screen_offers_google_sign_in() -> void:
+func test_account_screen_offers_social_sign_in() -> void:
 	var scene: PackedScene = load(SceneRouterScript.SCREENS["account"])
 	var screen := scene.instantiate()
 	tree.root.add_child(screen)
 	await tree.process_frame
-	var google: Button = screen.get("_google_button")
-	assert_not_null(google, "Continue with Google button exists")
-	assert_true(google.disabled, "disabled until a server with Google sign-in is connected")
-	assert_false((screen.get("_google_pending") as Control).visible, "no pending Google sign-in by default")
+	var social: Button = screen.get("_social_button")
+	assert_not_null(social, "Continue with Google button exists")
+	assert_true(social.disabled, "disabled until a server with Google sign-in is connected")
+	assert_false((screen.get("_social_pending") as Control).visible, "no pending sign-in by default")
+	var script: GDScript = load("res://scripts/ui/screens/account_screen.gd")
+	assert_eq(script.providers_phrase(["google"]), "Google")
+	assert_eq(script.providers_phrase(["google", "facebook", "phone"]), "Google, Facebook or Phone")
 	screen.queue_free()
 	await tree.process_frame

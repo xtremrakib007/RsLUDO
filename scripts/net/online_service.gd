@@ -7,13 +7,13 @@ signal connection_changed(connected: bool, detail: String)
 signal message_received(message: Dictionary)
 signal account_changed(account: Dictionary)
 signal presence_changed(online_count: int, players: Array)
-## Google sign-in progress: "browser" (waiting for the browser), "done" or "failed".
-signal google_sign_in_changed(status: String)
+## Browser sign-in (Google and others via Firebase): "browser" (waiting), "done" or "failed".
+signal social_sign_in_changed(status: String)
 
 const PROFILE_PATH := "user://online_profile.cfg"
 const MAX_RECONNECT_ATTEMPTS := 6
-const GOOGLE_POLL_MS := 3000
-const GOOGLE_TIMEOUT_MS := 10 * 60 * 1000
+const SOCIAL_POLL_MS := 3000
+const SOCIAL_TIMEOUT_MS := 10 * 60 * 1000
 ## Human-readable text for server error codes.
 const ERROR_TEXT := {
 	"INVALID_CREDENTIALS": "Email or password is incorrect.",
@@ -54,15 +54,15 @@ var online_players: Array = []
 var pending_invite: Dictionary = {}
 ## Tournament of the match being played (empty for casual matches).
 var match_tournament_id := ""
-## True when the connected server offers Google sign-in.
-var google_available := false
-## Google sign-in waiting for the browser: its state, URL and start time.
-var google_state := ""
-var google_url := ""
-## Secret the server gave only to this app, needed to collect the Google result.
-var _google_poll_secret := ""
-var _google_started_ms := -1
-var _google_next_poll_ms := -1
+## Sign-in options the connected server offers in the browser (e.g. ["google", "phone"]).
+var social_providers: Array = []
+## Browser sign-in waiting to finish: its state, URL and start time.
+var social_state := ""
+var social_url := ""
+## Secret the server gave only to this app, needed to collect the sign-in result.
+var _social_poll_secret := ""
+var _social_started_ms := -1
+var _social_next_poll_ms := -1
 
 
 func _ready() -> void:
@@ -70,15 +70,15 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	# Returning from the browser: collect the Google result straight away.
+	# Returning from the browser: collect the sign-in result straight away.
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
-		if is_google_sign_in_pending():
-			_google_next_poll_ms = 0
+		if is_social_sign_in_pending():
+			_social_next_poll_ms = 0
 			ensure_connected()
 
 
 func _process(_delta: float) -> void:
-	_poll_google()
+	_poll_social()
 	for old in _closing_sockets.duplicate():
 		old.poll()
 		if old.get_ready_state() == WebSocketPeer.STATE_CLOSED:
@@ -128,32 +128,32 @@ func _handle(message: Dictionary) -> void:
 			_save_profile()
 			_connected_once = true
 			_retry_attempt = 0
-			google_available = bool(message.get("google_sign_in", false))
+			social_providers = message.get("social_sign_in", []) if message.get("social_sign_in") is Array else []
 			connection_changed.emit(true, "Connected to RsLUDO online.")
-			if is_google_sign_in_pending():
-				_google_next_poll_ms = 0
+			if is_social_sign_in_pending():
+				_social_next_poll_ms = 0
 		"AUTH_OK":
 			player_id = str(message.get("player_id", player_id))
 			_reconnect_token = str(message.get("reconnect_token", _reconnect_token))
 			_session_token = str(message.get("session_token", ""))
 			_set_account(message.get("account"))
 			_save_profile()
-			_finish_google("done")
-		"GOOGLE_SIGN_IN_URL":
-			google_state = str(message.get("state", ""))
-			_google_poll_secret = str(message.get("poll_secret", ""))
-			google_url = str(message.get("url", ""))
-			_google_started_ms = Time.get_ticks_msec()
-			_google_next_poll_ms = Time.get_ticks_msec() + GOOGLE_POLL_MS
-			open_google_page()
-			google_sign_in_changed.emit("browser")
-		"GOOGLE_LINKED":
+			_finish_social("done")
+		"SOCIAL_SIGN_IN_URL":
+			social_state = str(message.get("state", ""))
+			_social_poll_secret = str(message.get("poll_secret", ""))
+			social_url = str(message.get("url", ""))
+			_social_started_ms = Time.get_ticks_msec()
+			_social_next_poll_ms = Time.get_ticks_msec() + SOCIAL_POLL_MS
+			open_sign_in_page()
+			social_sign_in_changed.emit("browser")
+		"SOCIAL_LINKED":
 			_set_account(message.get("account"))
-			_finish_google("done")
+			_finish_social("done")
 		"ERROR":
 			var reason := str(message.get("reason", ""))
-			if is_google_sign_in_pending() and (reason.begins_with("GOOGLE") or str(message.get("request", "")).begins_with("GOOGLE")):
-				_finish_google("failed")
+			if is_social_sign_in_pending() and (reason.begins_with("SOCIAL") or str(message.get("request", "")).begins_with("SOCIAL")):
+				_finish_social("failed")
 		"LOGGED_OUT":
 			_session_token = ""
 			_set_account(null)
@@ -294,19 +294,22 @@ func update_display_name(name: String) -> void:
 	_send({"type": "UPDATE_PROFILE", "display_name": name.strip_edges()})
 func request_account() -> void: _send({"type": "ACCOUNT"})
 
-## Starts Google sign-in (or links Google to the signed-in account). The server
-## replies with a URL that opens in the system browser.
-func google_sign_in(link: bool = false) -> void:
-	_send({"type": "GOOGLE_SIGN_IN_START", "link": link})
-func unlink_google() -> void: _send({"type": "UNLINK_GOOGLE"})
-func cancel_google_sign_in() -> void:
-	_finish_google("failed")
-func is_google_sign_in_pending() -> bool:
-	return not google_state.is_empty()
-## Opens (or re-opens) the Google page. On the web this must follow a tap to avoid pop-up blocking.
-func open_google_page() -> void:
-	if not google_url.is_empty():
-		OS.shell_open(google_url)
+## Starts sign-in with Google (or Facebook, Microsoft, phone, as the server offers)
+## through Firebase, or links it to the signed-in account. The server replies with
+## the URL of its sign-in page, which opens in the system browser.
+func social_sign_in(link: bool = false) -> void:
+	_send({"type": "SOCIAL_SIGN_IN_START", "link": link})
+func unlink_social() -> void: _send({"type": "UNLINK_SOCIAL"})
+func cancel_social_sign_in() -> void:
+	_finish_social("failed")
+func is_social_sign_in_pending() -> bool:
+	return not social_state.is_empty()
+func has_social_sign_in() -> bool:
+	return not social_providers.is_empty()
+## Opens (or re-opens) the sign-in page. On the web this must follow a tap to avoid pop-up blocking.
+func open_sign_in_page() -> void:
+	if not social_url.is_empty():
+		OS.shell_open(social_url)
 func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
 func request_leaderboard() -> void: _send({"type": "LEADERBOARD"})
 func request_history() -> void: _send({"type": "MY_HISTORY"})
@@ -342,26 +345,26 @@ func tournament_register(tournament_id: String) -> void: _send({"type": "TOURNAM
 func tournament_withdraw(tournament_id: String) -> void: _send({"type": "TOURNAMENT_WITHDRAW", "tournament_id": tournament_id})
 
 
-func _poll_google() -> void:
-	if google_state.is_empty() or _google_next_poll_ms < 0 or Time.get_ticks_msec() < _google_next_poll_ms:
+func _poll_social() -> void:
+	if social_state.is_empty() or _social_next_poll_ms < 0 or Time.get_ticks_msec() < _social_next_poll_ms:
 		return
-	if Time.get_ticks_msec() - _google_started_ms > GOOGLE_TIMEOUT_MS:
-		_finish_google("failed")
+	if Time.get_ticks_msec() - _social_started_ms > SOCIAL_TIMEOUT_MS:
+		_finish_social("failed")
 		return
-	_google_next_poll_ms = Time.get_ticks_msec() + GOOGLE_POLL_MS
+	_social_next_poll_ms = Time.get_ticks_msec() + SOCIAL_POLL_MS
 	if is_connected_to_server():
-		_send({"type": "GOOGLE_SIGN_IN_POLL", "state": google_state, "poll_secret": _google_poll_secret})
+		_send({"type": "SOCIAL_SIGN_IN_POLL", "state": social_state, "poll_secret": _social_poll_secret})
 
 
-func _finish_google(status: String) -> void:
-	if google_state.is_empty():
+func _finish_social(status: String) -> void:
+	if social_state.is_empty():
 		return
-	google_state = ""
-	google_url = ""
-	_google_poll_secret = ""
-	_google_started_ms = -1
-	_google_next_poll_ms = -1
-	google_sign_in_changed.emit(status)
+	social_state = ""
+	social_url = ""
+	_social_poll_secret = ""
+	_social_started_ms = -1
+	_social_next_poll_ms = -1
+	social_sign_in_changed.emit(status)
 
 
 ## Text to show for an ERROR message from the server.

@@ -52,53 +52,7 @@ class AccountService {
   saveSessions() { this.store.save("sessions", this.sessions); }
 
   get(id) { return this.byId.get(id) || null; }
-  findByEmail(email) { return this.accounts.find((a) => a.email === email) || null; }
-  findByGoogle(sub) { return this.accounts.find((a) => a.google_sub === sub) || null; }
-
-  /**
-   * Resolves verified Google claims to an account.
-   * - A known Google identity signs in to its account.
-   * - With `linkAccountId` (a signed-in player asked to link), the identity is attached to that account.
-   * - Otherwise a new account is created, unless the email already belongs to an account:
-   *   then the player must sign in with their password and link Google explicitly.
-   */
-  signInWithGoogle(claims, linkAccountId = null) {
-    const sub = String(claims.sub);
-    const known = this.findByGoogle(sub);
-    if (linkAccountId) {
-      const target = this.get(linkAccountId);
-      if (!target) throw Error("ACCOUNT_NOT_FOUND");
-      if (known && known.id !== target.id) throw Error("GOOGLE_ALREADY_LINKED");
-      if (target.google_sub && target.google_sub !== sub) throw Error("GOOGLE_ALREADY_LINKED");
-      target.google_sub = sub;
-      this.saveAccounts();
-      return { account: target, created: false, linked: true };
-    }
-    if (known) return { account: known, created: false, linked: false };
-    if (claims.email_verified !== true || typeof claims.email !== "string") throw Error("GOOGLE_EMAIL_UNVERIFIED");
-    const email = normalizeEmail(claims.email);
-    if (this.findByEmail(email)) throw Error("GOOGLE_EMAIL_EXISTS");
-    const name = String(claims.given_name || claims.name || email.split("@")[0]).replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 18) || "Player";
-    const account = {
-      id: crypto.randomUUID(), email, password_hash: null, google_sub: sub, display_name: name,
-      created_at: new Date(this.clock()).toISOString(),
-      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0 },
-    };
-    this.accounts.push(account);
-    this.byId.set(account.id, account);
-    this.saveAccounts();
-    return { account, created: true, linked: false };
-  }
-
-  unlinkGoogle(accountId) {
-    const account = this.get(accountId);
-    if (!account || !account.google_sub) throw Error("GOOGLE_NOT_LINKED");
-    // Never leave an account with no way to sign in.
-    if (!account.password_hash) throw Error("SET_PASSWORD_FIRST");
-    delete account.google_sub;
-    this.saveAccounts();
-  }
-
+  findByEmail(email) { return email ? this.accounts.find((a) => a.email === email) || null : null; }
   async register(emailInput, password, displayName) {
     const email = normalizeEmail(emailInput);
     validateEmail(email);
@@ -125,6 +79,62 @@ class AccountService {
     const ok = await verifyPassword(String(password || ""), account && account.password_hash ? account.password_hash : this.dummyHash);
     if (!account || !account.password_hash || !ok) throw Error("INVALID_CREDENTIALS");
     return account;
+  }
+
+  findByFirebase(uid) { return this.accounts.find((a) => a.firebase_uid === uid) || null; }
+
+  /**
+   * Resolves verified Firebase claims to an account.
+   * - A known Firebase user signs in to its account.
+   * - With `linkAccountId` (a signed-in player asked to link), the Firebase user is attached to that account.
+   * - Otherwise a new account is created. A verified email that already belongs to another account is
+   *   refused: the owner must sign in with their password and link explicitly. Unverified emails are
+   *   never stored, so they can neither collide with nor take over an account.
+   */
+  signInWithFirebase(claims, provider, linkAccountId = null) {
+    const uid = String(claims.sub);
+    const known = this.findByFirebase(uid);
+    const remember = (account) => {
+      account.social_providers = [...new Set([...(account.social_providers || []), provider])];
+    };
+    if (linkAccountId) {
+      const target = this.get(linkAccountId);
+      if (!target) throw Error("ACCOUNT_NOT_FOUND");
+      if (known && known.id !== target.id) throw Error("SOCIAL_ALREADY_LINKED");
+      if (target.firebase_uid && target.firebase_uid !== uid) throw Error("SOCIAL_ALREADY_LINKED");
+      target.firebase_uid = uid;
+      remember(target);
+      this.saveAccounts();
+      return { account: target, created: false, linked: true };
+    }
+    if (known) {
+      remember(known);
+      this.saveAccounts();
+      return { account: known, created: false, linked: false };
+    }
+    const verifiedEmail = claims.email_verified === true && typeof claims.email === "string" ? normalizeEmail(claims.email) : null;
+    if (verifiedEmail && this.findByEmail(verifiedEmail)) throw Error("SOCIAL_EMAIL_EXISTS");
+    const fallback = verifiedEmail ? verifiedEmail.split("@")[0] : "Player";
+    const name = String(claims.name || fallback).replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 18) || "Player";
+    const account = {
+      id: crypto.randomUUID(), email: verifiedEmail, password_hash: null, firebase_uid: uid, social_providers: [provider],
+      display_name: name, created_at: new Date(this.clock()).toISOString(),
+      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0 },
+    };
+    this.accounts.push(account);
+    this.byId.set(account.id, account);
+    this.saveAccounts();
+    return { account, created: true, linked: false };
+  }
+
+  unlinkFirebase(accountId) {
+    const account = this.get(accountId);
+    if (!account || !account.firebase_uid) throw Error("SOCIAL_NOT_LINKED");
+    // Never leave an account with no way to sign in.
+    if (!account.password_hash || !account.email) throw Error("SET_PASSWORD_FIRST");
+    delete account.firebase_uid;
+    account.social_providers = [];
+    this.saveAccounts();
   }
 
   async changePassword(accountId, oldPassword, newPassword) {
@@ -200,7 +210,8 @@ class AccountService {
     if (!account) return null;
     return {
       account_id: account.id, email: account.email, display_name: account.display_name, created_at: account.created_at,
-      stats: { ...account.stats }, providers: { password: !!account.password_hash, google: !!account.google_sub },
+      stats: { ...account.stats },
+      providers: { password: !!account.password_hash, linked: !!account.firebase_uid, social: account.firebase_uid ? [...(account.social_providers || [])] : [] },
     };
   }
 }
