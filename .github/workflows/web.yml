@@ -65,6 +65,10 @@ jobs:
           mkdir -p build/web
           timeout 600 /tmp/godot/godot --headless --path . --export-release "Web" build/web/index.html 2>&1 | tee export.log
           test -s build/web/index.html || { echo "Web export failed"; exit 1; }
+          # iOS uses index.apple-touch-icon.png for the home-screen icon. Godot makes it
+          # from the rounded project icon, whose see-through corners iOS fills with black,
+          # so use the square PWA icon instead.
+          cp assets/pwa/icon_180.png build/web/index.apple-touch-icon.png
           ls -la build/web
           du -sh build/web
 
