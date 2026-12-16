@@ -31,14 +31,17 @@ func _ready() -> void:
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 2)
 	await _shot("game", out_dir, _setup_choice, "game_classic_2p_choice")
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
-	_capture_style = CaptureAnimator.Style.BLASTER
-	await _shot("game", out_dir, _setup_capture, "capture_blaster", 0, 1.25)
+	_capture_style = CaptureAnimator.Style.SNIPER
+	await _shot("game", out_dir, _setup_capture, "capture_sniper", 0, 1.36)
+	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
+	_capture_style = CaptureAnimator.Style.KICK
+	await _shot("game", out_dir, _setup_capture, "capture_kick", 0, 0.8)
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
 	_capture_style = CaptureAnimator.Style.HAMMER
-	await _shot("game", out_dir, _setup_capture, "capture_hammer", 0, 1.3)
+	await _shot("game", out_dir, _setup_capture, "capture_hammer", 0, 1.08)
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
 	_capture_style = CaptureAnimator.Style.SWORD
-	await _shot("game", out_dir, _setup_capture, "capture_knockout", 0, 2.05)
+	await _shot("game", out_dir, _setup_capture, "capture_knockout", 0, 1.15)
 	AppState.match_config = MatchConfig.create(SnakesLaddersMode.ID, 2)
 	AppState.match_config.board_id = "classic"
 	await _shot("snl_game", out_dir, _setup_snake_bite, "snake_mouth_open", 0, 0.45)
@@ -101,7 +104,7 @@ func _setup_snl() -> void:
 	_current.call("_refresh_ui")
 
 
-## Starts a capture (blaster) so the picture shows the attack in progress.
+## Starts a capture so the picture shows the attack in progress.
 func _setup_capture() -> void:
 	var board: BoardView = _current.get("board")
 	var m: LocalMatch = _current.get("local_match")

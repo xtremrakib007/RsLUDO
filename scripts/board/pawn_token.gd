@@ -8,7 +8,7 @@ extends Node2D
 ## dizzy stars, a knocked-out face, and a gentle idle bounce.
 ## Animations (board moves, CaptureAnimator) only set these properties.
 
-enum Prop { NONE, BLASTER, SWORD, HAMMER, WAND }
+enum Prop { NONE, SNIPER, SWORD, HAMMER, WAND }
 
 var seat: int = 0:
 	set(value):
@@ -37,6 +37,8 @@ var prop: int = Prop.NONE
 var prop_scale: float = 1.0
 ## Extra rotation of the held prop (for swings), radians.
 var prop_angle: float = 0.0
+## 0 = standing, 1 = front leg kicked straight out (kick-out capture).
+var kick: float = 0.0
 ## Body squash from the feet (hit reactions, landing).
 var squash: Vector2 = Vector2.ONE
 var dizzy: bool = false
@@ -68,7 +70,7 @@ func _process(delta: float) -> void:
 	if highlighted:
 		lift = absf(sin(_time * 4.5)) * radius * 0.3
 		queue_redraw()
-	elif _walking() or absf(lift) > 0.01 or arm_raise > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or squash.distance_to(Vector2.ONE) > 0.01:
+	elif _walking() or absf(lift) > 0.01 or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or squash.distance_to(Vector2.ONE) > 0.01:
 		# Static pawns do not redraw every frame. Only animated poses need a fresh draw.
 		queue_redraw()
 
@@ -103,6 +105,19 @@ func set_climb(t: float) -> void:
 ## Where the front hand is, in the parent's coordinates.
 func hand_position() -> Vector2:
 	return position + _body_transform() * _hand_local()
+
+
+## Tip of the held prop (the rifle's muzzle), in the parent's coordinates.
+func muzzle_position() -> Vector2:
+	var along := Vector2.from_angle(_front_arm_angle() + prop_angle) * radius * 1.46 * prop_scale
+	return position + _body_transform() * (_hand_local() + along)
+
+
+## The kicking foot, in the parent's coordinates.
+func kick_foot_position() -> Vector2:
+	var r := radius
+	var hip := Vector2(r * 0.12, -r * 0.62)
+	return position + _body_transform() * (hip + Vector2.from_angle(PI * 0.5 - 1.45 * kick) * r * 0.62)
 
 
 func _walking() -> bool:
@@ -227,6 +242,17 @@ func _draw_leg(side: float, r: float) -> void:
 	var knee := hip + thigh_dir * r * 0.32
 	var shin_dir := Vector2.from_angle(PI * 0.5 - swing + bend)
 	var foot := knee + shin_dir * r * 0.3
+	if side > 0.0 and kick > 0.0:
+		# Kick: the front leg swings up and out, straightening at full extension.
+		swing = lerpf(swing, 1.45, kick)
+		bend = lerpf(bend, 0.0, kick)
+		thigh_dir = Vector2.from_angle(PI * 0.5 - swing)
+		knee = hip + thigh_dir * r * 0.32
+		shin_dir = Vector2.from_angle(PI * 0.5 - swing + bend)
+		foot = knee + shin_dir * r * 0.3
+	elif side < 0.0 and kick > 0.0:
+		# Lean back on the standing leg.
+		foot += Vector2(-r * 0.08 * kick, 0.0)
 	var pants := PANTS_COLOR if side > 0 else PANTS_COLOR.darkened(0.2)
 	draw_line(hip, knee, pants, r * 0.2, true)
 	draw_line(knee, foot, pants, r * 0.18, true)
@@ -305,15 +331,11 @@ func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, o
 	draw_circle(centre + Vector2(head_r * 0.62, head_r * 0.35), head_r * 0.1, Color(1.0, 0.45, 0.45, 0.35))
 
 
-## Props point along +x from the hand. Bright toy colours: cartoon, not realistic weapons.
+## Props point along +x from the hand.
 func _draw_prop(r: float) -> void:
 	match prop:
-		Prop.BLASTER:
-			draw_rect(Rect2(Vector2(-r * 0.05, -r * 0.13), Vector2(r * 0.45, r * 0.24)), Color("8e5bd6"))
-			draw_rect(Rect2(Vector2(r * 0.38, -r * 0.07), Vector2(r * 0.25, r * 0.12)), Color("3dd6c4"))
-			draw_circle(Vector2(r * 0.65, -r * 0.01), r * 0.08, Color("f6c026"))
-			draw_rect(Rect2(Vector2(-r * 0.02, r * 0.08), Vector2(r * 0.12, r * 0.2)), Color("5a3a9a"))
-			draw_circle(Vector2(r * 0.16, -r * 0.16), r * 0.06, Color("e8413c"))
+		Prop.SNIPER:
+			_draw_sniper(r)
 		Prop.SWORD:
 			var blade := PackedVector2Array([Vector2(r * 0.12, -r * 0.06), Vector2(r * 0.95, -r * 0.04), Vector2(r * 1.08, 0), Vector2(r * 0.95, r * 0.04), Vector2(r * 0.12, r * 0.06)])
 			draw_colored_polygon(blade, Color("dfe8f2"))
@@ -329,6 +351,45 @@ func _draw_prop(r: float) -> void:
 			draw_line(Vector2(-r * 0.05, 0), Vector2(r * 0.6, 0), Palette.TEXT_DARK, r * 0.08, true)
 			draw_line(Vector2(r * 0.48, 0), Vector2(r * 0.6, 0), Color.WHITE, r * 0.08, true)
 			_draw_star(Vector2(r * 0.7, 0), r * 0.22, Palette.ACCENT)
+
+
+## Bolt-action sniper rifle: stock to the shoulder, scope, long barrel, muzzle brake.
+func _draw_sniper(r: float) -> void:
+	var metal := Color("2c3038")
+	var metal_light := Color("4b525e")
+	var furniture := Color("5a4a36")
+	var furniture_dark := Color("3e3224")
+	var line := maxf(1.0, r * 0.03)
+	# Stock, reaching back to the shoulder.
+	var stock := PackedVector2Array([Vector2(-r * 0.62, -r * 0.06), Vector2(-r * 0.04, -r * 0.08), Vector2(r * 0.02, r * 0.05), Vector2(-r * 0.3, r * 0.07), Vector2(-r * 0.62, r * 0.17)])
+	draw_colored_polygon(stock, furniture)
+	draw_line(Vector2(-r * 0.62, -r * 0.06), Vector2(-r * 0.62, r * 0.17), furniture_dark, r * 0.06, true)
+	draw_line(Vector2(-r * 0.5, -r * 0.03), Vector2(-r * 0.12, -r * 0.05), Color(furniture.lightened(0.25), 0.7), line, true)
+	# Pistol grip and trigger guard under the hand.
+	draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.02, r * 0.02), Vector2(r * 0.09, r * 0.02), Vector2(r * 0.04, r * 0.2), Vector2(-r * 0.06, r * 0.18)]), furniture_dark)
+	draw_arc(Vector2(r * 0.15, r * 0.06), r * 0.06, 0.0, PI, 8, metal, line, true)
+	# Receiver, bolt handle and the forend.
+	draw_rect(Rect2(Vector2(-r * 0.04, -r * 0.1), Vector2(r * 0.5, r * 0.14)), metal)
+	draw_line(Vector2(-r * 0.02, -r * 0.09), Vector2(r * 0.44, -r * 0.09), metal_light, line, true)
+	draw_line(Vector2(r * 0.12, -r * 0.02), Vector2(r * 0.16, r * 0.12), metal_light, r * 0.04, true)
+	draw_circle(Vector2(r * 0.16, r * 0.13), r * 0.035, metal_light)
+	draw_rect(Rect2(Vector2(r * 0.44, -r * 0.09), Vector2(r * 0.38, r * 0.12)), furniture)
+	# Long barrel and muzzle brake.
+	draw_line(Vector2(r * 0.8, -r * 0.04), Vector2(r * 1.38, -r * 0.04), metal, r * 0.065, true)
+	draw_line(Vector2(r * 0.8, -r * 0.055), Vector2(r * 1.38, -r * 0.055), metal_light, line * 0.7, true)
+	draw_rect(Rect2(Vector2(r * 1.34, -r * 0.085), Vector2(r * 0.12, r * 0.09)), metal)
+	draw_line(Vector2(r * 1.38, -r * 0.085), Vector2(r * 1.38, r * 0.005), Color(0, 0, 0, 0.5), line * 0.7, true)
+	# Folded bipod under the forend.
+	draw_line(Vector2(r * 0.74, r * 0.04), Vector2(r * 1.02, r * 0.06), metal, line * 1.2, true)
+	# Scope on two mounts, with a blue lens.
+	draw_rect(Rect2(Vector2(r * 0.08, -r * 0.16), Vector2(r * 0.05, r * 0.07)), metal)
+	draw_rect(Rect2(Vector2(r * 0.32, -r * 0.16), Vector2(r * 0.05, r * 0.07)), metal)
+	draw_rect(Rect2(Vector2(r * 0.0, -r * 0.27), Vector2(r * 0.5, r * 0.11)), metal)
+	draw_rect(Rect2(Vector2(r * 0.42, -r * 0.3), Vector2(r * 0.1, r * 0.17)), metal)
+	draw_rect(Rect2(Vector2(-r * 0.06, -r * 0.29), Vector2(r * 0.08, r * 0.15)), metal)
+	draw_line(Vector2(r * 0.02, -r * 0.255), Vector2(r * 0.42, -r * 0.255), metal_light, line, true)
+	draw_rect(Rect2(Vector2(r * 0.5, -r * 0.28), Vector2(r * 0.025, r * 0.13)), Color("3d7bd9"))
+	draw_circle(Vector2(r * 0.31, -r * 0.13), r * 0.03, metal_light)
 
 
 func _draw_star(centre: Vector2, outer: float, color: Color) -> void:

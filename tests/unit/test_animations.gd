@@ -33,18 +33,23 @@ func test_styles_are_random_and_do_not_repeat() -> void:
 
 
 func test_each_style_routes_to_its_matching_impact_sound() -> void:
-	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.BLASTER), "Blaster", "blaster uses zap sound")
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.SNIPER), "Sniper", "sniper uses the rifle shot")
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.SWORD), "Sword", "sword uses slash sound")
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.HAMMER), "Hammer", "hammer uses bonk sound")
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.KICK), "Kick", "kick uses the kick thump")
 
 
-func test_each_style_has_its_own_prop() -> void:
+func test_each_weapon_style_has_its_own_prop() -> void:
 	var props := {}
 	for style in CaptureAnimator.Style.size():
 		var prop := CaptureAnimator.prop_for(style)
+		if style == CaptureAnimator.Style.KICK:
+			assert_eq(prop, PawnToken.Prop.NONE, "the kick is bare-handed")
+			continue
 		assert_true(prop != PawnToken.Prop.NONE, "style %d shows a prop" % style)
 		props[prop] = true
-	assert_eq(props.size(), CaptureAnimator.Style.size(), "different prop per style")
+	assert_eq(props.size(), CaptureAnimator.Style.size() - 1, "different prop per weapon style")
+	assert_eq(CaptureAnimator.prop_for(CaptureAnimator.Style.SNIPER), PawnToken.Prop.SNIPER, "the gun is a sniper rifle")
 
 
 func test_prop_shows_only_during_the_capture_sequence() -> void:
@@ -58,12 +63,17 @@ func test_prop_shows_only_during_the_capture_sequence() -> void:
 	for style in CaptureAnimator.Style.size():
 		CaptureAnimator.play(board, attacker, victim, style, board.cell_size(), board.base_position(1, 0))
 		await _wait_seconds(0.8)
-		assert_true(attacker.prop != PawnToken.Prop.NONE, "style %d: prop in hand during the attack" % style)
+		if style == CaptureAnimator.Style.KICK:
+			assert_true(attacker.kick > 0.0, "kick: leg out at the moment of contact")
+		else:
+			assert_true(attacker.prop != PawnToken.Prop.NONE, "style %d: prop in hand during the attack" % style)
+		assert_eq(board.scale, Vector2.ONE, "style %d: board keeps its size during the fight" % style)
 		await _wait_seconds(3.5)
-		assert_eq(board.scale, Vector2.ONE, "style %d: camera zoomed back out" % style)
+		assert_eq(board.scale, Vector2.ONE, "style %d: board never zoomed" % style)
 		assert_true(victim.position.distance_to(board.base_position(1, 0)) < 1.0, "style %d: opponent landed in base" % style)
 		assert_eq(attacker.prop, PawnToken.Prop.NONE, "style %d: prop gone afterwards" % style)
 		assert_eq(attacker.arm_raise, 0.0, "style %d: arm back down" % style)
+		assert_eq(attacker.kick, 0.0, "style %d: both feet back on the ground" % style)
 		assert_false(victim.dizzy, "style %d: victim recovered" % style)
 		assert_eq(victim.modulate.a, 1.0, "style %d: pawn visible again at base" % style)
 		assert_eq(victim.rotation, 0.0, "style %d: pawn upright again at base" % style)
