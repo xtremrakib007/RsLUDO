@@ -48,3 +48,19 @@ test("display names strip control characters and enforce the length limit",()=>{
  assert.equal(safeDisplayName("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),"ABCDEFGHIJKLMNOPQR");
  assert.equal(safeDisplayName("   "),"Guest");
 });
+
+
+test("3-player games seat Red, Green and Yellow and play on until 1st, 2nd and 3rd are decided",()=>{
+ const {seatsFor,ranking}=require("../src/rules.js");
+ assert.deepEqual(seatsFor(3),[0,1,2]);
+ const s=freshState(seatsFor(3));
+ for(const seat of [0,1]){
+  s.turn_index=s.seats.indexOf(seat);
+  s.progress[seat]=[56,56,56,55];
+  s.phase=1; s.last_roll=1;
+  const events=applyMove(s,3);
+  assert.ok(events.some(e=>e.type==="PLAYER_FINISHED"&&e.place===s.finish_order.length));
+  assert.equal(events.some(e=>e.type==="GAME_OVER"),seat===1,"game over only once one player is left");
+ }
+ assert.deepEqual(ranking(s),[0,1,2]);
+});

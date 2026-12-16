@@ -150,6 +150,7 @@ func _play_section() -> Control:
 	box.add_child(UIKit.label("MATCH SIZE", 13, Palette.TEXT_MUTED))
 	_count = OptionButton.new()
 	_count.add_item("2 Players", 2)
+	_count.add_item("3 Players", 3)
 	_count.add_item("4 Players", 4)
 	_count.custom_minimum_size.y = 54
 	box.add_child(_count)

@@ -20,8 +20,9 @@ extends Resource
 @export var safe_squares_enabled: bool = true
 ## Two pawns of one colour on a square form a block opponents cannot pass.
 @export var blocks_enabled: bool = false
-## Keep playing after the winner until only one player is left (decides every place).
-@export var play_until_one_left: bool = false
+## Keep playing after the winner until only one player is left (decides every place:
+## 1st, 2nd, 3rd). When false the match ends as soon as someone finishes.
+@export var play_until_one_left: bool = true
 
 
 static func classic() -> LudoRulesConfig:

@@ -21,7 +21,7 @@ func build() -> void:
 	content.add_child(hero)
 
 	content.add_child(UIKit.section_label("Game modes"))
-	content.add_child(_info_card("Classic Ludo", "Play the traditional Ludo game with 2 or 4 players on one device."))
+	content.add_child(_info_card("Classic Ludo", "Play the traditional Ludo game with 2, 3 or 4 players on one device."))
 	content.add_child(_info_card("Snakes & Ladders", "Roll the dice, climb ladders and avoid sliding down snakes. Choose from the available boards."))
 
 	content.add_child(UIKit.section_label("Current features"))

@@ -279,7 +279,7 @@ func test_friendly_capture_toggle_protects_teammate_when_disabled() -> void:
 
 
 func test_bringing_all_four_home_wins() -> void:
-	var m := _new_match()
+	var m := _new_match(2)
 	for pawn in 3:
 		m.state.set_pawn_progress(0, pawn, FINISH)
 	m.state.set_pawn_progress(0, 3, 55)
@@ -292,8 +292,40 @@ func test_bringing_all_four_home_wins() -> void:
 		assert_eq(over.data["winner"], 0)
 	assert_eq(m.state.phase, MatchState.Phase.GAME_OVER)
 	assert_eq(m.ranking()[0], 0, "winner ranked first")
-	assert_eq(m.ranking().size(), 4, "everyone is ranked")
+	assert_eq(m.ranking().size(), 2, "everyone is ranked")
 	assert_true(_roll(m, 6).is_empty(), "no rolls after the game ends")
+
+
+## Brings `seat`'s last pawn home (the other three are already home).
+func _finish_seat(m: LocalMatch, seat: int) -> Array[GameEvent]:
+	for pawn in 3:
+		m.state.set_pawn_progress(seat, pawn, FINISH)
+	m.state.set_pawn_progress(seat, 3, 55)
+	_roll(m, 1)
+	return _move(m, 3)
+
+
+func test_first_finisher_does_not_end_the_game() -> void:
+	for count in [3, 4]:
+		var m := _new_match(count)
+		var events := _finish_seat(m, 0)
+		var finished := GameEvent.first(events, GameEvent.Type.PLAYER_FINISHED)
+		assert_eq(int(finished.data["place"]), 1, "%d players: first place decided" % count)
+		assert_eq(GameEvent.count(events, GameEvent.Type.GAME_OVER), 0, "%d players: the others play on" % count)
+		assert_eq(m.state.phase, MatchState.Phase.AWAITING_ROLL)
+		assert_eq(m.state.current_seat(), 1, "%d players: next player's turn" % count)
+
+
+func test_three_players_play_until_1st_2nd_and_3rd_are_decided() -> void:
+	var m := _new_match(3)
+	assert_eq(m.state.seats, [0, 1, 2] as Array[int], "Red, Green and Yellow play")
+	_finish_seat(m, 0)
+	var events := _finish_seat(m, 1)
+	var finished := GameEvent.first(events, GameEvent.Type.PLAYER_FINISHED)
+	assert_eq(int(finished.data["place"]), 2, "second place decided")
+	var over := GameEvent.first(events, GameEvent.Type.GAME_OVER)
+	assert_not_null(over, "game ends when only one player is left")
+	assert_eq(m.ranking(), [0, 1, 2] as Array[int], "1st, 2nd and 3rd")
 
 
 func test_three_pawns_home_is_not_a_win() -> void:

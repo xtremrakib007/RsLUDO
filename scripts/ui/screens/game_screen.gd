@@ -235,7 +235,7 @@ func _play_events(events: Array[GameEvent]) -> void:
 				await _wait(0.4)
 			GameEvent.Type.PLAYER_FINISHED:
 				AudioManager.play_win()
-				_show_banner("%s brought all pawns home!" % _name(d["seat"]), Palette.seat_color(d["seat"]))
+				_show_banner("%s brought all pawns home - %s place!" % [_name(d["seat"]), place_name(int(d.get("place", 1)))], Palette.seat_color(d["seat"]))
 				for pawn in BoardLayout.PAWNS_PER_PLAYER:
 					CaptureAnimator.celebrate(board, board.pawn_node(d["seat"], pawn), board.cell_size())
 				await _wait(1.0)

@@ -5,7 +5,7 @@
 const SAFE_TRACK = [0, 8, 13, 21, 26, 34, 39, 47];
 const HOME = 56;
 
-const seatsFor = (n) => (n === 2 ? [0, 2] : [0, 1, 2, 3]);
+const seatsFor = (n) => (n === 2 ? [0, 2] : n === 3 ? [0, 1, 2] : [0, 1, 2, 3]);
 const phaseName = (n) => ["AWAITING_ROLL", "AWAITING_MOVE", "GAME_OVER"][n] || "AWAITING_ROLL";
 
 function freshState(seats) {

@@ -110,7 +110,7 @@ func _play_events(events: Array[GameEvent]) -> void:
 				await board.animate_slide(d["seat"], d["from"], d["to"])
 			GameEvent.Type.PLAYER_FINISHED:
 				AudioManager.play_win()
-				_show_banner("%s reached 100!" % _name(d["seat"]), Palette.seat_color(d["seat"]))
+				_show_banner("%s reached 100 - %s place!" % [_name(d["seat"]), place_name(int(d.get("place", 1)))], Palette.seat_color(d["seat"]))
 				await CaptureAnimator.celebrate(board, board.pawn_node(d["seat"]), board.cell_size())
 				await _wait(0.4)
 			GameEvent.Type.EXTRA_TURN:

@@ -62,6 +62,18 @@ func _fit_content_to_board(board_width: float) -> void:
 		content.custom_minimum_size.x = maxf(board_width, minf(content.custom_minimum_size.x, MAX_CONTENT_WIDTH))
 
 
+## "1st", "2nd", "3rd", "4th".
+static func place_name(place: int) -> String:
+	match place:
+		1:
+			return "1st"
+		2:
+			return "2nd"
+		3:
+			return "3rd"
+	return "%dth" % place
+
+
 ## Loads the match settings (or a default) and adds the header. Call first in build().
 func _setup_match(default_mode_id: String) -> void:
 	_config = AppState.match_config

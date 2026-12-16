@@ -1,7 +1,7 @@
 extends BaseScreen
-## Mode details and player-count selection (2 or 4 players).
+## Mode details and player-count selection (2, 3 or 4 players).
 
-const COUNT_SUBTITLES := {2: "Red vs Yellow", 4: "Two teams • 2 vs 2"}
+const COUNT_SUBTITLES := {2: "Red vs Yellow", 3: "Red, Green, Yellow", 4: "Everyone or 2 vs 2"}
 
 var _mode: GameMode
 var _count: int = 4

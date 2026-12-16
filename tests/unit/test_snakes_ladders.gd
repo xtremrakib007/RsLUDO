@@ -147,6 +147,23 @@ func test_exact_roll_needed_for_100() -> void:
 	assert_true(_roll(m, 2).is_empty(), "no rolls after the game ends")
 
 
+func test_reaching_100_first_does_not_end_the_game() -> void:
+	var m := _new_match(3)
+	m.state.set_position(0, 97)
+	var events := _roll(m, 3)
+	var finished := GameEvent.first(events, GameEvent.Type.PLAYER_FINISHED)
+	assert_eq(int(finished.data["place"]), 1, "first place decided")
+	assert_eq(GameEvent.count(events, GameEvent.Type.GAME_OVER), 0, "the others play on")
+	assert_eq(m.state.current_seat(), 1, "next player's turn")
+	_roll(m, 2)
+	_roll(m, 2)
+	assert_eq(m.state.current_seat(), 1, "the player on 100 is skipped")
+	m.state.set_position(1, 99)
+	events = _roll(m, 1)
+	assert_not_null(GameEvent.first(events, GameEvent.Type.GAME_OVER), "ends when one player is left")
+	assert_eq(m.ranking(), [0, 1, 2] as Array[int], "1st, 2nd and 3rd")
+
+
 func test_ranking_orders_by_progress() -> void:
 	var m := _new_match(4)
 	m.state.set_position(1, 40)

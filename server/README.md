@@ -111,7 +111,7 @@ curl -X POST https://HOST/admin/tournaments/ID/cancel -H "Authorization: Bearer 
 
 ## Current limits
 
-- Classic Ludo, 2 or 4 players. Tournaments use 2-player matches.
+- Classic Ludo, 2, 3 or 4 players (3 players sit Red, Green, Yellow). Tournaments use 2-player matches.
 - Sign-in is email and password, or Firebase Authentication (Google by default; Facebook, Microsoft and phone once enabled). Password reset by email needs an email-sending provider and is not included yet.
 - One server process with JSON storage (rooms and matches survive restarts). Use a transactional database and shared pub/sub before running several instances.
 - No entry fees, prizes, chat, voice, spectators or Snakes & Ladders online.

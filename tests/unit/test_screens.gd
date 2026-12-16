@@ -97,7 +97,7 @@ func _find_button(node: Node, button_text: String) -> Button:
 	return null
 
 func test_game_board_places_pawns_for_each_player() -> void:
-	for count in [2, 4]:
+	for count in [2, 3, 4]:
 		AppState.match_config = MatchConfig.create(ClassicMode.ID, count)
 		var game_scene: PackedScene = load(SceneRouterScript.SCREENS["game"])
 		var screen := game_scene.instantiate()
@@ -221,7 +221,7 @@ func test_snakes_and_ladders_screen_plays_a_ladder() -> void:
 
 
 func test_snakes_and_ladders_win_opens_results() -> void:
-	var screen: Node = await _open_snl(4, "classic")
+	var screen: Node = await _open_snl(2, "classic")
 	var snl_match: SnlMatch = screen.get("snl_match")
 	snl_match.state.set_position(0, 97)
 	(screen.get("board") as SnlBoardView).sync(snl_match.state)
