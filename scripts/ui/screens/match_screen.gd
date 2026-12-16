@@ -23,6 +23,45 @@ var _pause_layer: Control
 var _pause_panel: Control
 
 
+## Boards may use more width than ordinary screens (tablets, landscape).
+const MAX_BOARD_WIDTH := 1100.0
+
+
+func _max_content_width() -> float:
+	return MAX_BOARD_WIDTH
+
+
+## Room left for the board: the content column's width, and the screen height minus
+## the margins, gaps and every other row of the HUD, so the board fills the screen
+## without scrolling.
+func _board_space(board_control: Control) -> Vector2:
+	# Measured from the screen, not the column, which _fit_content_to_board may have narrowed.
+	var width := size.x - 2.0 * MIN_SIDE_MARGIN
+	var height := size.y
+	if _margin != null:
+		width = size.x - _margin.get_theme_constant("margin_left") - _margin.get_theme_constant("margin_right")
+		height -= _margin.get_theme_constant("margin_top") + _margin.get_theme_constant("margin_bottom")
+	width = minf(width, _max_content_width())
+	var rows := 0
+	for child in content.get_children():
+		var control := child as Control
+		if control == null or not control.visible:
+			continue
+		rows += 1
+		if control != board_control:
+			height -= control.get_combined_minimum_size().y
+	height -= content.get_theme_constant("separation") * maxi(0, rows - 1)
+	# A little slack so a rounding error never brings up the scroll bar.
+	return Vector2(width, height - 4.0)
+
+
+## Narrows the column to the board when the board is limited by height (landscape),
+## so the player cards stay next to the board's corners.
+func _fit_content_to_board(board_width: float) -> void:
+	if content.custom_minimum_size.x > board_width:
+		content.custom_minimum_size.x = maxf(board_width, minf(content.custom_minimum_size.x, MAX_CONTENT_WIDTH))
+
+
 ## Loads the match settings (or a default) and adds the header. Call first in build().
 func _setup_match(default_mode_id: String) -> void:
 	_config = AppState.match_config

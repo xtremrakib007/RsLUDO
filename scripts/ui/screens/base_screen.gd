@@ -66,17 +66,23 @@ func _apply_visual_density(node: Node) -> void:
 func _fit_layout() -> void:
 	if _margin == null or size.x <= 0.0:
 		return
+	var max_width := _max_content_width()
 	var side := clampi(int(size.x * 0.04), MIN_SIDE_MARGIN, MAX_SIDE_MARGIN)
-	if size.x > MAX_CONTENT_WIDTH:
-		side = maxi(side, int((size.x - MAX_CONTENT_WIDTH) * 0.5))
+	if size.x > max_width:
+		side = maxi(side, int((size.x - max_width) * 0.5))
 	var vertical := clampi(int(size.y * 0.025), 10, 24)
 	_margin.add_theme_constant_override("margin_left", side)
 	_margin.add_theme_constant_override("margin_right", side)
 	_margin.add_theme_constant_override("margin_top", vertical)
 	_margin.add_theme_constant_override("margin_bottom", vertical)
 	if content != null:
-		content.custom_minimum_size.x = maxf(0.0, minf(MAX_CONTENT_WIDTH, size.x - side * 2.0))
+		content.custom_minimum_size.x = maxf(0.0, minf(max_width, size.x - side * 2.0))
 		content.add_theme_constant_override("separation", clampi(int(size.x * 0.016), 8, 16))
+
+
+## Widest the content column may grow. Screens with a game board allow more.
+func _max_content_width() -> float:
+	return MAX_CONTENT_WIDTH
 
 
 func _calculate_screen_density() -> float:

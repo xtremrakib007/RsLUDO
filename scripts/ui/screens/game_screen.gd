@@ -3,8 +3,6 @@ extends MatchScreen
 ## shows the board, plays back the rules' events and collects taps.
 
 const AUTO_MOVE_DELAY := 0.3
-## Space used by everything except the board (header, player rows, dice panel, gaps, margins).
-const NON_BOARD_HEIGHT := 720.0
 
 var board: BoardView
 var board_holder: CenterContainer
@@ -71,12 +69,11 @@ func build() -> void:
 func _fit_board() -> void:
 	if board == null or board_holder == null or size.x <= 0.0 or size.y <= 0.0:
 		return
-	# Reserve room for the title, player rows, dice panel and safe-area margins.
-	# The remaining square is the largest board that can fit without clipping.
-	var available_width := minf(size.x - 40.0, MAX_CONTENT_WIDTH - 24.0)
-	var available_height := size.y - NON_BOARD_HEIGHT
-	var side := clampf(minf(available_width, available_height), 220.0, 700.0)
+	# The largest square that fits next to the title, player rows and dice panel.
+	var space := _board_space(board_holder)
+	var side := maxf(220.0, floorf(minf(space.x, space.y)))
 	board.custom_minimum_size = Vector2(side, side)
+	_fit_content_to_board(side)
 	board_holder.custom_minimum_size = Vector2(0.0, side)
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_holder.queue_sort()

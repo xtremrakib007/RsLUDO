@@ -3,9 +3,6 @@ extends MatchScreen
 ## ladder or slides down a snake if it stopped on one. There is never a choice
 ## to make, so no pawn tapping is needed.
 
-## Space used by everything except the board (header, player rows, dice panel, gaps, margins).
-const NON_BOARD_HEIGHT := 680.0
-
 var board: SnlBoardView
 var snl_match: SnlMatch
 var _bot_rng := RandomNumberGenerator.new()
@@ -30,6 +27,8 @@ func build() -> void:
 	_finish_setup()
 	resized.connect(_fit_board)
 	_fit_board()
+	# Visual density is applied after build(); size the board again once it has been.
+	call_deferred("_fit_board")
 	board.sync(snl_match.state)
 	_refresh_ui()
 	_bot_rng.randomize()
@@ -45,10 +44,13 @@ func snl_match_board_title() -> String:
 
 
 func _fit_board() -> void:
-	var width := minf(size.x, MAX_CONTENT_WIDTH) - 48.0
-	var max_height := size.y * 0.50
-	var height := minf(width / SnlBoard.SIZE * (SnlBoard.SIZE + SnlBoardView.START_ROWS), max_height)
-	board.custom_minimum_size = Vector2(0, clampf(height, 220.0, 620.0))
+	if board == null or size.x <= 0.0 or size.y <= 0.0:
+		return
+	# As tall as the board's width allows, up to the room the rest of the HUD leaves.
+	var space := _board_space(board)
+	var height := minf(space.x / SnlBoard.SIZE * (SnlBoard.SIZE + SnlBoardView.START_ROWS), space.y)
+	board.custom_minimum_size = Vector2(0, maxf(220.0, floorf(height)))
+	_fit_content_to_board(floorf(height / (SnlBoard.SIZE + SnlBoardView.START_ROWS) * SnlBoard.SIZE))
 
 
 func _pausable() -> Node:
