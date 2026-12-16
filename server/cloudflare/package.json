@@ -1,0 +1,7 @@
+{
+  "name": "rsludo-online-cloudflare",
+  "private": true,
+  "description": "RsLUDO online server on Cloudflare Workers (one Durable Object runs the game server)",
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy", "build": "wrangler deploy --dry-run --outdir dist" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

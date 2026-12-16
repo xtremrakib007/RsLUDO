@@ -99,7 +99,8 @@ function createGameServer(options = {}) {
   const autoTournaments = options.autoTournaments ?? true;
   const rateLimits = options.rateLimits ?? true;
 
-  const accounts = new AccountService(store, clock);
+  const accounts = new AccountService(store, clock, { passwordHash: options.passwordHash });
+  const HISTORY_LIMIT = options.historyLimit ?? 20_000;
   const social = options.social || null;
   // Browser sign-ins (Firebase) waiting to finish: state -> { session_id, poll_hash, link_account_id, created_at, result }
   const socialPending = new Map();
@@ -332,7 +333,7 @@ function createGameServer(options = {}) {
       final_state: state,
     };
     history.push(result);
-    if (history.length > 20_000) history = history.slice(-20_000);
+    if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
     store.save("history", history);
     for (const row of result.players) if (row.account_id) {
       accounts.addStats(row.account_id, { games_played: 1, wins: row.place === 1 ? 1 : 0 });
