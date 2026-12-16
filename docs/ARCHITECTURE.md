@@ -56,7 +56,7 @@ Online boundary (scripts/net)        OnlineService (unavailable offline)
 | Welcome + Play as Guest | done (guest name stored in `user://profile.cfg`) |
 | Home | done; online tiles and Profile/Settings/Rules show "coming" messages |
 | Classic / Snake selection | Home mode cards, plus mode details on the player-count screen |
-| Player-count selection | done (2 or 4) |
+| Player-count selection | done (2, 3 or 4) |
 | Game lobby | done (names, rules summary) |
 | Game board | board, pawns in bases, pause menu (Resume / Restart / Quit) |
 | Match result, Profile, History, Settings, Help | later phases |

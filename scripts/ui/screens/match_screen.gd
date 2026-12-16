@@ -21,6 +21,70 @@ var _banner: PanelContainer
 var _banner_label: Label
 var _pause_layer: Control
 var _pause_panel: Control
+var _marked_open := false
+
+
+## Boards may use more width than ordinary screens (tablets, landscape).
+const MAX_BOARD_WIDTH := 1100.0
+
+
+func _max_content_width() -> float:
+	return MAX_BOARD_WIDTH
+
+
+## The board runs almost edge to edge.
+func _side_margins() -> Vector2i:
+	return Vector2i(4, 8)
+
+
+## Room left for the board: the content column's width, and the screen height minus
+## the margins, gaps and every other row of the HUD, so the board fills the screen
+## without scrolling.
+func _board_space(board_control: Control) -> Vector2:
+	# Measured from the screen, not the column, which _fit_content_to_board may have narrowed.
+	var width := size.x - 2.0 * _side_margins().x
+	var height := size.y
+	if _margin != null:
+		width = size.x - _margin.get_theme_constant("margin_left") - _margin.get_theme_constant("margin_right")
+		height -= _margin.get_theme_constant("margin_top") + _margin.get_theme_constant("margin_bottom")
+	width = minf(width, _max_content_width())
+	var rows := 0
+	for child in content.get_children():
+		var control := child as Control
+		if control == null or not control.visible:
+			continue
+		rows += 1
+		if control != board_control:
+			height -= control.get_combined_minimum_size().y
+	height -= content.get_theme_constant("separation") * maxi(0, rows - 1)
+	# A little slack so a rounding error never brings up the scroll bar.
+	return Vector2(width, height - 4.0)
+
+
+## Narrows the column to the board when the board is limited by height (landscape),
+## so the player cards stay next to the board's corners.
+func _fit_content_to_board(board_width: float) -> void:
+	if content.custom_minimum_size.x > board_width:
+		content.custom_minimum_size.x = maxf(board_width, minf(content.custom_minimum_size.x, MAX_CONTENT_WIDTH))
+
+
+func _exit_tree() -> void:
+	# Leaving the board normally (home, results, quitting) is not an interruption.
+	if _marked_open:
+		AppState.set_match_open(false)
+		_marked_open = false
+
+
+## "1st", "2nd", "3rd", "4th".
+static func place_name(place: int) -> String:
+	match place:
+		1:
+			return "1st"
+		2:
+			return "2nd"
+		3:
+			return "3rd"
+	return "%dth" % place
 
 
 ## Loads the match settings (or a default) and adds the header. Call first in build().
@@ -43,6 +107,11 @@ func _setup_match(default_mode_id: String) -> void:
 
 ## Adds the overlay layers. Call last in build().
 func _finish_setup() -> void:
+	# Offline matches are saved every turn; remember the board is open so a reload
+	# mid-game comes straight back here.
+	if not _is_online():
+		AppState.set_match_open(true)
+		_marked_open = true
 	# The dice floats above the layout so it can fly between players.
 	add_child(_dice_button)
 	_build_banner()
@@ -154,6 +223,10 @@ func _dice_panel() -> Control:
 	UIKit.add_press_feedback(_dice_button)
 	_dice_button.pressed.connect(_on_dice_pressed)
 	panel.add_child(row)
+	# Offline the dice and the glowing pawns show what to do, so the hint bar is
+	# hidden and the board gets its space. Online it shows the turn timer and who
+	# the game is waiting for.
+	panel.visible = _is_online()
 	return panel
 
 

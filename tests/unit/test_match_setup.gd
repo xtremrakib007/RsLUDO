@@ -40,8 +40,16 @@ func test_team_classic_defaults_to_opposite_seat_partners() -> void:
 	assert_true(config.friendly_capture, "friendly capture defaults on")
 
 
+func test_three_player_setup() -> void:
+	for mode_id in [ClassicMode.ID, SnakesLaddersMode.ID]:
+		var config := MatchConfig.create(mode_id, 3)
+		assert_not_null(config, "%s supports 3 players" % mode_id)
+		assert_eq(config.seats(), [0, 1, 2] as Array[int], "Red, Green and Yellow")
+	assert_true(MatchConfig.create(ClassicMode.ID, 3).rules.play_until_one_left, "play on until every place is decided")
+
+
 func test_unsupported_setups_are_rejected() -> void:
-	assert_true(MatchConfig.create(ClassicMode.ID, 3) == null, "3 players not supported yet")
+	assert_true(MatchConfig.create(ClassicMode.ID, 5) == null, "5 players")
 	assert_true(MatchConfig.create(ClassicMode.ID, 1) == null, "1 player")
 	assert_true(MatchConfig.create("unknown", 2) == null, "unknown mode")
 

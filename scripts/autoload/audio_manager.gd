@@ -8,6 +8,8 @@ const SETTINGS_PATH := "user://audio.cfg"
 var sfx_enabled := true
 var sfx_volume := 0.85
 const MAX_AUDIO_VOICES := 8
+## Capture sounds made with layered noise, filters and decaying tones (see _build_realistic_stream).
+const REALISTIC_EFFECTS := ["capture_start", "capture_sniper", "capture_bolt", "capture_hit", "capture_kick", "capture_whoosh", "capture_slash", "capture_bonk", "capture_fall"]
 var _cache: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_voice := 0
@@ -91,26 +93,39 @@ func play_capture() -> void:
 	_play("capture_start")
 
 
-## Original comic, brass-and-drum filmi sting for a capture (no sampled movie audio).
-func play_capture_filmi() -> void:
-	_play("capture_filmi", randf_range(0.96, 1.04))
-
-
+## The attack's main sound: the rifle shot, the sword's cut, the hammer blow or the kick.
 func play_capture_impact(style_name: String) -> void:
-	# The weapon name selects its own impact sound; it is never rendered as popup text.
 	match style_name:
-		"Blaster", "ZAP!":
-			_play("capture_zap", randf_range(0.96, 1.04))
-		"Sword", "SWISH!":
-			_play("capture_slash", randf_range(0.94, 1.06))
-		"Hammer", "BONK!":
-			_play("capture_bonk", randf_range(0.94, 1.06))
+		"Sniper":
+			_play("capture_sniper", randf_range(0.97, 1.03))
+		"Sword":
+			_play("capture_slash", randf_range(0.95, 1.05))
+		"Hammer":
+			_play("capture_bonk", randf_range(0.95, 1.05))
+		"Kick":
+			_play("capture_kick", randf_range(0.95, 1.05))
 		_:
-			_play("capture_poof", randf_range(0.96, 1.04))
+			_play("capture_hit", randf_range(0.96, 1.04))
 
 
-func play_capture_launch() -> void:
-	_play("capture_launch")
+## Working a rifle bolt: lift, pull back, push forward, lock.
+func play_capture_bolt() -> void:
+	_play("capture_bolt", randf_range(0.97, 1.03))
+
+
+## A bullet striking its target.
+func play_capture_hit() -> void:
+	_play("capture_hit", randf_range(0.95, 1.05))
+
+
+## Air moving past: a swing, a lunge, a body thrown. Higher pitch is a faster, lighter swish.
+func play_capture_whoosh(pitch: float = 1.0) -> void:
+	_play("capture_whoosh", pitch * randf_range(0.95, 1.05))
+
+
+## A body landing on the board.
+func play_capture_fall() -> void:
+	_play("capture_fall", randf_range(0.94, 1.06))
 
 
 func play_pawn_land() -> void:
@@ -184,38 +199,9 @@ func _build_dice_roll_loop() -> AudioStreamWAV:
 	return stream
 
 
-## A short original comic-cinema sting: rising brass-like harmonics with two
-## soft tabla-style low hits. Synthesized locally so Android needs no audio asset.
-func _build_filmi_capture_stream() -> AudioStreamWAV:
-	const DURATION := 0.92
-	var frames := int(SAMPLE_RATE * DURATION)
-	var pcm := PackedByteArray()
-	pcm.resize(frames * 2)
-	var phase := 0.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 72194
-	for i in frames:
-		var t := float(i) / float(frames)
-		var f := 210.0 + 250.0 * sin(minf(t * 1.35, 1.0) * PI * 0.5) + 55.0 * sin(t * TAU * 2.0)
-		phase += TAU * f / float(SAMPLE_RATE)
-		var brass := sin(phase) * 0.58 + sin(phase * 2.0) * 0.24 + sin(phase * 3.01) * 0.10
-		var drum_env := exp(-t * 18.0) * (1.0 if t < 0.18 else 0.0) + exp(-maxf(0.0, t - 0.48) * 22.0) * (1.0 if t >= 0.48 else 0.0)
-		var drum := sin(TAU * (82.0 - 22.0 * t) * t) * drum_env * 0.62
-		var rattle := rng.randf_range(-1.0, 1.0) * drum_env * 0.12
-		var envelope := minf(t * 18.0, 1.0) * pow(maxf(0.0, 1.0 - t), 0.48)
-		var sample := clampf((brass * 0.52 + drum + rattle) * envelope * 0.82, -1.0, 1.0)
-		pcm.encode_s16(i * 2, int(sample * 32767.0))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = SAMPLE_RATE
-	stream.stereo = false
-	stream.data = pcm
-	return stream
-
-
 func _build_stream(effect: String) -> AudioStreamWAV:
-	if effect == "capture_filmi":
-		return _build_filmi_capture_stream()
+	if REALISTIC_EFFECTS.has(effect):
+		return _build_realistic_stream(effect)
 	var duration := 0.12
 	var f0 := 440.0
 	var f1 := 220.0
@@ -241,42 +227,6 @@ func _build_stream(effect: String) -> AudioStreamWAV:
 			f0 = 260.0
 			f1 = 150.0
 			noise = 0.22
-		"capture_start":
-			duration = 0.28
-			f0 = 260.0
-			f1 = 520.0
-			noise = 0.32
-			harmonics = 0.65
-		"capture_zap":
-			duration = 0.34
-			f0 = 980.0
-			f1 = 180.0
-			noise = 0.72
-			harmonics = 0.9
-		"capture_slash":
-			duration = 0.25
-			f0 = 760.0
-			f1 = 120.0
-			noise = 0.88
-			harmonics = 0.45
-		"capture_bonk":
-			duration = 0.38
-			f0 = 145.0
-			f1 = 55.0
-			noise = 0.4
-			harmonics = 1.0
-		"capture_poof":
-			duration = 0.46
-			f0 = 420.0
-			f1 = 170.0
-			noise = 0.7
-			harmonics = 0.75
-		"capture_launch":
-			duration = 0.3
-			f0 = 220.0
-			f1 = 880.0
-			noise = 0.58
-			harmonics = 0.8
 		"step_land":
 			duration = 0.11
 			f0 = 180.0
@@ -345,3 +295,152 @@ func _save_settings() -> void:
 	var error := cfg.save(SETTINGS_PATH)
 	if error != OK:
 		push_warning("Could not save audio settings (error %d)." % error)
+
+
+## Capture sounds built from layers: filtered noise for air, cracks and impacts,
+## pitch-dropping sines for body and weight, inharmonic partials for metal, and
+## delayed, darker copies for the echo of a gunshot outdoors. All original, made here.
+func _build_realistic_stream(effect: String) -> AudioStreamWAV:
+	var duration := 0.4
+	match effect:
+		"capture_start":
+			duration = 0.6
+		"capture_sniper":
+			duration = 1.5
+		"capture_bolt":
+			duration = 0.62
+		"capture_hit":
+			duration = 0.3
+		"capture_kick":
+			duration = 0.4
+		"capture_whoosh":
+			duration = 0.34
+		"capture_slash":
+			duration = 0.7
+		"capture_bonk":
+			duration = 0.7
+		"capture_fall":
+			duration = 0.45
+	var frames := int(SAMPLE_RATE * duration)
+	var out := PackedFloat32Array()
+	out.resize(frames)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = abs(hash(effect))
+	var dt := 1.0 / float(SAMPLE_RATE)
+	# Filter states: low-pass (lp), slower low-pass for a band (lp2), high-pass memory (hp_prev).
+	var lp := 0.0
+	var lp2 := 0.0
+	var hp_prev := 0.0
+	var phase := 0.0
+	for i in frames:
+		var t := i * dt
+		var n := rng.randf_range(-1.0, 1.0)
+		var hp := n - hp_prev
+		hp_prev = n
+		var v := 0.0
+		match effect:
+			"capture_start":
+				# A low, tense drum hit with a soft rumble.
+				phase += TAU * (70.0 - 25.0 * minf(t / 0.4, 1.0)) * dt
+				lp += 0.04 * (n - lp)
+				v = sin(phase) * exp(-t * 6.0) * 0.8 + lp * exp(-t * 9.0) * 1.2 + hp * exp(-t * 120.0) * 0.2
+			"capture_sniper":
+				v = _gunshot(t, n, hp)
+				lp += 0.06 * (n - lp)
+				v += lp * exp(-t * 7.0) * 1.1
+			"capture_bolt":
+				# Four metallic clicks with a short slide between the 2nd and 3rd.
+				for click in [0.0, 0.11, 0.34, 0.45]:
+					var c: float = t - click
+					if c >= 0.0 and c < 0.06:
+						v += hp * exp(-c * 260.0) * 0.8
+						v += sin(TAU * 3150.0 * c) * exp(-c * 90.0) * 0.35 + sin(TAU * 4870.0 * c) * exp(-c * 120.0) * 0.2
+				if t > 0.13 and t < 0.32:
+					lp += 0.25 * (hp - lp)
+					v += lp * 0.25 * sin((t - 0.13) / 0.19 * PI)
+			"capture_hit":
+				# The thud of a bullet strike: a short punch and a dull slap.
+				phase += TAU * (160.0 - 90.0 * minf(t / 0.12, 1.0)) * dt
+				lp += 0.18 * (n - lp)
+				v = sin(phase) * exp(-t * 28.0) * 0.9 + lp * exp(-t * 40.0) * 1.4 + hp * exp(-t * 300.0) * 0.4
+			"capture_kick":
+				# Shoe on body: a sharp slap on top of a deep thump.
+				phase += TAU * (115.0 - 60.0 * minf(t / 0.2, 1.0)) * dt
+				lp += 0.22 * (n - lp)
+				v = sin(phase) * exp(-t * 16.0) * 1.0 + lp * exp(-t * 55.0) * 1.3 + hp * exp(-t * 400.0) * 0.5
+			"capture_whoosh":
+				# Air rushing past: noise through a band that sweeps up and back down.
+				var e := sin(clampf(t / duration, 0.0, 1.0) * PI)
+				var sweep := 0.05 + 0.25 * e
+				lp += sweep * (n - lp)
+				lp2 += 0.02 * (lp - lp2)
+				v = (lp - lp2) * e * e * 2.6
+			"capture_slash":
+				# A fast swish, then the bright ring of a blade cutting through.
+				var e := sin(clampf(t / 0.2, 0.0, 1.0) * PI)
+				lp += (0.1 + 0.3 * e) * (n - lp)
+				lp2 += 0.03 * (lp - lp2)
+				v = (lp - lp2) * e * 2.2
+				var ring := t - 0.12
+				if ring > 0.0:
+					v += (sin(TAU * 2350.0 * ring) * 0.35 + sin(TAU * 3720.0 * ring) * 0.22 + sin(TAU * 5890.0 * ring) * 0.12) * exp(-ring * 9.0)
+					v += hp * exp(-ring * 200.0) * 0.4
+			"capture_bonk":
+				# A heavy hammer blow: deep thud, wooden knock and a little rattle.
+				phase += TAU * (90.0 - 50.0 * minf(t / 0.3, 1.0)) * dt
+				lp += 0.1 * (n - lp)
+				v = sin(phase) * exp(-t * 8.0) * 1.0 + lp * exp(-t * 25.0) * 1.3
+				v += sin(TAU * 410.0 * t) * exp(-t * 35.0) * 0.35 + hp * exp(-t * 180.0) * 0.35
+			"capture_fall":
+				# A body landing: a soft heavy thump and a scuff.
+				phase += TAU * (80.0 - 35.0 * minf(t / 0.25, 1.0)) * dt
+				lp += 0.08 * (n - lp)
+				v = sin(phase) * exp(-t * 12.0) * 0.9 + lp * exp(-t * 14.0) * 1.0
+		out[i] = v
+	if effect == "capture_sniper":
+		out = _add_echo(out, [0.13, 0.29, 0.52], [0.38, 0.22, 0.12])
+	return _to_stream(out)
+
+
+## A rifle shot: the supersonic crack, the muzzle blast and its low boom.
+func _gunshot(t: float, n: float, hp: float) -> float:
+	var crack := hp * exp(-t * 160.0) * 1.3
+	var blast := n * exp(-t * 38.0) * 0.9
+	var boom := sin(TAU * (55.0 + 40.0 * exp(-t * 18.0)) * t) * exp(-t * 7.5) * 0.9
+	return crack + blast + boom
+
+
+## Adds delayed, darker copies of the sound, like a shot echoing off far hills.
+func _add_echo(dry: PackedFloat32Array, delays: Array, gains: Array) -> PackedFloat32Array:
+	var wet := dry.duplicate()
+	for k in delays.size():
+		var offset := int(float(delays[k]) * SAMPLE_RATE)
+		var lp := 0.0
+		for i in range(offset, wet.size()):
+			lp += 0.12 * (dry[i - offset] - lp)
+			wet[i] += lp * float(gains[k])
+	return wet
+
+
+## Normalizes to a safe peak and packs the samples into a 16-bit stream.
+func _to_stream(samples: PackedFloat32Array) -> AudioStreamWAV:
+	var peak := 0.001
+	for v in samples:
+		peak = maxf(peak, absf(v))
+	var gain := 0.85 / peak
+	var frames := samples.size()
+	# Short fade-out so the end never clicks.
+	var tail := mini(frames, int(SAMPLE_RATE * 0.02))
+	var pcm := PackedByteArray()
+	pcm.resize(frames * 2)
+	for i in frames:
+		var v := samples[i] * gain
+		if i >= frames - tail:
+			v *= float(frames - i) / float(tail)
+		pcm.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = false
+	stream.data = pcm
+	return stream

@@ -7,6 +7,9 @@ signal progress_saved(slot: String)
 
 const PROFILE_PATH := "user://profile.cfg"
 const SAVED_MATCH_PATH := "user://saved_match.json"
+## Exists while an offline match is on screen. Leaving the board normally removes it,
+## so finding it at start-up means the app was closed or the page reloaded mid-game.
+const MATCH_OPEN_PATH := "user://match_open.flag"
 const HISTORY_LIMIT := 30
 
 ## Local guest name; empty until the player chooses "Play as Guest".
@@ -47,9 +50,14 @@ var event_progress: int = 0
 var event_claimed: bool = false
 
 
+## True when the last session stopped in the middle of an offline match.
+var interrupted_match: bool = false
+
+
 func _ready() -> void:
 	_load_profile()
 	_load_saved_match()
+	interrupted_match = FileAccess.file_exists(MATCH_OPEN_PATH)
 
 
 # --- Saved offline match --------------------------------------------------
@@ -72,6 +80,25 @@ func clear_saved_match() -> void:
 	saved_match = {"cleared": true, "saved_at": Time.get_unix_time_from_system()}
 	_write_saved_match()
 	progress_saved.emit("match")
+
+
+## Marks an offline match as on screen (true) or left normally (false).
+func set_match_open(open: bool) -> void:
+	if open:
+		var file := FileAccess.open(MATCH_OPEN_PATH, FileAccess.WRITE)
+		if file != null:
+			file.store_string("1")
+	elif FileAccess.file_exists(MATCH_OPEN_PATH):
+		DirAccess.remove_absolute(MATCH_OPEN_PATH)
+	interrupted_match = false
+
+
+## After a reload or restart in the middle of a match, opens that match again
+## where it was saved. Returns true when it did.
+func resume_interrupted_match() -> bool:
+	var interrupted := interrupted_match
+	interrupted_match = false
+	return interrupted and continue_saved_match()
 
 
 ## Opens the saved match on its board. Returns false when there is nothing to continue.

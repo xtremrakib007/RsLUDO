@@ -1,9 +1,9 @@
 class_name CaptureEffect
 extends Node2D
 ## One short visual effect drawn in code. `progress` runs 0 -> 1 (tweened by
-## CaptureAnimator) and the animator frees it afterwards. Cartoon style, no gore.
+## CaptureAnimator) and the animator frees it afterwards. Stylized action, no gore.
 
-enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST, BLOOD_SPLATTER }
+enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST, BLOOD_SPLATTER, TRACER, MUZZLE_FLASH, SMOKE, CASING, GLINT }
 
 var kind: int = Kind.BURST
 var from_point: Vector2 = Vector2.ZERO
@@ -68,6 +68,16 @@ func _draw() -> void:
 			_draw_dust()
 		Kind.BLOOD_SPLATTER:
 			_draw_blood_splatter()
+		Kind.TRACER:
+			_draw_tracer()
+		Kind.MUZZLE_FLASH:
+			_draw_muzzle_flash()
+		Kind.SMOKE:
+			_draw_smoke()
+		Kind.CASING:
+			_draw_casing()
+		Kind.GLINT:
+			_draw_glint()
 
 
 func _draw_beam() -> void:
@@ -223,3 +233,70 @@ func _draw_blood_splatter() -> void:
 		if i % 3 == 0:
 			var tail := p + Vector2.from_angle(a) * radius * 2.8
 			draw_line(p, tail, Color(color, 0.72 * fade), maxf(1.0, radius * 0.55), true)
+
+
+## A rifle bullet: a short bright streak from the muzzle to the target, leaving a
+## faint vapour trail that lingers a moment longer.
+func _draw_tracer() -> void:
+	var head_t := clampf(progress * 3.0, 0.0, 1.0)
+	var tail_t := clampf(progress * 3.0 - 0.45, 0.0, 1.0)
+	var head := from_point.lerp(to_point, head_t)
+	var tail := from_point.lerp(to_point, tail_t)
+	var trail := 1.0 - clampf(progress, 0.0, 1.0)
+	draw_line(from_point, head, Color(0.85, 0.85, 0.9, 0.22 * trail), size_px * 0.12, true)
+	if head_t > tail_t:
+		var streak := _fade(0.5)
+		draw_line(tail, head, Color(1.0, 0.8, 0.35, 0.8 * streak), size_px * 0.07, true)
+		draw_line(tail.lerp(head, 0.5), head, Color(1, 1, 0.9, streak), size_px * 0.035, true)
+
+
+## Muzzle blast: a short star-shaped flash along the barrel and to the sides of the brake.
+func _draw_muzzle_flash() -> void:
+	var fade := 1.0 - clampf(progress * 1.6, 0.0, 1.0)
+	if fade <= 0.0:
+		return
+	var dir := (to_point - from_point).normalized()
+	var side := dir.orthogonal()
+	var length := size_px * (0.9 + 0.3 * _rand(1, 30))
+	var width := size_px * 0.22
+	draw_colored_polygon(PackedVector2Array([from_point + side * width, from_point + dir * length, from_point - side * width]), Color(1.0, 0.62, 0.15, 0.9 * fade))
+	draw_colored_polygon(PackedVector2Array([from_point + side * width * 0.5, from_point + dir * length * 0.65, from_point - side * width * 0.5]), Color(1.0, 0.95, 0.7, fade))
+	for s: float in [-1.0, 1.0]:
+		var tip: Vector2 = from_point + (side * s * 0.8 + dir * 0.2).normalized() * size_px * 0.45
+		draw_colored_polygon(PackedVector2Array([from_point + dir * width * 0.4, tip, from_point - dir * width * 0.2]), Color(1.0, 0.7, 0.25, 0.8 * fade))
+	draw_circle(from_point, width * 0.9, Color(1, 1, 0.85, fade))
+
+
+## Grey gun smoke drifting out of the muzzle and rising.
+func _draw_smoke() -> void:
+	var dir := (to_point - from_point).normalized()
+	for i in 6:
+		var t := clampf(progress * 1.2 - i * 0.05, 0.0, 1.0)
+		if t <= 0.0:
+			continue
+		var drift := dir * size_px * (0.3 + 1.1 * t * (0.6 + _rand(i, 31) * 0.6)) + Vector2(0, -size_px * 0.9 * t * (0.5 + _rand(i, 32)))
+		var r := size_px * (0.12 + 0.32 * t)
+		draw_circle(from_point + drift, r, Color(0.72, 0.72, 0.75, 0.42 * (1.0 - t)))
+
+
+## A brass shell case thrown out of the rifle, tumbling and falling.
+func _draw_casing() -> void:
+	var fade := _fade(0.8)
+	var dir := (to_point - from_point).normalized()
+	var p := from_point + dir * size_px * 1.4 * progress + Vector2(0, -size_px * 2.2 * progress + size_px * 4.5 * progress * progress)
+	draw_set_transform(p, progress * 16.0, Vector2.ONE)
+	var l := size_px * 0.16
+	draw_rect(Rect2(Vector2(-l, -l * 0.3), Vector2(l * 2.0, l * 0.6)), Color(0.85, 0.64, 0.25, fade))
+	draw_rect(Rect2(Vector2(l * 0.6, -l * 0.3), Vector2(l * 0.4, l * 0.6)), Color(0.62, 0.45, 0.16, fade))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Sunlight catching the scope lens while aiming.
+func _draw_glint() -> void:
+	var s := sin(clampf(progress, 0.0, 1.0) * PI)
+	var r := size_px * s
+	if r <= 0.5:
+		return
+	draw_circle(to_point, r * 0.35, Color(1, 1, 1, 0.5 * s))
+	draw_line(to_point - Vector2(r, 0), to_point + Vector2(r, 0), Color(1, 1, 1, 0.9 * s), maxf(1.0, r * 0.12), true)
+	draw_line(to_point - Vector2(0, r * 0.6), to_point + Vector2(0, r * 0.6), Color(1, 1, 1, 0.8 * s), maxf(1.0, r * 0.1), true)

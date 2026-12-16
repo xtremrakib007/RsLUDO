@@ -3,7 +3,7 @@ extends RefCounted
 ## Everything needed to start a match: mode, players and rules.
 ## Built by the setup screens and read by the game screen (and later the rules engine).
 
-const SUPPORTED_PLAYER_COUNTS := [2, 4]
+const SUPPORTED_PLAYER_COUNTS := [2, 3, 4]
 
 var mode_id: String = ""
 var players: Array[LudoPlayer] = []
@@ -23,12 +23,15 @@ var friendly_capture: bool = true
 var owner_seat: int = -1
 
 
-## Seats used for a player count. Two players sit opposite each other.
+## Seats used for a player count. Two players sit opposite each other;
+## three use Red, Green and Yellow.
 static func seats_for_count(count: int) -> Array[int]:
 	var seats: Array[int] = []
 	match count:
 		2:
 			seats = [0, 2]
+		3:
+			seats = [0, 1, 2]
 		4:
 			seats = [0, 1, 2, 3]
 	return seats

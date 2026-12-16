@@ -97,7 +97,7 @@ func _find_button(node: Node, button_text: String) -> Button:
 	return null
 
 func test_game_board_places_pawns_for_each_player() -> void:
-	for count in [2, 4]:
+	for count in [2, 3, 4]:
 		AppState.match_config = MatchConfig.create(ClassicMode.ID, count)
 		var game_scene: PackedScene = load(SceneRouterScript.SCREENS["game"])
 		var screen := game_scene.instantiate()
@@ -221,7 +221,7 @@ func test_snakes_and_ladders_screen_plays_a_ladder() -> void:
 
 
 func test_snakes_and_ladders_win_opens_results() -> void:
-	var screen: Node = await _open_snl(4, "classic")
+	var screen: Node = await _open_snl(2, "classic")
 	var snl_match: SnlMatch = screen.get("snl_match")
 	snl_match.state.set_position(0, 97)
 	(screen.get("board") as SnlBoardView).sync(snl_match.state)
@@ -392,4 +392,26 @@ func test_offline_match_is_saved_and_continues_from_home() -> void:
 	assert_false(AppState.has_saved_match(), "a finished match cannot be continued")
 	game.queue_free()
 	await tree.process_frame
+	AppState.saved_match = previous
+
+
+func test_reload_mid_game_reopens_the_match() -> void:
+	var previous := AppState.saved_match
+	var screen: Node = await _open_game(ClassicMode.ID, 2)
+	var local_match: LocalMatch = screen.get("local_match")
+	local_match.state.set_pawn_progress(0, 0, 9)
+	screen.call("_autosave")
+	assert_true(FileAccess.file_exists(AppState.MATCH_OPEN_PATH), "the open match is remembered")
+	# A page reload never closes the board: simulate start-up with the mark still there.
+	AppState.interrupted_match = true
+	SceneRouter.last_requested = ""
+	assert_true(AppState.resume_interrupted_match(), "match reopened at start-up")
+	assert_eq(SceneRouter.last_requested, "game", "straight back to the board")
+	assert_eq(int(AppState.resume_match["state"]["progress"]["0"][0]), 9, "where it was saved")
+	AppState.resume_match = {}
+	screen.queue_free()
+	await tree.process_frame
+	assert_false(FileAccess.file_exists(AppState.MATCH_OPEN_PATH), "leaving the board normally clears the mark")
+	AppState.interrupted_match = false
+	assert_false(AppState.resume_interrupted_match(), "no reopen after a normal exit")
 	AppState.saved_match = previous

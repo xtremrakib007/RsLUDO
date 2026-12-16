@@ -447,3 +447,20 @@ test("cloud save keeps a signed-in player's offline game and stats", async () =>
   await other.send({ type: "CLOUD_LOAD" });
   assert.equal(other.ws.last("CLOUD_DATA").save, null);
 });
+
+test("a 3-player room seats Red, Green and Yellow and then is full", async () => {
+  const { client } = setup();
+  const a = await client("Alice");
+  const b = await client("Bob");
+  const c = await client("Cara");
+  const d = await client("Dev");
+  await a.send({ type: "CREATE_ROOM", player_count: 3 });
+  const code = a.ws.last("ROOM_CREATED").room.code;
+  await b.send({ type: "JOIN_ROOM", code });
+  await c.send({ type: "JOIN_ROOM", code });
+  const room = a.ws.last("ROOM_SNAPSHOT").room;
+  assert.equal(room.player_count, 3);
+  assert.deepEqual(room.players.filter(Boolean).map((p) => p.seat).sort(), [0, 1, 2]);
+  await d.send({ type: "JOIN_ROOM", code });
+  assert.ok(d.ws.last("ERROR"), "a fourth player cannot join");
+});

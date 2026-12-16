@@ -7,7 +7,7 @@ Each phase ends with a review. The next phase starts only after approval.
 - [x] Godot 4 project (portrait, mobile-friendly Compatibility renderer, Android ETC2/ASTC textures enabled)
 - [x] Folder structure from the brief
 - [x] Splash, welcome (guest play) and home screens
-- [x] Mode selection (Classic / Snake) and player-count selection (2 or 4)
+- [x] Mode selection (Classic / Snake) and player-count selection (2, 3 or 4)
 - [x] Local game lobby with player names and rules summary
 - [x] Initial board: 15 x 15 layout, bases, track, safe stars, home columns, centre, pawns in bases
 - [x] Pause menu, Android back button handling

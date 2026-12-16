@@ -250,7 +250,7 @@ function createGameServer(options = {}) {
   function findMember(room, playerId) { return room.seats.find((m) => m && m.id === playerId) || null; }
 
   function makeRoom(count, extra = {}) {
-    if (![2, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
+    if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
     let joinCode = roomCode();
     while ([...rooms.values()].some((r) => r.code === joinCode)) joinCode = roomCode();
     const room = { id: id(), code: joinCode, status: "LOBBY", player_count: count, host_id: null, seats: Array(count).fill(null), match_id: null, state: null, action_results: new Map(), created_at: clock(), turn_deadline: null, ...extra };
@@ -669,7 +669,7 @@ function createGameServer(options = {}) {
     QUICK_MATCH(ws, session, msg) {
       requireCasualFree(session);
       const count = Number(msg.player_count || 2);
-      if (![2, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
+      if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
       let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && r.seats.some(Boolean) && r.seats.some((m) => !m));
       if (!room) { room = makeRoom(count, { quick: true }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);

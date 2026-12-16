@@ -35,4 +35,7 @@ func _finish() -> void:
 	# An online match resumed while the logo played has already opened its board.
 	if OnlineService.active_match:
 		return
+	# The page reloaded (or the app was closed) mid-game: go straight back to the match.
+	if AppState.resume_interrupted_match():
+		return
 	SceneRouter.goto("home" if AppState.has_profile() else "welcome")

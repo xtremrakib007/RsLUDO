@@ -37,10 +37,15 @@ static func apply_roll(state: SnlState, rules: SnlRules, board: SnlBoard, roll: 
 			events.append(GameEvent.new(GameEvent.Type.SNAKE_SLIDE, {"seat": seat, "from": target, "to": landed}))
 		state.set_position(seat, landed)
 		if landed == SnlBoard.LAST_SQUARE:
+			# Reaching 100 decides this player's place; the rest play on for the next places
+			# until only one is left.
 			state.finish_order.append(seat)
-			state.phase = SnlState.Phase.GAME_OVER
-			events.append(GameEvent.new(GameEvent.Type.PLAYER_FINISHED, {"seat": seat, "place": 1}))
-			events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": seat, "ranking": ranking(state)}))
+			events.append(GameEvent.new(GameEvent.Type.PLAYER_FINISHED, {"seat": seat, "place": state.finish_order.size()}))
+			if state.seats.size() - state.finish_order.size() <= 1:
+				state.phase = SnlState.Phase.GAME_OVER
+				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": state.finish_order[0], "ranking": ranking(state)}))
+				return events
+			_end_turn(state, events)
 			return events
 
 	if roll == 6 and rules.extra_turn_on_six:
@@ -62,7 +67,7 @@ static func target_square(rules: SnlRules, from: int, roll: int) -> int:
 	return target
 
 
-## Winner first, then everyone else by how far up the board they are.
+## Players who reached 100 in the order they got there, then the rest by how far up they are.
 static func ranking(state: SnlState) -> Array[int]:
 	var result: Array[int] = state.finish_order.duplicate()
 	var rest: Array[int] = []
@@ -77,5 +82,9 @@ static func ranking(state: SnlState) -> Array[int]:
 static func _end_turn(state: SnlState, events: Array[GameEvent]) -> void:
 	var from_seat := state.current_seat()
 	state.consecutive_sixes = 0
-	state.turn_index = (state.turn_index + 1) % state.seats.size()
+	# Players who already reached 100 are skipped.
+	for i in state.seats.size():
+		state.turn_index = (state.turn_index + 1) % state.seats.size()
+		if not state.finish_order.has(state.current_seat()):
+			break
 	events.append(GameEvent.new(GameEvent.Type.TURN_PASSED, {"from": from_seat, "to": state.current_seat()}))
