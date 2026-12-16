@@ -31,12 +31,17 @@ func _max_content_width() -> float:
 	return MAX_BOARD_WIDTH
 
 
+## The board runs almost edge to edge.
+func _side_margins() -> Vector2i:
+	return Vector2i(4, 8)
+
+
 ## Room left for the board: the content column's width, and the screen height minus
 ## the margins, gaps and every other row of the HUD, so the board fills the screen
 ## without scrolling.
 func _board_space(board_control: Control) -> Vector2:
 	# Measured from the screen, not the column, which _fit_content_to_board may have narrowed.
-	var width := size.x - 2.0 * MIN_SIDE_MARGIN
+	var width := size.x - 2.0 * _side_margins().x
 	var height := size.y
 	if _margin != null:
 		width = size.x - _margin.get_theme_constant("margin_left") - _margin.get_theme_constant("margin_right")
@@ -205,6 +210,10 @@ func _dice_panel() -> Control:
 	UIKit.add_press_feedback(_dice_button)
 	_dice_button.pressed.connect(_on_dice_pressed)
 	panel.add_child(row)
+	# Offline the dice and the glowing pawns show what to do, so the hint bar is
+	# hidden and the board gets its space. Online it shows the turn timer and who
+	# the game is waiting for.
+	panel.visible = _is_online()
 	return panel
 
 
