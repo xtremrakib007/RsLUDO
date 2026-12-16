@@ -21,6 +21,7 @@ var _banner: PanelContainer
 var _banner_label: Label
 var _pause_layer: Control
 var _pause_panel: Control
+var _marked_open := false
 
 
 ## Boards may use more width than ordinary screens (tablets, landscape).
@@ -67,6 +68,13 @@ func _fit_content_to_board(board_width: float) -> void:
 		content.custom_minimum_size.x = maxf(board_width, minf(content.custom_minimum_size.x, MAX_CONTENT_WIDTH))
 
 
+func _exit_tree() -> void:
+	# Leaving the board normally (home, results, quitting) is not an interruption.
+	if _marked_open:
+		AppState.set_match_open(false)
+		_marked_open = false
+
+
 ## "1st", "2nd", "3rd", "4th".
 static func place_name(place: int) -> String:
 	match place:
@@ -99,6 +107,11 @@ func _setup_match(default_mode_id: String) -> void:
 
 ## Adds the overlay layers. Call last in build().
 func _finish_setup() -> void:
+	# Offline matches are saved every turn; remember the board is open so a reload
+	# mid-game comes straight back here.
+	if not _is_online():
+		AppState.set_match_open(true)
+		_marked_open = true
 	# The dice floats above the layout so it can fly between players.
 	add_child(_dice_button)
 	_build_banner()

@@ -393,3 +393,25 @@ func test_offline_match_is_saved_and_continues_from_home() -> void:
 	game.queue_free()
 	await tree.process_frame
 	AppState.saved_match = previous
+
+
+func test_reload_mid_game_reopens_the_match() -> void:
+	var previous := AppState.saved_match
+	var screen: Node = await _open_game(ClassicMode.ID, 2)
+	var local_match: LocalMatch = screen.get("local_match")
+	local_match.state.set_pawn_progress(0, 0, 9)
+	screen.call("_autosave")
+	assert_true(FileAccess.file_exists(AppState.MATCH_OPEN_PATH), "the open match is remembered")
+	# A page reload never closes the board: simulate start-up with the mark still there.
+	AppState.interrupted_match = true
+	SceneRouter.last_requested = ""
+	assert_true(AppState.resume_interrupted_match(), "match reopened at start-up")
+	assert_eq(SceneRouter.last_requested, "game", "straight back to the board")
+	assert_eq(int(AppState.resume_match["state"]["progress"]["0"][0]), 9, "where it was saved")
+	AppState.resume_match = {}
+	screen.queue_free()
+	await tree.process_frame
+	assert_false(FileAccess.file_exists(AppState.MATCH_OPEN_PATH), "leaving the board normally clears the mark")
+	AppState.interrupted_match = false
+	assert_false(AppState.resume_interrupted_match(), "no reopen after a normal exit")
+	AppState.saved_match = previous
