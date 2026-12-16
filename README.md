@@ -35,6 +35,15 @@ See `docs/PLAY_STORE_SETUP.md`: every change merged into `main` is uploaded to G
 
 Every push builds a debug APK (`.github/workflows/android.yml`). Open the run under **Actions**, download `RsLUDO-debug-apk`, unzip and install it on the phone. Debug builds use a throwaway key; signing keys and passwords must **never** be committed (`.gitignore` excludes `*.keystore`, `*.jks` and `export_credentials.cfg`). A signed release build is part of Phase 5.
 
+## iPhone, iPad and browsers (web app)
+
+Every change merged into `main` is published to GitHub Pages (`.github/workflows/web.yml`), usually at https://xtremrakib007.github.io/RsLUDO/. The web version is an installable app (PWA):
+
+- **iPhone / iPad:** open the page in Safari, tap **Share**, then **Add to Home Screen**. RS Ludo then opens full screen from its own icon, and the page shows this tip until it is closed.
+- **Android / desktop Chrome or Edge:** use **Install app** in the browser menu.
+
+The installed app keeps the game files, so offline matches start without a connection; online play needs one. The settings are in the `Web` preset of `export_presets.cfg` (home-screen icons in `assets/pwa/`, made from `icon.svg` with square corners), and the web CI job fails if the build stops being installable.
+
 ## Screenshots
 
 The `Screenshots for review` CI job renders the main screens with `tools/screenshots.tscn` and puts them on the `ci-screenshots` branch.
