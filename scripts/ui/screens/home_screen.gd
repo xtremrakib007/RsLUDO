@@ -22,7 +22,7 @@ func build() -> void:
 	social.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	social.add_theme_constant_override("h_separation", 10)
 	social.add_theme_constant_override("v_separation", 10)
-	social.add_child(_feature_tile("🌐", "ONLINE", "Play worldwide", Color("2586e8")))
+	social.add_child(_feature_tile(GameIcon.Kind.GLOBE, "ONLINE", "Play worldwide", Color("2586e8")))
 	social.add_child(_feature_tile("⚔", "TEAM UP", "Play with a team", Color("17a7a0")))
 	social.add_child(_feature_tile("❤", "FRIENDS", "Invite by room code", Color("d94d70")))
 	content.add_child(social)
@@ -33,8 +33,8 @@ func build() -> void:
 	games.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	games.add_theme_constant_override("h_separation", 12)
 	games.add_theme_constant_override("v_separation", 12)
-	games.add_child(_game_tile("🎲", "CLASSIC LUDO", "Pass & play", Color("2478d5"), ClassicMode.ID))
-	games.add_child(_game_tile("🐍", "SNAKE LUDO", "Play locally", Color("199c69"), SnakesLaddersMode.ID))
+	games.add_child(_game_tile(GameIcon.Kind.DICE, "CLASSIC LUDO", "Pass & play", Color("2478d5"), ClassicMode.ID))
+	games.add_child(_game_tile(GameIcon.Kind.SNAKE, "SNAKE LUDO", "Play locally", Color("199c69"), SnakesLaddersMode.ID))
 	content.add_child(games)
 
 	content.add_child(_section_title("MORE TO EXPLORE"))
@@ -43,9 +43,9 @@ func build() -> void:
 	more.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	more.add_theme_constant_override("h_separation", 10)
 	more.add_theme_constant_override("v_separation", 10)
-	more.add_child(_feature_tile("🏆", "TOURNAMENT", "Free online cups", Color("b57a18")))
-	more.add_child(_feature_tile("🎁", "REWARDS", _rewards_subtitle(), Color("a64caa")))
-	more.add_child(_feature_tile("🎉", "EVENTS", str(AppState.current_event().event.title), Color("287b9e")))
+	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "TOURNAMENT", "Free online cups", Color("b57a18")))
+	more.add_child(_feature_tile(GameIcon.Kind.GIFT, "REWARDS", _rewards_subtitle(), Color("a64caa")))
+	more.add_child(_feature_tile(GameIcon.Kind.STAR, "EVENTS", str(AppState.current_event().event.title), Color("287b9e")))
 	content.add_child(more)
 
 	var footer := GridContainer.new()
@@ -162,7 +162,17 @@ func _section_title(value: String) -> Control:
 	return UIKit.title(value, 18, Color("e8f2ff"))
 
 
-func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Color) -> Control:
+## A drawn GameIcon (for kinds) or a font symbol (for text such as "⚔").
+func _tile_icon(icon: Variant, icon_size: int) -> Control:
+	if icon is int:
+		var holder := CenterContainer.new()
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(GameIcon.new(icon, icon_size))
+		return holder
+	return UIKit.title(str(icon), icon_size - 2, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _feature_tile(emoji: Variant, title_text: String, subtitle: String, tint: Color) -> Control:
 	var button := Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(0, 112)
@@ -175,7 +185,7 @@ func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Co
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 2)
 	button.add_child(stack)
-	stack.add_child(UIKit.title(emoji, 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(_tile_icon(emoji, 30))
 	stack.add_child(UIKit.title(title_text, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.label(subtitle, 11, Color("e4edff"), HORIZONTAL_ALIGNMENT_CENTER))
 	if title_text in ["ONLINE", "FRIENDS"]:
@@ -191,7 +201,7 @@ func _feature_tile(emoji: String, title_text: String, subtitle: String, tint: Co
 	return button
 
 
-func _game_tile(emoji: String, title_text: String, subtitle: String, tint: Color, mode_id: String) -> Control:
+func _game_tile(emoji: Variant, title_text: String, subtitle: String, tint: Color, mode_id: String) -> Control:
 	var button := Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(0, 138)
@@ -204,7 +214,7 @@ func _game_tile(emoji: String, title_text: String, subtitle: String, tint: Color
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 3)
 	button.add_child(stack)
-	stack.add_child(UIKit.title(emoji, 38, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(_tile_icon(emoji, 42))
 	stack.add_child(UIKit.title(title_text, 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.label(subtitle, 12, Color("e7efff"), HORIZONTAL_ALIGNMENT_CENTER))
 	button.pressed.connect(_open_mode.bind(mode_id))

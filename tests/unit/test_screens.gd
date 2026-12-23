@@ -415,3 +415,17 @@ func test_reload_mid_game_reopens_the_match() -> void:
 	AppState.interrupted_match = false
 	assert_false(AppState.resume_interrupted_match(), "no reopen after a normal exit")
 	AppState.saved_match = previous
+
+
+func test_menu_button_pauses_without_a_back_button() -> void:
+	var screen: Node = await _open_game(ClassicMode.ID, 2)
+	var menu: Button = screen.get("_menu_button")
+	assert_not_null(menu, "board has a menu button")
+	if menu != null:
+		menu.pressed.emit()
+		assert_true(screen.call("is_paused"), "menu button opens the pause menu")
+		assert_not_null(_find_button(screen, "Save and Quit"), "pause menu offers a way out")
+		menu.pressed.emit()
+		assert_false(screen.call("is_paused"), "pressing it again resumes")
+	screen.queue_free()
+	await tree.process_frame

@@ -21,6 +21,7 @@ var _banner: PanelContainer
 var _banner_label: Label
 var _pause_layer: Control
 var _pause_panel: Control
+var _menu_button: Button
 var _marked_open := false
 
 
@@ -97,11 +98,29 @@ func _setup_match(default_mode_id: String) -> void:
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
+	# Menu button: the only way to pause or leave on devices without a back button (iPhone, iPad, web).
+	var menu := Button.new()
+	menu.custom_minimum_size = Vector2(58, 58)
+	menu.focus_mode = Control.FOCUS_NONE
+	menu.tooltip_text = "Menu"
+	UIKit.style_button(menu, Palette.PANEL, Palette.TEXT, 1, 18)
+	var menu_icon := GameIcon.new(GameIcon.Kind.PAUSE, 30, Palette.TEXT)
+	menu_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu.add_child(menu_icon)
+	menu.pressed.connect(handle_back)
+	menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_menu_button = menu
+	header.add_child(menu)
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	titles.add_child(UIKit.title(_mode.title, 28, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	titles.add_child(UIKit.label(_subtitle(), 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	header.add_child(titles)
+	# Same width as the menu button, so the title stays centred.
+	var balance := Control.new()
+	balance.custom_minimum_size = Vector2(58, 58)
+	balance.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(balance)
 	content.add_child(header)
 
 
@@ -127,9 +146,9 @@ func _subtitle() -> String:
 func _corner_row(left_seat: int, right_seat: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
+	# Name panels share the width left beside the dice spots, so names are not cut short.
 	row.add_child(_player_panel(left_seat))
 	row.add_child(_dice_slot(left_seat))
-	row.add_child(UIKit.spacer(false))
 	row.add_child(_dice_slot(right_seat))
 	row.add_child(_player_panel(right_seat))
 	return row
@@ -152,13 +171,16 @@ func _player_panel(seat: int) -> Control:
 	if player == null:
 		var empty := Control.new()
 		empty.custom_minimum_size = Vector2(0, 108)
+		empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		return empty
 	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.add_child(UIKit.color_dot(player.color(), 22))
 	var texts := VBoxContainer.new()
 	texts.add_theme_constant_override("separation", 0)
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var name_label := UIKit.title(player.display_name, 18)
 	name_label.custom_minimum_size = Vector2(0, 0)
 	name_label.clip_text = true

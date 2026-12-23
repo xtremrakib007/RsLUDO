@@ -6,6 +6,8 @@ const crypto = require("node:crypto");
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+// PBKDF2 through WebCrypto, for platforms where scrypt is too slow (Cloudflare Workers).
+const PBKDF2_ITERATIONS = 100_000;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
 
 function normalizeEmail(value) {
@@ -23,24 +25,39 @@ function scrypt(password, salt) {
     crypto.scrypt(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p }, (err, key) => err ? reject(err) : resolve(key));
   });
 }
-async function hashPassword(password) {
+async function pbkdf2(password, salt, iterations) {
+  const subtle = globalThis.crypto.subtle;
+  const base = await subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, base, 256);
+  return Buffer.from(bits);
+}
+/** Hashes with scrypt (default) or PBKDF2-SHA256 ("pbkdf2"). Either format verifies anywhere. */
+async function hashPassword(password, method = "scrypt") {
   const salt = crypto.randomBytes(16);
+  if (method === "pbkdf2") {
+    const key = await pbkdf2(password, salt, PBKDF2_ITERATIONS);
+    return ["pbkdf2", PBKDF2_ITERATIONS, salt.toString("base64"), key.toString("base64")].join("$");
+  }
   const key = await scrypt(password, salt);
   return ["scrypt", SCRYPT.N, salt.toString("base64"), key.toString("base64")].join("$");
 }
 async function verifyPassword(password, stored) {
   const parts = String(stored || "").split("$");
-  if (parts.length !== 4 || parts[0] !== "scrypt") return false;
+  if (parts.length !== 4 || !["scrypt", "pbkdf2"].includes(parts[0])) return false;
   const expected = Buffer.from(parts[3], "base64");
-  const key = await scrypt(password, Buffer.from(parts[2], "base64"));
+  const salt = Buffer.from(parts[2], "base64");
+  const iterations = Number(parts[1]);
+  if (parts[0] === "pbkdf2" && !(iterations >= 1000 && iterations <= PBKDF2_ITERATIONS)) return false;
+  const key = parts[0] === "pbkdf2" ? await pbkdf2(password, salt, iterations) : await scrypt(password, salt);
   return key.length === expected.length && crypto.timingSafeEqual(key, expected);
 }
 const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
 
 class AccountService {
-  constructor(store, clock = Date.now) {
+  constructor(store, clock = Date.now, options = {}) {
     this.store = store;
     this.clock = clock;
+    this.passwordMethod = options.passwordHash || "scrypt";
     this.accounts = store.load("accounts", []);
     this.sessions = store.load("sessions", {});
     this.byId = new Map(this.accounts.map((a) => [a.id, a]));
@@ -58,7 +75,7 @@ class AccountService {
     validateEmail(email);
     validatePassword(password);
     if (this.findByEmail(email)) throw Error("EMAIL_IN_USE");
-    const passwordHash = await hashPassword(password);
+    const passwordHash = await hashPassword(password, this.passwordMethod);
     // Re-check after the async hash in case of a concurrent registration.
     if (this.findByEmail(email)) throw Error("EMAIL_IN_USE");
     const account = {
@@ -75,7 +92,7 @@ class AccountService {
   async login(emailInput, password) {
     const email = normalizeEmail(emailInput);
     const account = this.findByEmail(email);
-    if (!this.dummyHash) this.dummyHash = await hashPassword(crypto.randomBytes(12).toString("hex"));
+    if (!this.dummyHash) this.dummyHash = await hashPassword(crypto.randomBytes(12).toString("hex"), this.passwordMethod);
     const ok = await verifyPassword(String(password || ""), account && account.password_hash ? account.password_hash : this.dummyHash);
     if (!account || !account.password_hash || !ok) throw Error("INVALID_CREDENTIALS");
     return account;
@@ -143,7 +160,7 @@ class AccountService {
     validatePassword(newPassword);
     // Accounts created with Google have no password yet; they may set one while signed in.
     if (account.password_hash && !(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
-    account.password_hash = await hashPassword(newPassword);
+    account.password_hash = await hashPassword(newPassword, this.passwordMethod);
     // Sign out every other device.
     for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
     this.saveAccounts();

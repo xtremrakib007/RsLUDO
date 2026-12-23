@@ -39,7 +39,7 @@ func build() -> void:
 	content.add_child(_play_section())
 	content.add_child(_room_section())
 	content.add_child(_players_section())
-	var tournaments := UIKit.button("🏆  TOURNAMENTS", UIKit.ButtonKind.SECONDARY, 60)
+	var tournaments := UIKit.button("TOURNAMENTS", UIKit.ButtonKind.SECONDARY, 60)
 	tournaments.pressed.connect(SceneRouter.goto.bind("tournaments"))
 	content.add_child(tournaments)
 
