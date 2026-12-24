@@ -21,3 +21,21 @@ jobs:
           node-version: 22
       - name: Connect, play a few turns, stay connected, leave
         run: node tools/live_check.mjs wss://rsludo-online.xtremrakib.workers.dev
+
+  godot:
+    name: App client against the live server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GODOT_VERSION: 4.4.1-stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Godot
+        run: |
+          curl -sSfL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /tmp/godot/godot
+      - name: Import project
+        run: timeout 300 /tmp/godot/godot --headless --path . --import > /dev/null 2>&1 || true
+      - name: Connect with the app's client over wss
+        run: RSLUDO_E2E_URL=wss://rsludo-online.xtremrakib.workers.dev timeout 120 /tmp/godot/godot --headless --path . --script res://tests/e2e/live_probe.gd

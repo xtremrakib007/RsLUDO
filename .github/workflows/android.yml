@@ -91,6 +91,14 @@ jobs:
           test -s build/RsLUDO-debug.apk || { echo "APK was not created"; exit 1; }
           ls -la build/
 
+      - name: Show the APK's permissions and built-in server address
+        run: |
+          AAPT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1)
+          "$AAPT" dump permissions build/RsLUDO-debug.apk
+          "$AAPT" dump permissions build/RsLUDO-debug.apk | grep -q "android.permission.INTERNET" || { echo "::error::The APK has no INTERNET permission"; exit 1; }
+          unzip -l build/RsLUDO-debug.apk | grep -iE "assets/(project|.*pck)" || true
+          for f in $(unzip -Z1 build/RsLUDO-debug.apk | grep -E "^assets/"); do unzip -p build/RsLUDO-debug.apk "$f" | grep -a -o "wss://[a-z0-9.-]*" && echo "  found in $f"; done | sort -u | head
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
