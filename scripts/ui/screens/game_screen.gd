@@ -3,6 +3,9 @@ extends MatchScreen
 ## shows the board, plays back the rules' events and collects taps.
 
 const AUTO_MOVE_DELAY := 0.3
+const TurnTimerRing := preload("res://scripts/ui/turn_timer_ring.gd")
+## Server refusals that only mean the timer already played this step; the board resyncs quietly.
+const STALE_ACTION_ERRORS := ["NOT_YOUR_TURN", "ROLL_NOT_ALLOWED", "MOVE_NOT_ALLOWED", "ILLEGAL_MOVE"]
 
 var board: BoardView
 var board_holder: CenterContainer
@@ -21,14 +24,19 @@ var _online_ranking: Array[int] = []
 var _forfeited: Array[int] = []
 ## Ticks (ms) when the current turn's server timer runs out; -1 when unknown.
 var _turn_deadline_ms := -1
+## Full time (ms) for the step the match waits on (roll or move), from the server.
+var _turn_step_ms := 0
 var _timer_label: Label
+## Countdown ring around the dice (online only).
+var _timer_ring: Control
 var _connection_note := ""
 
 
 func build() -> void:
+	# Known before the header is built, so an online match gets a menu button, not a pause button.
+	_online = OnlineService.active_match
 	_setup_match(ClassicMode.ID)
 	local_match = LocalMatch.new(_config)
-	_online = OnlineService.active_match
 	if not _online and not AppState.resume_match.is_empty():
 		var restored := MatchSave.restore_ludo_state(AppState.resume_match, _config)
 		if restored != null:
@@ -54,8 +62,16 @@ func build() -> void:
 	content.add_child(_corner_row(3, 2))
 	content.add_child(_dice_panel())
 	if _online:
-		_timer_label = UIKit.label("", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+		_timer_label = UIKit.label("", 17, Palette.ACCENT, HORIZONTAL_ALIGNMENT_LEFT, true)
 		_hint_label.get_parent().add_child(_timer_label)
+		_timer_ring = TurnTimerRing.new()
+		_timer_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		# A little outside the dice, so the ring frames it.
+		_timer_ring.offset_left = -10
+		_timer_ring.offset_top = -10
+		_timer_ring.offset_right = 10
+		_timer_ring.offset_bottom = 10
+		_dice_button.add_child(_timer_ring)
 
 	_finish_setup()
 	resized.connect(_fit_board)
@@ -278,12 +294,17 @@ func _subtitle() -> String:
 
 
 ## Applies a server room snapshot: board state, timer and forfeited seats.
-func _apply_room(room: Dictionary) -> void:
+## `received_ms` is when the message arrived, so time spent animating earlier
+## messages is not added to the countdown.
+func _apply_room(room: Dictionary, received_ms: int = -1) -> void:
 	_apply_online_snapshot(room.get("state", {}))
+	if received_ms < 0:
+		received_ms = Time.get_ticks_msec()
 	if room.get("turn_ms_left") != null:
-		_turn_deadline_ms = Time.get_ticks_msec() + int(room.turn_ms_left)
+		_turn_deadline_ms = received_ms + int(room.turn_ms_left)
 	else:
 		_turn_deadline_ms = -1
+	_turn_step_ms = int(room.get("turn_timeout_ms", 0)) if room.get("turn_timeout_ms") != null else 0
 	var state: Dictionary = room.get("state", {}) if room.get("state") is Dictionary else {}
 	_forfeited.clear()
 	for seat in state.get("forfeited", []):
@@ -320,12 +341,17 @@ func _on_online_message(message: Dictionary) -> void:
 	if not _online: return
 	var kind := str(message.get("type", ""))
 	if kind == "ERROR":
+		if str(message.get("reason", "")) in STALE_ACTION_ERRORS:
+			# The timer played this step a moment before the tap arrived: just catch up.
+			OnlineService.request_resync()
+			return
 		if not _draining:
 			show_toast(OnlineService.error_text(message))
 			_busy = false
 			_after_events()
 		return
 	if kind in ["MATCH_EVENT", "RESYNC"]:
+		message["_received_ms"] = Time.get_ticks_msec()
 		_online_queue.append(message)
 		if not _draining:
 			_drain_online_queue()
@@ -342,16 +368,19 @@ func _drain_online_queue() -> void:
 	while not _online_queue.is_empty() and is_inside_tree():
 		var message: Dictionary = _online_queue.pop_front()
 		var room: Dictionary = message.get("room", {})
+		var received := int(message.get("_received_ms", -1))
 		if str(message.get("type", "")) == "RESYNC":
-			_apply_room(room)
+			_apply_room(room, received)
 			board.sync(local_match.state)
 			continue
 		var sequence := int(message.get("sequence", -1))
 		if sequence <= _last_sequence:
 			continue
 		# The board animates from the event data, then syncs to the new snapshot.
-		_apply_room(room)
+		_apply_room(room, received)
 		_last_sequence = sequence
+		if message.get("auto", false):
+			_show_timeout_banner(int(message.get("auto_seat", -1)), str(message.get("auto_step", "")))
 		await _play_online_events(message.get("events", []))
 	_draining = false
 	_busy = false
@@ -398,18 +427,55 @@ func _play_online_events(items: Array) -> void:
 		await _wait(0.9)
 
 
+## Says who ran out of time when the server rolled or moved for them.
+func _show_timeout_banner(seat: int, step: String) -> void:
+	if seat < 0:
+		return
+	var mine := seat == OnlineService.local_seat
+	var text := ""
+	if step == "move":
+		text = "Time's up - a pawn moved for you" if mine else "%s ran out of time - a pawn moved" % _name(seat)
+	else:
+		text = "Time's up - the dice rolled for you" if mine else "%s ran out of time - the dice rolled" % _name(seat)
+	_show_banner(text, Palette.TEXT_MUTED)
+
+
+## Milliseconds the countdown shows: the time left for this step, never more than
+## the step's full time (the server adds a little while the apps animate).
+func turn_ms_shown() -> int:
+	if _turn_deadline_ms < 0 or local_match.state.phase == MatchState.Phase.GAME_OVER:
+		return -1
+	var left := maxi(0, _turn_deadline_ms - Time.get_ticks_msec())
+	return mini(left, _turn_step_ms) if _turn_step_ms > 0 else left
+
+
+## The countdown line under the hint, e.g. "Roll within 7s or the dice rolls for you".
+static func countdown_text(mine: bool, waiting_for_move: bool, seconds: int, player_name: String) -> String:
+	if mine:
+		if waiting_for_move:
+			return "Pick a pawn within %ds or one moves for you" % seconds
+		return "Roll within %ds or the dice rolls for you" % seconds
+	return "%s has %ds to %s" % [player_name, seconds, "move" if waiting_for_move else "roll"]
+
+
 func _process(delta: float) -> void:
 	super._process(delta)
 	if _timer_label == null:
 		return
+	var shown := turn_ms_shown()
+	if _timer_ring != null:
+		# Hidden while the dice or pawns are still animating the last action.
+		_timer_ring.call("set_time", shown if not _draining else 0, _turn_step_ms if shown >= 0 and not _draining else 0)
+	var line := ""
 	if not _connection_note.is_empty():
-		_timer_label.text = _connection_note
-	elif _turn_deadline_ms >= 0 and local_match.state.phase != MatchState.Phase.GAME_OVER:
-		var left := maxi(0, int(ceil((_turn_deadline_ms - Time.get_ticks_msec()) / 1000.0)))
-		var mine := local_match.state.current_seat() == OnlineService.local_seat
-		_timer_label.text = ("Your turn: %ds left, then it is played for you" if mine else "Turn timer: %ds") % left
-	else:
-		_timer_label.text = ""
+		line = _connection_note
+	elif shown >= 0:
+		var seconds := int(ceil(shown / 1000.0))
+		var seat := local_match.state.current_seat()
+		line = countdown_text(seat == OnlineService.local_seat, local_match.state.phase == MatchState.Phase.AWAITING_MOVE, seconds, _name(seat))
+	_timer_label.text = line
+	if _menu_timer_label != null:
+		_menu_timer_label.text = line
 
 
 func _refresh_ui() -> void:

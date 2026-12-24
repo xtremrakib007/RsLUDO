@@ -10,7 +10,8 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameHub"] }],
   "vars": {
-    "RSLUDO_TURN_SECONDS": "30",
+    "RSLUDO_ROLL_SECONDS": "10",
+    "RSLUDO_MOVE_SECONDS": "15",
     "RSLUDO_SIGN_IN_PROVIDERS": "google"
   },
   "observability": { "enabled": true }

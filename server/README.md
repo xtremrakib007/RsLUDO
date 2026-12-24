@@ -30,7 +30,8 @@ Use a persistent volume. Back up the data directory. For multi-instance producti
 |---|---|---|
 | `PORT` | `8787` | Listener port |
 | `RSLUDO_DATA_DIR` | `server/data` | Durable JSON storage: accounts, sessions, match history, tournaments, rooms and matches in progress, players' cloud saves. Must be on a persistent disk (a Docker volume or your host's persistent disk), or everything is lost on redeploy |
-| `RSLUDO_TURN_SECONDS` | `30` | Turn timer; an idle player's turn is played automatically |
+| `RSLUDO_ROLL_SECONDS` | `10` | Time to roll; when it runs out the server rolls for the player |
+| `RSLUDO_MOVE_SECONDS` | `15` | Time to pick a pawn after rolling; when it runs out the server moves one |
 | `RSLUDO_AUTO_TOURNAMENTS` | on | Keep an open 4-player "Quick Cup" that starts when full (`0` to disable) |
 | `RSLUDO_ADMIN_KEY` | unset | Enables the admin API (at least 16 characters). Keep it secret |
 | `RSLUDO_PUBLIC_URL` | unset | Public HTTPS address of this server, e.g. `https://ludo.example.com`. Required for Google/Firebase sign-in |
@@ -49,7 +50,7 @@ npx wrangler login        # once
 npx wrangler deploy       # prints https://rsludo-online.<your-subdomain>.workers.dev
 ```
 
-The live deployment is `https://rsludo-online.xtremrakib.workers.dev`. Then point the app at `wss://rsludo-online.<your-subdomain>.workers.dev` (the `RSLUDO_SERVER_URL` repository variable, or `rsludo/online/server_url` in `project.godot`) and add `rsludo-online.<your-subdomain>.workers.dev` to Firebase Authentication → Settings → Authorized domains. Optional settings: `RSLUDO_ADMIN_KEY` (`npx wrangler secret put RSLUDO_ADMIN_KEY`), `RSLUDO_PUBLIC_URL`, `RSLUDO_TURN_SECONDS`, `RSLUDO_SIGN_IN_PROVIDERS`, `FIREBASE_WEB_CONFIG`.
+The live deployment is `https://rsludo-online.xtremrakib.workers.dev`. Then point the app at `wss://rsludo-online.<your-subdomain>.workers.dev` (the `RSLUDO_SERVER_URL` repository variable, or `rsludo/online/server_url` in `project.godot`) and add `rsludo-online.<your-subdomain>.workers.dev` to Firebase Authentication → Settings → Authorized domains. Optional settings: `RSLUDO_ADMIN_KEY` (`npx wrangler secret put RSLUDO_ADMIN_KEY`), `RSLUDO_PUBLIC_URL`, `RSLUDO_ROLL_SECONDS`, `RSLUDO_MOVE_SECONDS`, `RSLUDO_SIGN_IN_PROVIDERS`, `FIREBASE_WEB_CONFIG`.
 
 ## Code layout
 
@@ -105,7 +106,7 @@ Account rules:
 
 ## Match policies
 
-- **Turn timer:** after `RSLUDO_TURN_SECONDS` the server plays the turn (roll, or move the most advanced legal pawn). A player idle for more than 3 turns in a row forfeits.
+- **Turn timers (no pausing):** online matches cannot be paused. Each player has `RSLUDO_ROLL_SECONDS` (default 10) to roll and then `RSLUDO_MOVE_SECONDS` (default 15) to pick a pawn. The countdown starts once the apps have had time to show the last action (dice, hops, captures). When a timer runs out the server rolls, or moves a pawn: a capture first, then bringing a pawn home, then bringing a pawn out of base, then landing on a safe square or in the home column, otherwise the most advanced pawn. Those messages carry `auto: true`, `auto_seat` and `auto_step` (`roll` or `move`). Snapshots carry `turn_ms_left` (including the animation allowance) and `turn_timeout_ms` (the full time for the current step); apps show `min(turn_ms_left, turn_timeout_ms)`. A player who misses more than 5 rolls in a row forfeits. Disconnecting does not stop the clock either.
 - **Disconnects:** a player can reconnect to the same seat within 90 seconds; after that the seat is forfeited so the match can finish.
 - **Forfeits:** a forfeited player ranks below everyone still racing. When only one player remains, they win.
 - **Restarts and redeploys:** open rooms, matches in progress (board, turn and players) and guest identities are saved to `live-state.json` every second, at every match start and end, and on `SIGTERM`/`SIGINT`. After a restart the apps reconnect by themselves and the match carries on; each player gets a fresh turn timer and the full 90-second reconnect grace.

@@ -21,6 +21,8 @@ var _banner: PanelContainer
 var _banner_label: Label
 var _pause_layer: Control
 var _pause_panel: Control
+## Online only: the turn countdown repeated inside the menu, which never pauses the match.
+var _menu_timer_label: Label
 var _menu_button: Button
 var _marked_open := false
 
@@ -104,7 +106,8 @@ func _setup_match(default_mode_id: String) -> void:
 	menu.focus_mode = Control.FOCUS_NONE
 	menu.tooltip_text = "Menu"
 	UIKit.style_button(menu, Palette.PANEL, Palette.TEXT, 1, 18)
-	var menu_icon := GameIcon.new(GameIcon.Kind.PAUSE, 30, Palette.TEXT)
+	# Online matches cannot be paused, so their menu button does not show a pause sign.
+	var menu_icon := GameIcon.new(GameIcon.Kind.MENU if _is_online() else GameIcon.Kind.PAUSE, 30, Palette.TEXT)
 	menu_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.add_child(menu_icon)
 	menu.pressed.connect(handle_back)
@@ -438,7 +441,9 @@ func _build_pause_menu() -> void:
 			# You already have your place; the others play on for the next places.
 			box.add_child(UIKit.label("You finished %s. The others are still playing for the next places. Watch, or leave now: your place is kept." % place_name(finished), 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 		else:
-			box.add_child(UIKit.label("The match keeps going while this menu is open. Leaving forfeits your seat.", 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+			box.add_child(UIKit.label("Online matches can't be paused. The turn timer keeps running while this menu is open, and when it runs out the dice rolls or a pawn moves for you. Leaving forfeits your seat.", 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+		_menu_timer_label = UIKit.label("", 22, Palette.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, true)
+		box.add_child(_menu_timer_label)
 		var back := UIKit.button("Watch the Game" if finished > 0 else "Back to Game")
 		back.pressed.connect(_toggle_pause)
 		box.add_child(back)
