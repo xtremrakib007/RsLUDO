@@ -13,7 +13,7 @@ npm test
 npm start
 ```
 
-The WebSocket endpoint is `ws://localhost:8787`. To build the address into the app, set the repository variable `RSLUDO_SERVER_URL` (GitHub: Settings → Secrets and variables → Actions → Variables) to e.g. `wss://ludo.example.com`; the web, APK and Play builds then connect without players typing it. The web version served over HTTPS can only use a `wss://` address. Set `PORT` and `RSLUDO_DATA_DIR` to configure the listener and durable JSON storage directory. Put the service behind HTTPS/WSS at deployment; never expose a plain WebSocket endpoint on the public internet.
+The WebSocket endpoint is `ws://localhost:8787`. The live server is `wss://rsludo-online.xtremrakib.workers.dev` (Cloudflare, below), and that address is built into the app through `rsludo/online/server_url` in `project.godot`. To use another server, set the repository variable `RSLUDO_SERVER_URL` (GitHub: Settings → Secrets and variables → Actions → Variables) to e.g. `wss://ludo.example.com`; the web, APK and Play builds then connect without players typing it. The web version served over HTTPS can only use a `wss://` address. Set `PORT` and `RSLUDO_DATA_DIR` to configure the listener and durable JSON storage directory. Put the service behind HTTPS/WSS at deployment; never expose a plain WebSocket endpoint on the public internet.
 
 ## Docker
 
@@ -49,7 +49,7 @@ npx wrangler login        # once
 npx wrangler deploy       # prints https://rsludo-online.<your-subdomain>.workers.dev
 ```
 
-Then point the app at `wss://rsludo-online.<your-subdomain>.workers.dev` (the `RSLUDO_SERVER_URL` repository variable, or `rsludo/online/server_url` in `project.godot`) and add `rsludo-online.<your-subdomain>.workers.dev` to Firebase Authentication → Settings → Authorized domains. Optional settings: `RSLUDO_ADMIN_KEY` (`npx wrangler secret put RSLUDO_ADMIN_KEY`), `RSLUDO_PUBLIC_URL`, `RSLUDO_TURN_SECONDS`, `RSLUDO_SIGN_IN_PROVIDERS`, `FIREBASE_WEB_CONFIG`.
+The live deployment is `https://rsludo-online.xtremrakib.workers.dev`. Then point the app at `wss://rsludo-online.<your-subdomain>.workers.dev` (the `RSLUDO_SERVER_URL` repository variable, or `rsludo/online/server_url` in `project.godot`) and add `rsludo-online.<your-subdomain>.workers.dev` to Firebase Authentication → Settings → Authorized domains. Optional settings: `RSLUDO_ADMIN_KEY` (`npx wrangler secret put RSLUDO_ADMIN_KEY`), `RSLUDO_PUBLIC_URL`, `RSLUDO_TURN_SECONDS`, `RSLUDO_SIGN_IN_PROVIDERS`, `FIREBASE_WEB_CONFIG`.
 
 ## Code layout
 

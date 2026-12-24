@@ -429,3 +429,8 @@ func test_menu_button_pauses_without_a_back_button() -> void:
 		assert_false(screen.call("is_paused"), "pressing it again resumes")
 	screen.queue_free()
 	await tree.process_frame
+
+
+func test_online_server_address_is_built_in() -> void:
+	var url := str(ProjectSettings.get_setting("rsludo/online/server_url", ""))
+	assert_true(url.begins_with("wss://"), "the game ships with a secure online server address, got <%s>" % url)

@@ -110,7 +110,8 @@ func _server_card() -> Control:
 	_connect_button = UIKit.button("CONNECT", UIKit.ButtonKind.PRIMARY, 60)
 	_connect_button.pressed.connect(_toggle_connection)
 	box.add_child(_connect_button)
-	_status = UIKit.label("Not connected. Enter your deployed server address.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+	var hint := "Not connected. Tap CONNECT to go online." if not OnlineService.server_url().is_empty() else "Not connected. Enter your deployed server address."
+	_status = UIKit.label(hint, 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	box.add_child(_status)
 	card.add_child(box)
 	return card
