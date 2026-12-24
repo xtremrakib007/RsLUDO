@@ -10,7 +10,7 @@ const MAX_SIDE_MARGIN := 32
 var content: VBoxContainer
 var _margin: MarginContainer
 var _scroll: ScrollContainer
-var _content_center: CenterContainer
+var _content_center: VBoxContainer
 var _toast: Control
 var _screen_density: float = UIKit.DENSITY
 
@@ -30,9 +30,12 @@ func _ready() -> void:
 	_scroll.follow_focus = true
 	_margin.add_child(_scroll)
 
-	_content_center = CenterContainer.new()
+	# Content starts at the top of tall phones (no empty band above the title);
+	# a few screens such as the splash and results stay centred.
+	_content_center = VBoxContainer.new()
 	_content_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content_center.alignment = BoxContainer.ALIGNMENT_CENTER if _center_vertically() else BoxContainer.ALIGNMENT_BEGIN
 	_scroll.add_child(_content_center)
 
 	content = VBoxContainer.new()
@@ -44,6 +47,8 @@ func _ready() -> void:
 	resized.connect(_fit_layout)
 	_fit_layout()
 	build()
+	# The column is only as tall as what it holds; the scroll area handles the rest.
+	content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	# Keep each screen's main sections aligned in one centered responsive column.
 	for child in content.get_children():
 		if child is Control:
@@ -74,11 +79,28 @@ func _fit_layout() -> void:
 	var vertical := clampi(int(size.y * 0.025), 10, 24)
 	_margin.add_theme_constant_override("margin_left", side)
 	_margin.add_theme_constant_override("margin_right", side)
-	_margin.add_theme_constant_override("margin_top", vertical)
+	_margin.add_theme_constant_override("margin_top", vertical + _safe_top_inset())
 	_margin.add_theme_constant_override("margin_bottom", vertical)
 	if content != null:
 		content.custom_minimum_size.x = maxf(0.0, minf(max_width, size.x - side * 2.0))
 		content.add_theme_constant_override("separation", clampi(int(size.x * 0.016), 8, 16))
+
+
+## True for screens whose content should sit in the middle of the screen
+## instead of starting at the top.
+func _center_vertically() -> bool:
+	return false
+
+
+## Space taken by a notch or status bar at the top, in screen units.
+func _safe_top_inset() -> int:
+	if not OS.has_feature("mobile"):
+		return 0
+	var screen_size := DisplayServer.screen_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if screen_size.y <= 0 or safe.position.y <= 0:
+		return 0
+	return clampi(int(safe.position.y * size.y / float(screen_size.y)), 0, 80)
 
 
 ## Smallest and largest gap at the left and right of the screen.
@@ -114,9 +136,15 @@ func add_header(title_text: String, show_back: bool = true) -> HBoxContainer:
 		var back := IconButton.new(IconButton.Icon.BACK)
 		back.pressed.connect(handle_back)
 		row.add_child(back)
-	var heading := UIKit.title(title_text, 34, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	var heading := UIKit.title(title_text, 38, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# A short gold bar under the title.
+	heading.draw.connect(func() -> void:
+		var w := 54.0 * _screen_density
+		var bar := Rect2(Vector2((heading.size.x - w) * 0.5, heading.size.y - 4.0), Vector2(w, 4.0))
+		heading.draw_style_box(UIKit.flat_style(Palette.ACCENT, 2, Color(0, 0, 0, 0), 0, 0), bar)
+	)
 	row.add_child(heading)
 	if show_back:
 		# Balance the back button so the page title remains truly centered.
@@ -153,8 +181,8 @@ func show_toast(message: String) -> void:
 
 func _build_background() -> void:
 	var gradient := Gradient.new()
-	gradient.set_color(0, Palette.BG_TOP)
-	gradient.set_color(1, Palette.BG_BOTTOM)
+	gradient.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	gradient.colors = PackedColorArray([Palette.BG_TOP, Palette.BG_MID, Palette.BG_BOTTOM])
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
 	texture.width = 8
@@ -169,15 +197,47 @@ func _build_background() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
+	var cool_glow := _glow_texture(Palette.BG_GLOW, 0.34)
+	var warm_glow := _glow_texture(Palette.BG_GLOW_WARM, 0.10)
 	var decor := Control.new()
 	decor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	decor.draw.connect(func() -> void:
 		var s := decor.size
-		var spots := [Vector2(0.0, 0.08), Vector2(1.0, 0.22), Vector2(1.0, 0.92), Vector2(0.0, 0.78)]
+		# Soft light from the top, and a faint warm one at the lower corner.
+		var glow := maxf(s.x * 1.5, 700.0)
+		decor.draw_texture_rect(cool_glow, Rect2(Vector2((s.x - glow) * 0.5, -glow * 0.55), Vector2(glow, glow)), false)
+		var warm := glow * 0.8
+		decor.draw_texture_rect(warm_glow, Rect2(Vector2(-warm * 0.45, s.y - warm * 0.5), Vector2(warm, warm)), false)
+		# Very faint dot grid, fading out towards the bottom.
+		var step := 44.0
+		var y := step * 0.5
+		while y < s.y:
+			var a := 0.05 * (1.0 - y / s.y)
+			var x := step * (0.5 if int(y / step) % 2 == 0 else 1.0)
+			while x < s.x:
+				decor.draw_circle(Vector2(x, y), 1.6, Color(1, 1, 1, a))
+				x += step
+			y += step
+		# The four Ludo colours glow very faintly from the corners.
+		var spots := [Vector2(0.0, 0.10), Vector2(1.0, 0.28), Vector2(1.0, 0.94), Vector2(0.0, 0.76)]
 		for seat in 4:
 			var spot: Vector2 = spots[seat]
-			decor.draw_circle(spot * s, s.x * 0.18, Color(Palette.seat_color(seat), 0.025))
+			decor.draw_circle(spot * s, s.x * 0.20, Color(Palette.seat_color(seat), 0.03))
 	)
 	decor.resized.connect(decor.queue_redraw)
 	add_child(decor)
+
+
+static func _glow_texture(color: Color, strength: float) -> GradientTexture2D:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	gradient.colors = PackedColorArray([Color(color, strength), Color(color, strength * 0.35), Color(color, 0.0)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	texture.width = 256
+	texture.height = 256
+	return texture

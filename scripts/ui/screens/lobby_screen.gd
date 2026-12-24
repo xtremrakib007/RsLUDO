@@ -56,7 +56,7 @@ func build() -> void:
 	var start := UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 76)
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	start.add_theme_font_size_override("font_size", 25)
-	UIKit.style_button(start, Color("ffd12f"), Color("182044"), 2, 22, Color("fff0a8"))
+	UIKit.style_raised_button(start, UIKit.gold_style(26), UIKit.gold_style(26, true))
 	start.pressed.connect(_start)
 	content.add_child(start)
 

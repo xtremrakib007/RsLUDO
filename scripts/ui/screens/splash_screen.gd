@@ -39,3 +39,7 @@ func _finish() -> void:
 	if AppState.resume_interrupted_match():
 		return
 	SceneRouter.goto("home" if AppState.has_profile() else "welcome")
+
+
+func _center_vertically() -> bool:
+	return true

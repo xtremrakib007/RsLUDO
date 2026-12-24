@@ -44,3 +44,7 @@ func _on_sign_in() -> void:
 
 func handle_back() -> void:
 	get_tree().quit()
+
+
+func _center_vertically() -> bool:
+	return true

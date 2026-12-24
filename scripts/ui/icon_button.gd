@@ -11,7 +11,7 @@ func _init(kind: int = Icon.BACK) -> void:
 	icon_kind = kind
 	custom_minimum_size = Vector2(88, 88)
 	focus_mode = Control.FOCUS_NONE
-	UIKit.style_button(self, Palette.PANEL_STRONG, Palette.TEXT, 2, 26)
+	UIKit.style_button(self, Palette.BUTTON_BOTTOM.lightened(0.06), Palette.TEXT, 2, 26)
 
 
 func _ready() -> void:

@@ -206,7 +206,7 @@ func _refresh_panels(current_seat: int, game_over: bool) -> void:
 		_move_dice_to(current_seat)
 	for seat in _panels:
 		var panel: PanelContainer = _panels[seat]
-		panel.add_theme_stylebox_override("panel", UIKit.flat_style(Palette.PANEL, 18, Palette.PANEL_BORDER, 1, 8))
+		panel.add_theme_stylebox_override("panel", UIKit.glass_style(20, 8))
 		(_status_labels[seat] as Label).text = _panel_status(seat)
 
 
@@ -448,3 +448,7 @@ func handle_back() -> void:
 	if _pause_layer == null:
 		_build_pause_menu()
 	_toggle_pause()
+
+
+func _center_vertically() -> bool:
+	return true

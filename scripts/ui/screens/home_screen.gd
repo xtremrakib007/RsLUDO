@@ -78,15 +78,21 @@ func _refresh_continue() -> void:
 	if not AppState.has_saved_match():
 		return
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("173b79"), 22, Color("ffdb76"), 2, 14))
+	var resume_style := GlossStyle.make(Color("2a3f8f"), Color("1a2763"), 24, 14)
+	resume_style.border_color = Color(Palette.GOLD_TOP, 0.65)
+	resume_style.border_width = 2.0
+	resume_style.gloss = 0.10
+	resume_style.shadow_color = Color(Palette.GOLD_BOTTOM, 0.22)
+	resume_style.shadow_size = 14.0
+	panel.add_theme_stylebox_override("panel", resume_style)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	panel.add_child(row)
 	var texts := VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
-	texts.add_child(UIKit.title("Continue your game", 20, Color("ffe17a")))
-	texts.add_child(UIKit.label(MatchSave.describe(AppState.saved_match), 15, Color("d8eaff"), HORIZONTAL_ALIGNMENT_LEFT, true))
+	texts.add_child(UIKit.title("Continue your game", 21, Palette.GOLD_TOP))
+	texts.add_child(UIKit.label(MatchSave.describe(AppState.saved_match), 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	row.add_child(texts)
 	var resume := UIKit.button("CONTINUE", UIKit.ButtonKind.PRIMARY, 58)
 	resume.custom_minimum_size.x = 150
@@ -111,7 +117,7 @@ func _refresh_identity() -> void:
 
 func _top_bar() -> Control:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("10214c"), 22, Color("5b8fe0"), 2, 12))
+	panel.add_theme_stylebox_override("panel", UIKit.glass_style(26, 12))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	panel.add_child(row)
@@ -143,23 +149,49 @@ func _top_bar() -> Control:
 
 func _hero_panel() -> Control:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("173b79"), 28, Color("67b8ff"), 2, 20))
+	var hero_style := GlossStyle.make(Color("3a3fb8"), Color("16246a"), 32, 22)
+	hero_style.border_color = Color(Palette.GOLD_TOP, 0.55)
+	hero_style.border_width = 2.0
+	hero_style.gloss = 0.14
+	hero_style.shadow_color = Color(Palette.BG_GLOW, 0.35)
+	hero_style.shadow_size = 18.0
+	hero_style.shadow_offset = Vector2(0, 10)
+	panel.add_theme_stylebox_override("panel", hero_style)
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 4)
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	panel.add_child(stack)
-	stack.add_child(UIKit.title("R S  L U D O", 32, Color("ffe17a"), HORIZONTAL_ALIGNMENT_CENTER))
-	stack.add_child(UIKit.label("ROLL THE DICE. RULE THE BOARD.", 13, Color("d8eaff"), HORIZONTAL_ALIGNMENT_CENTER))
+	var logo := UIKit.title("RS LUDO", 44, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER)
+	var logo_font := UIKit.variable_font(UIKit.TITLE_FONT_PATH, 650)
+	logo_font.spacing_glyph = 6
+	logo.add_theme_font_override("font", logo_font)
+	logo.add_theme_color_override("font_shadow_color", Color("6b3a05"))
+	logo.add_theme_constant_override("shadow_offset_y", 4)
+	stack.add_child(logo)
+	stack.add_child(UIKit.section_label("Roll the dice. Rule the board."))
+	(stack.get_child(stack.get_child_count() - 1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var art := ModeArt.new(ClassicMode.ID)
 	art.custom_minimum_size = Vector2(0, 190)
 	art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.add_child(art)
-	stack.add_child(UIKit.title("LET THE FUN BEGIN!", 19, Color("fff1b5"), HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.title("LET THE FUN BEGIN!", 21, Color("fff1b5"), HORIZONTAL_ALIGNMENT_CENTER))
 	return panel
 
 
 func _section_title(value: String) -> Control:
-	return UIKit.title(value, 18, Color("e8f2ff"))
+	var l := UIKit.section_label(value)
+	l.add_theme_font_size_override("font_size", 19)
+	return l
+
+
+## Raised, glossy tile in the tile's own colour.
+func _style_tile(button: Button, tint: Color, radius: int) -> void:
+	var normal := UIKit.raised_style(tint, radius, false, 10)
+	var pressed := UIKit.raised_style(tint, radius, true, 10)
+	for style in [normal, pressed]:
+		style.border_color = Color(1, 1, 1, 0.28)
+		style.gloss = 0.20
+	UIKit.style_raised_button(button, normal, pressed)
 
 
 ## A drawn GameIcon (for kinds) or a font symbol (for text such as "⚔").
@@ -175,19 +207,17 @@ func _tile_icon(icon: Variant, icon_size: int) -> Control:
 func _feature_tile(emoji: Variant, title_text: String, subtitle: String, tint: Color) -> Control:
 	var button := Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size = Vector2(0, 112)
+	button.custom_minimum_size = Vector2(0, 124)
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_stylebox_override("normal", UIKit.flat_style(tint.darkened(0.16), 20, Color("ffdb76"), 2, 10))
-	button.add_theme_stylebox_override("hover", UIKit.flat_style(tint, 20, Color("fff0ad"), 2, 10))
-	button.add_theme_stylebox_override("pressed", UIKit.flat_style(tint.darkened(0.3), 20, Color("fff0ad"), 2, 10))
+	_style_tile(button, tint.darkened(0.08), 22)
 	var stack := VBoxContainer.new()
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 2)
 	button.add_child(stack)
-	stack.add_child(_tile_icon(emoji, 30))
-	stack.add_child(UIKit.title(title_text, 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
-	stack.add_child(UIKit.label(subtitle, 11, Color("e4edff"), HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(_tile_icon(emoji, 32))
+	stack.add_child(UIKit.title(title_text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.label(subtitle, 12, Color(1, 1, 1, 0.82), HORIZONTAL_ALIGNMENT_CENTER))
 	if title_text in ["ONLINE", "FRIENDS"]:
 		button.pressed.connect(SceneRouter.goto.bind("online"))
 	elif title_text == "TEAM UP":
@@ -204,19 +234,17 @@ func _feature_tile(emoji: Variant, title_text: String, subtitle: String, tint: C
 func _game_tile(emoji: Variant, title_text: String, subtitle: String, tint: Color, mode_id: String) -> Control:
 	var button := Button.new()
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size = Vector2(0, 138)
+	button.custom_minimum_size = Vector2(0, 160)
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_stylebox_override("normal", UIKit.flat_style(tint.darkened(0.22), 22, Color("ffdc79"), 2, 12))
-	button.add_theme_stylebox_override("hover", UIKit.flat_style(tint, 22, Color("fff0ad"), 2, 12))
-	button.add_theme_stylebox_override("pressed", UIKit.flat_style(tint.darkened(0.34), 22, Color("fff0ad"), 2, 12))
+	_style_tile(button, tint.darkened(0.12), 26)
 	var stack := VBoxContainer.new()
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 3)
 	button.add_child(stack)
-	stack.add_child(_tile_icon(emoji, 42))
-	stack.add_child(UIKit.title(title_text, 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
-	stack.add_child(UIKit.label(subtitle, 12, Color("e7efff"), HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(_tile_icon(emoji, 46))
+	stack.add_child(UIKit.title(title_text, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.label(subtitle, 13, Color(1, 1, 1, 0.82), HORIZONTAL_ALIGNMENT_CENTER))
 	button.pressed.connect(_open_mode.bind(mode_id))
 	UIKit.add_press_feedback(button)
 	return button
