@@ -12,7 +12,10 @@ func build() -> void:
 		for entry in AppState.match_history:
 			var card := UIKit.card(Palette.PANEL, 18, 16)
 			var column := VBoxContainer.new()
-			column.add_child(UIKit.title(str(entry.get("winner", "Player")), 22, Palette.ACCENT))
+			column.add_child(UIKit.title(str(entry.get("winner", "Player")) + " won", 22, Palette.ACCENT))
+			var place := int(entry.get("place", 0))
+			if place > 0:
+				column.add_child(UIKit.label("You finished %s" % MatchScreen.place_name(place), 17, Palette.TEXT))
 			column.add_child(UIKit.label("%s  •  %s players" % [str(entry.get("mode", "Game")), str(entry.get("players", 0))], 17, Palette.TEXT))
 			column.add_child(UIKit.label(str(entry.get("date", "")), 14, Palette.TEXT_MUTED))
 			card.add_child(column)
