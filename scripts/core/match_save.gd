@@ -68,6 +68,9 @@ static func restore_config(data: Dictionary) -> MatchConfig:
 		return null
 	if saved.get("rules") is Dictionary and not (saved.rules as Dictionary).is_empty():
 		config.rules = LudoRulesConfig.from_dict(saved.rules)
+		# Saves made before Dec 2026 stored the old default (end at the first finisher).
+		# The game has no setting for it, so a continued match also plays on for every place.
+		config.rules.play_until_one_left = true
 	if saved.get("snl_rules") is Dictionary and not (saved.snl_rules as Dictionary).is_empty():
 		config.snl_rules = SnlRules.from_dict(saved.snl_rules)
 	var board_id := str(saved.get("board_id", config.board_id))

@@ -167,7 +167,7 @@ func _after_events() -> void:
 		return
 	if state.phase == MatchState.Phase.AWAITING_ROLL:
 		if _online and state.current_seat() != OnlineService.local_seat:
-			_hint_label.text = "Waiting for %s to roll..." % _name(state.current_seat())
+			_hint_label.text = _waiting_text("roll", state.current_seat())
 			return
 		if _is_bot(state.current_seat()):
 			_bot_roll()
@@ -175,7 +175,7 @@ func _after_events() -> void:
 			_start_dice_pulse()
 		return
 	if _online and state.current_seat() != OnlineService.local_seat:
-		_hint_label.text = "Waiting for %s to move..." % _name(state.current_seat())
+		_hint_label.text = _waiting_text("move", state.current_seat())
 		return
 	var moves := local_match.legal_moves()
 	if _is_bot(state.current_seat()):
@@ -212,7 +212,7 @@ func _is_bot(seat: int) -> bool:
 func _bot_roll() -> void:
 	_busy = true
 	_refresh_ui()
-	await _wait(_bot_rng.randf_range(0.55, 1.0))
+	await _wait(_bot_pause(_bot_rng.randf_range(0.55, 1.0)))
 	_busy = false
 	_roll_turn()
 
@@ -223,7 +223,7 @@ func _bot_move(moves: Array[LudoMove]) -> void:
 	_busy = true
 	var choice := LudoBot.choose_move(local_match.state, local_match.rules, moves, _bot_rng)
 	_refresh_ui()
-	await _wait(_bot_rng.randf_range(0.65, 1.15))
+	await _wait(_bot_pause(_bot_rng.randf_range(0.65, 1.15)))
 	if not _all_same_move(moves):
 		board.set_selectable([Vector2i(choice.seat, choice.pawn)] as Array[Vector2i])
 		await _wait(0.25)
@@ -488,6 +488,23 @@ func _refresh_ui() -> void:
 			_hint_label.text = "Bot is choosing a pawn..." if _is_bot(state.current_seat()) else "Tap a glowing pawn to move it %d" % state.last_roll
 		_:
 			_hint_label.text = "Match over"
+
+
+## Online hint while another player has the turn. Once you have finished, the
+## match keeps going for the next places and you can watch or leave.
+func _waiting_text(action: String, seat: int) -> String:
+	var place := _finish_place(OnlineService.local_seat)
+	if place > 0:
+		return "You finished %s! %s is playing for the next place." % [place_name(place), _name(seat)]
+	return "Waiting for %s to %s..." % [_name(seat), action]
+
+
+func _finish_place(seat: int) -> int:
+	return local_match.state.finish_order.find(seat) + 1
+
+
+func _local_finish_place() -> int:
+	return _finish_place(OnlineService.local_seat) if _online else 0
 
 
 func _panel_status(seat: int) -> String:

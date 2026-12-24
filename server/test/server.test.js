@@ -466,11 +466,11 @@ test("a 3-player room seats Red, Green and Yellow and then is full", async () =>
 });
 
 /** Plays a started match to its end through the protocol: whoever's turn it is rolls, then moves its first legal pawn. */
-async function playToEnd(clients, maxSteps = 20_000) {
+async function playToEnd(clients, maxSteps = 20_000, stopWhen = () => false) {
   const bySeat = new Map();
   for (const c of clients) bySeat.set(c.ws.last("MATCH_STARTED").room.players.find((p) => p && p.player_id === c.id).seat, c);
-  let room = clients[0].ws.last("MATCH_STARTED").room;
-  for (let step = 0; step < maxSteps && room.status === "PLAYING"; step++) {
+  let room = (clients[0].ws.last("MATCH_EVENT") || clients[0].ws.last("MATCH_STARTED")).room;
+  for (let step = 0; step < maxSteps && room.status === "PLAYING" && !stopWhen(room); step++) {
     const s = room.state;
     const c = bySeat.get(s.seats[s.turn_index]);
     if (s.phase === 0) {
@@ -711,4 +711,62 @@ test("auto-move prefers a capture, then home, then leaving base, then a safe squ
   const copy = JSON.stringify(s);
   rules.autoMovePawn(s);
   assert.equal(JSON.stringify(s), copy, "choosing a pawn does not change the match");
+});
+
+test("the match goes on after 1st place; the winner can leave and keeps 1st", async () => {
+  let seed = 11;
+  const { client } = setup({ rollDie: () => { seed = (seed * 1103515245 + 12345) % 2147483648; return 1 + (seed % 6); } });
+  const clients = [];
+  for (const n of ["Alice", "Bob", "Cara"]) clients.push(await client(n));
+  for (const c of clients) await c.send({ type: "QUICK_MATCH", player_count: 3 });
+  let room = await playToEnd(clients, 20_000, (r) => r.state.finish_order.length >= 1);
+  assert.equal(room.status, "PLAYING", "first place does not end a 3-player match");
+  const firstSeat = room.state.finish_order[0];
+  assert.notEqual(room.state.seats[room.state.turn_index], firstSeat, "the finished player's turn is skipped");
+  const seatOf = (c) => c.ws.last("MATCH_STARTED").room.players.find((p) => p && p.player_id === c.id).seat;
+  const winner = clients.find((c) => seatOf(c) === firstSeat);
+  const rest = clients.filter((c) => c !== winner);
+
+  await winner.send({ type: "FORFEIT" });
+  assert.equal(winner.ws.last("ERROR"), null, "leaving after finishing is accepted");
+  assert.ok(winner.ws.last("LEFT_ROOM"), "the winner is out of the room");
+  assert.ok(!rest[0].ws.all("MATCH_EVENT").some((m) => m.events.some((e) => e.type === "PLAYER_FORFEITED")), "leaving after finishing is not a forfeit");
+
+  room = await playToEnd(rest);
+  assert.equal(room.status, "COMPLETED");
+  const result = rest[0].ws.last("MATCH_COMPLETED").result;
+  assert.equal(result.status, "completed");
+  const winnerRow = result.players.find((p) => p.seat === firstSeat);
+  assert.equal(winnerRow.place, 1, "the player who left after finishing keeps 1st");
+  assert.equal(winnerRow.forfeited, false);
+  assert.deepEqual(result.players.map((p) => p.place).sort(), [1, 2, 3], "2nd and 3rd are decided too");
+  assert.equal(result.ranking.length, 3);
+});
+
+test("rules: 4 players play on until 1st, 2nd and 3rd are decided; 2 players end at the winner", () => {
+  const finishSeat = (s, seat) => {
+    while (rules.currentSeat(s) !== seat) { s.turn_index = (s.turn_index + 1) % s.seats.length; }
+    s.progress[seat] = [56, 56, 56, 55];
+    s.phase = 0;
+    rules.applyRoll(s, 1);
+    return rules.applyMove(s, 3);
+  };
+  const s = rules.freshState([0, 1, 2, 3]);
+  let events = finishSeat(s, 2);
+  assert.deepEqual(events.filter((e) => e.type === "PLAYER_FINISHED").map((e) => e.place), [1]);
+  assert.ok(!events.some((e) => e.type === "GAME_OVER"), "1st place does not end the match");
+  assert.equal(rules.currentSeat(s), 3, "turn passes to the next player still racing");
+  events = finishSeat(s, 0);
+  assert.equal(events.find((e) => e.type === "PLAYER_FINISHED").place, 2);
+  assert.ok(!events.some((e) => e.type === "GAME_OVER"), "2nd place does not end the match");
+  assert.equal(rules.currentSeat(s), 1, "finished players are skipped");
+  events = finishSeat(s, 3);
+  assert.equal(events.find((e) => e.type === "PLAYER_FINISHED").place, 3);
+  const over = events.find((e) => e.type === "GAME_OVER");
+  assert.ok(over, "the match ends once 3rd place is decided");
+  assert.deepEqual(over.ranking, [2, 0, 3, 1], "last player left is 4th");
+
+  const two = rules.freshState([0, 2]);
+  events = finishSeat(two, 2);
+  assert.deepEqual(events.find((e) => e.type === "GAME_OVER").ranking, [2, 0], "2 players: the first finisher ends it");
 });
