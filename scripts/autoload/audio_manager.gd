@@ -21,6 +21,9 @@ var sfx_volume := DEFAULT_SFX_VOLUME
 const MAX_AUDIO_VOICES := 8
 ## Capture sounds made with layered noise, filters and decaying tones (see _build_realistic_stream).
 const REALISTIC_EFFECTS := ["capture_start", "capture_sniper", "capture_bolt", "capture_hit", "capture_kick", "capture_whoosh", "capture_slash", "capture_bonk", "capture_fall"]
+## Cartoon capture sounds for the funny attacks (see _build_funny_stream): voices,
+## whistles, clangs and boings, all synthesized here and made as loud as the rest.
+const FUNNY_EFFECTS := ["capture_sneeze", "capture_cannon", "capture_giggle", "capture_clang", "capture_whistle", "capture_fall_whistle", "capture_boing", "capture_squeak", "capture_pop"]
 var _cache: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_voice := 0
@@ -135,6 +138,14 @@ func play_capture_impact(style_name: String) -> void:
 			_play("capture_bonk", randf_range(0.95, 1.05))
 		"Kick":
 			_play("capture_kick", randf_range(0.95, 1.05))
+		"Sneeze":
+			_play("capture_sneeze", randf_range(0.97, 1.03))
+		"Cannon":
+			_play("capture_cannon", randf_range(0.97, 1.03))
+		"Tickle":
+			_play("capture_giggle", randf_range(0.97, 1.06))
+		"Anvil":
+			_play("capture_clang", randf_range(0.96, 1.04))
 		_:
 			_play("capture_hit", randf_range(0.96, 1.04))
 
@@ -157,6 +168,36 @@ func play_capture_whoosh(pitch: float = 1.0) -> void:
 ## A body landing on the board.
 func play_capture_fall() -> void:
 	_play("capture_fall", randf_range(0.94, 1.06))
+
+
+## A slide whistle going up and back down, for a pawn sailing through the air.
+func play_capture_whistle(pitch: float = 1.0) -> void:
+	_play("capture_whistle", pitch * randf_range(0.97, 1.03))
+
+
+## The falling whistle of something dropping from the sky (the anvil).
+func play_capture_fall_whistle() -> void:
+	_play("capture_fall_whistle")
+
+
+## A springy cartoon boing.
+func play_capture_boing(pitch: float = 1.0) -> void:
+	_play("capture_boing", pitch * randf_range(0.96, 1.04))
+
+
+## A rubber squeak (a pawn squeezed into the cannon).
+func play_capture_squeak() -> void:
+	_play("capture_squeak", randf_range(0.95, 1.08))
+
+
+## A cork pop (a cartoon prop appearing).
+func play_capture_pop() -> void:
+	_play("capture_pop", randf_range(0.95, 1.05))
+
+
+## Giggling on its own, for a pawn still laughing as it rolls away.
+func play_capture_giggle(pitch: float = 1.0) -> void:
+	_play("capture_giggle", pitch * randf_range(0.97, 1.03))
 
 
 func play_pawn_land() -> void:
@@ -233,6 +274,8 @@ func _build_dice_roll_loop() -> AudioStreamWAV:
 func _build_stream(effect: String) -> AudioStreamWAV:
 	if REALISTIC_EFFECTS.has(effect):
 		return _build_realistic_stream(effect)
+	if FUNNY_EFFECTS.has(effect):
+		return _to_stream(_build_funny_stream(effect))
 	var duration := 0.12
 	var f0 := 440.0
 	var f1 := 220.0
@@ -424,6 +467,146 @@ func _build_realistic_stream(effect: String) -> AudioStreamWAV:
 	if effect == "capture_sniper":
 		out = _add_echo(out, [0.13, 0.29, 0.52], [0.38, 0.22, 0.12])
 	return _to_stream(out)
+
+
+## Cartoon sounds: a voice made from harmonics shaped by vowel formants, slide
+## whistles, a ringing anvil and a springy boing. All original, made here.
+func _build_funny_stream(effect: String) -> PackedFloat32Array:
+	var duration := 0.5
+	match effect:
+		"capture_sneeze":
+			duration = 1.15
+		"capture_cannon":
+			duration = 1.4
+		"capture_giggle":
+			duration = 1.3
+		"capture_clang":
+			duration = 1.1
+		"capture_whistle":
+			duration = 1.0
+		"capture_fall_whistle":
+			duration = 0.56
+		"capture_boing":
+			duration = 0.7
+		"capture_squeak":
+			duration = 0.26
+		"capture_pop":
+			duration = 0.2
+	var frames := int(SAMPLE_RATE * duration)
+	var out := PackedFloat32Array()
+	out.resize(frames)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = abs(hash(effect))
+	var dt := 1.0 / float(SAMPLE_RATE)
+	var lp := 0.0
+	var hp_prev := 0.0
+	var phase := 0.0
+	for i in frames:
+		var t := i * dt
+		var n := rng.randf_range(-1.0, 1.0)
+		var hp := n - hp_prev
+		hp_prev = n
+		var v := 0.0
+		match effect:
+			"capture_sneeze":
+				# "Ah... aah... CHOO!": two rising breaths, a hissing "ch" and a round "oo".
+				var f0 := 230.0
+				if t < 0.28:
+					f0 = lerpf(230.0, 265.0, t / 0.28)
+				elif t < 0.7:
+					f0 = lerpf(260.0, 370.0, (t - 0.3) / 0.4)
+				else:
+					f0 = lerpf(210.0, 150.0, clampf((t - 0.78) / 0.34, 0.0, 1.0))
+				phase += TAU * f0 * dt
+				lp += 0.2 * (n - lp)
+				var ah1 := _segment(t, 0.02, 0.27)
+				var ah2 := _segment(t, 0.31, 0.67)
+				v += _vowel(phase, f0, 760.0, 1150.0) * (ah1 * 0.45 + ah2 * 0.65)
+				v += lp * (ah1 * 0.25 + ah2 * 0.4)
+				var ch := _segment(t, 0.71, 0.81)
+				v += hp * ch * 1.6 + lp * ch * 0.8
+				var oo := _segment(t, 0.77, 1.13)
+				v += _vowel(phase, f0, 320.0, 860.0) * oo * 1.1 + lp * oo * exp(-(t - 0.77) * 6.0) * 0.6
+			"capture_cannon":
+				# A fizzing fuse, then BOOM with a cork-like pop on top.
+				if t < 0.5:
+					var crackle := 1.0 if rng.randf() < 0.012 else 0.0
+					v = hp * (0.12 + 0.05 * sin(t * 90.0)) + hp * crackle * 0.3
+				else:
+					var c := t - 0.5
+					phase += TAU * (48.0 + 70.0 * exp(-c * 16.0)) * dt
+					lp += 0.05 * (n - lp)
+					v = sin(phase) * exp(-c * 5.5) * 1.1 + n * exp(-c * 30.0) * 0.9 + lp * exp(-c * 4.0) * 1.2
+					v += sin(TAU * lerpf(780.0, 260.0, minf(c / 0.06, 1.0)) * c) * exp(-c * 35.0) * 0.6
+			"capture_giggle":
+				# "Hee-hee-hee-hee": eight quick high syllables, each a breath and an "ee".
+				for k in 8:
+					var s := 0.02 + k * 0.155
+					var c := t - s
+					if c < 0.0 or c > 0.13:
+						continue
+					var env := _segment(c, 0.0, 0.13)
+					v += hp * env * 0.35 * clampf(1.0 - c / 0.03, 0.0, 1.0)
+					var f0 := (640.0 - k * 22.0) * (1.0 - 0.16 * c / 0.13) * (1.0 + 0.03 * sin(c * 180.0))
+					v += sin(TAU * f0 * c) * env * 0.7 + sin(TAU * f0 * 2.0 * c) * env * 0.18 + sin(TAU * f0 * 4.0 * c) * env * 0.22
+			"capture_clang":
+				# The anvil lands: a heavy thud and long, slightly beating metal ring.
+				phase += TAU * (75.0 - 30.0 * minf(t / 0.2, 1.0)) * dt
+				v = sin(phase) * exp(-t * 10.0) * 0.9 + hp * exp(-t * 220.0) * 0.7
+				var partials := [523.0, 1307.0, 2149.0, 3170.0, 4410.0]
+				var gains := [0.55, 0.45, 0.35, 0.24, 0.14]
+				for k in partials.size():
+					var f: float = partials[k]
+					v += (sin(TAU * f * t) + sin(TAU * (f + 3.0) * t)) * 0.5 * float(gains[k]) * exp(-t * (2.6 + k * 1.3))
+			"capture_whistle":
+				# A slide whistle that climbs and falls like the flight it follows.
+				var u := t / duration
+				var f := (900.0 + 1100.0 * sin(PI * u)) * (1.0 + 0.02 * sin(TAU * 6.0 * t))
+				phase += TAU * f * dt
+				v = (sin(phase) + 0.15 * sin(phase * 2.0)) * pow(sin(PI * u), 0.3) + hp * 0.05
+			"capture_fall_whistle":
+				# Something heavy dropping: a whistle gliding down.
+				var u := t / duration
+				var f := 2200.0 * pow(450.0 / 2200.0, u)
+				phase += TAU * f * dt
+				v = (sin(phase) + 0.12 * sin(phase * 2.0)) * clampf(t / 0.02, 0.0, 1.0) * clampf((duration - t) / 0.03, 0.0, 1.0)
+			"capture_boing":
+				# A spring: twangy tone that jumps up, then wobbles and dies away.
+				var rise := minf(t / 0.06, 1.0)
+				var f := lerpf(110.0, 160.0, rise) * (1.0 + 0.55 * exp(-t * 2.0)) * (1.0 + 0.22 * sin(TAU * 13.0 * t) * exp(-t * 2.5))
+				phase += TAU * f * dt
+				v = (sin(phase) + 0.35 * sin(phase * 3.0) + 0.15 * sin(phase * 5.0)) * exp(-t * 3.6) * clampf(t / 0.008, 0.0, 1.0)
+			"capture_squeak":
+				# A rubber toy squeak.
+				var u := t / duration
+				var f := 1500.0 + 900.0 * sin(PI * u)
+				phase += TAU * f * dt
+				v = (sin(phase) + 0.5 * sin(phase * 2.0)) * (0.75 + 0.25 * sin(TAU * 70.0 * t)) * sin(PI * u)
+			"capture_pop":
+				# A cork pop.
+				v = sin(TAU * lerpf(900.0, 300.0, minf(t / 0.06, 1.0)) * t) * exp(-t * 30.0) + hp * exp(-t * 400.0) * 0.8
+		out[i] = v
+	return out
+
+
+## Envelope for a syllable from `start` to `end`: quick rise, round body, soft end.
+static func _segment(t: float, start: float, end: float) -> float:
+	if t <= start or t >= end:
+		return 0.0
+	var u := (t - start) / (end - start)
+	return clampf(u / 0.12, 0.0, 1.0) * clampf((1.0 - u) / 0.3, 0.0, 1.0)
+
+
+## One sample of a sung vowel: harmonics of the pitch, louder near the formants f1 and f2.
+static func _vowel(phase: float, f0: float, f1: float, f2: float) -> float:
+	var v := 0.0
+	for k in range(1, 16):
+		var fk := f0 * k
+		if fk > 5000.0:
+			break
+		var g := 0.5 / pow(k, 1.5) + exp(-pow((fk - f1) / 150.0, 2.0)) + 0.6 * exp(-pow((fk - f2) / 220.0, 2.0))
+		v += sin(phase * k) * g
+	return v * 0.5
 
 
 ## A rifle shot: the supersonic crack, the muzzle blast and its low boom.

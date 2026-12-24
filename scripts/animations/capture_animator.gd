@@ -12,14 +12,27 @@ extends RefCounted
 ##      sword: three quick cuts; hammer: a wind-up and a heavy blow.
 ##   3. The opponent is knocked back, lands, and fades back to its base.
 ## celebrate() is the attacker's happy jump afterwards. Stylized action, not gore.
+##
+## Four funny captures send the opponent home their own way, with cartoon sounds
+## and no splatter at all:
+##   sneeze: a giant "ah-choo" blows the opponent off the board like a leaf;
+##   cannon: the opponent is squeezed into a tiny cannon and fired home, landing head-first;
+##   tickle: a feather makes the opponent laugh so hard it rolls home giggling;
+##   anvil: an anvil drops from the sky, flattens the opponent like a pancake, and it
+##     pops back up and wobbles home.
 
-enum Style { SNIPER, SWORD, HAMMER, KICK }
+enum Style { SNIPER, SWORD, HAMMER, KICK, SNEEZE, CANNON, TICKLE, ANVIL }
 
-const STYLE_NAMES := ["Sniper", "Sword", "Hammer", "Kick"]
+const STYLE_NAMES := ["Sniper", "Sword", "Hammer", "Kick", "Sneeze", "Cannon", "Tickle", "Anvil"]
 ## Where the attacker stands before attacking, in squares from the opponent.
-const STAND_OFF := [2.6, 0.9, 0.9, 1.8]
-## How far (x) and how high (y) the opponent is knocked, in squares.
-const KNOCKBACK := [Vector2(0.7, 0.5), Vector2(1.1, 1.2), Vector2(1.25, 1.5), Vector2(1.9, 1.8)]
+const STAND_OFF := [2.6, 0.9, 0.9, 1.8, 1.1, 1.3, 0.85, 1.5]
+## How far (x) and how high (y) the opponent is knocked, in squares (weapon styles only).
+const KNOCKBACK := [Vector2(0.7, 0.5), Vector2(1.1, 1.2), Vector2(1.25, 1.5), Vector2(1.9, 1.8), Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+
+
+## The cartoon captures: the opponent goes home its own way and nothing red is shown.
+static func is_funny(style: int) -> bool:
+	return style >= Style.SNEEZE
 
 
 ## A random style, never the same one twice in a row.
@@ -43,6 +56,8 @@ static func prop_for(style: int) -> int:
 			return PawnToken.Prop.SWORD
 		Style.HAMMER:
 			return PawnToken.Prop.HAMMER
+		Style.TICKLE:
+			return PawnToken.Prop.FEATHER
 	return PawnToken.Prop.NONE
 
 
@@ -71,6 +86,19 @@ static func play(host: Control, attacker: PawnToken, victim: PawnToken, style: i
 	tween.tween_property(victim, "radius", big, 0.3).set_trans(Tween.TRANS_SINE)
 	await tween.finished
 	var chest := victim.position + Vector2(0, -big * 0.1)
+
+	if is_funny(style):
+		match style:
+			Style.SNEEZE:
+				await _sneeze(host, attacker, victim, cell, home)
+			Style.CANNON:
+				await _cannon(host, attacker, victim, cell, home)
+			Style.TICKLE:
+				await _tickle(host, attacker, victim, cell, home)
+			_:
+				await _anvil(host, attacker, victim, cell, home)
+		await _funny_finish(host, attacker, victim, centre, home, normal_radius)
+		return
 
 	# 2. The attack.
 	match style:
@@ -275,6 +303,274 @@ static func _hammer(host: Control, attacker: PawnToken, victim: PawnToken, cell:
 	_shake(host, 0.022, 0.26)
 
 
+## Ah... aah... ACHOO! The opponent is blown off the board and drifts home like a leaf.
+static func _sneeze(host: Control, attacker: PawnToken, victim: PawnToken, cell: float, home: Vector2) -> void:
+	AudioManager.play_capture_impact("Sneeze")
+	# Two breaths in, leaning further back each time (timed to the "ah... aah").
+	attacker.face = PawnToken.Face.INHALE
+	var tween := host.create_tween()
+	tween.tween_property(attacker, "lean", -0.16, 0.22).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(attacker, "squash", Vector2(0.96, 1.06), 0.22)
+	tween.tween_property(attacker, "lean", -0.08, 0.08)
+	tween.tween_property(attacker, "lean", -0.34, 0.34).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(attacker, "squash", Vector2(0.92, 1.13), 0.34)
+	tween.tween_interval(0.08)
+	victim.face = PawnToken.Face.WORRIED
+	await tween.finished
+	# CHOO!
+	attacker.face = PawnToken.Face.SNEEZE
+	tween = host.create_tween()
+	tween.tween_property(attacker, "lean", 0.38, 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(attacker, "squash", Vector2(1.16, 0.86), 0.06)
+	await tween.finished
+	_effect(host, CaptureEffect.Kind.GUST, attacker.mouth_position(), victim.head_position(), Color.WHITE, cell * 0.9, "", 0.75)
+	_shake(host, 0.012, 0.2)
+	victim.squash = Vector2(0.82, 1.12)
+	victim.dizzy = true
+	victim.face = PawnToken.Face.NORMAL
+	await host.get_tree().create_timer(0.08).timeout
+	# Blown away: up into the air, then fluttering side to side down to its base.
+	AudioManager.play_capture_whistle(1.15)
+	var start := victim.position
+	var height := cell * 1.6
+	var sway := cell * 0.45
+	_effect(host, CaptureEffect.Kind.LEAVES, start, home, Color.WHITE, cell, "", 1.5)
+	var flutter := func(t: float) -> void:
+		var eased := t * t * (3.0 - 2.0 * t)
+		victim.position = start.lerp(home, eased) + Vector2(sin(t * TAU * 2.0) * sway * (1.0 - t), -sin(t * PI) * height)
+		victim.rotation = sin(t * TAU * 2.0) * 0.7 * (1.0 - t * 0.7)
+		victim.squash = Vector2.ONE.lerp(Vector2(0.82, 1.12), 1.0 - t)
+	tween = host.create_tween()
+	tween.tween_method(flutter, 0.0, 1.0, 1.35)
+	tween.parallel().tween_property(attacker, "lean", 0.0, 0.3).set_delay(0.15).set_trans(Tween.TRANS_SINE)
+	tween.parallel().tween_property(attacker, "squash", Vector2.ONE, 0.3).set_delay(0.15)
+	await host.get_tree().create_timer(0.35).timeout
+	attacker.face = PawnToken.Face.NORMAL
+	await tween.finished
+	victim.position = home
+	victim.rotation = 0.0
+	AudioManager.play_pawn_land()
+	_effect(host, CaptureEffect.Kind.DUST, home, home, Color("e8d8b8"), cell * 0.6, "", 0.4)
+	tween = host.create_tween()
+	tween.tween_property(victim, "squash", Vector2(1.12, 0.88), 0.08)
+	tween.tween_property(victim, "squash", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK)
+	await tween.finished
+
+
+## A tiny cannon pops up, the opponent is squeezed in, the fuse fizzes and BOOM:
+## it flies home and lands head-first in its base, legs kicking, then flips upright.
+static func _cannon(host: Control, attacker: PawnToken, victim: PawnToken, cell: float, home: Vector2) -> void:
+	var spot := victim.position + Vector2(0, victim.radius * 0.95)
+	var cannon := CaptureEffect.create(CaptureEffect.Kind.CANNON, spot, home, Color.WHITE, cell * 0.95)
+	cannon.z_index = 6
+	var muzzle := CaptureEffect.cannon_muzzle(spot, home, cell * 0.95)
+	AudioManager.play_capture_pop()
+	_effect(host, CaptureEffect.Kind.POOF, spot, spot + Vector2(0, -cell * 0.2), Color.WHITE, cell * 0.5, "", 0.4)
+	_run(host, cannon, 3.3)
+	victim.face = PawnToken.Face.WORRIED
+	var tween := host.create_tween()
+	tween.tween_property(victim, "lift", cell * 0.3, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(attacker, "arm_raise", 1.0, 0.2).set_trans(Tween.TRANS_BACK)
+	await tween.finished
+	# Squeezed into the barrel.
+	AudioManager.play_capture_squeak()
+	var stand := attacker.position
+	tween = host.create_tween().set_parallel()
+	tween.tween_property(victim, "position", muzzle, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tween.tween_property(victim, "scale", Vector2(0.3, 0.3), 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tween.tween_property(victim, "rotation", PI * 0.75 * signf(home.x - spot.x), 0.3)
+	tween.tween_property(victim, "lift", 0.0, 0.3)
+	tween.tween_property(attacker, "position", attacker.position + Vector2(attacker.facing * cell * 0.3, 0), 0.15).set_trans(Tween.TRANS_QUAD)
+	await tween.finished
+	victim.visible = false
+	victim.face = PawnToken.Face.NORMAL
+	cannon.wobble = 0.0
+	# The fuse fizzes (the cannon sound puts its BOOM 0.5 s in).
+	AudioManager.play_capture_impact("Cannon")
+	cannon.fuse = 1.0
+	tween = host.create_tween()
+	for i in 5:
+		tween.tween_property(cannon, "wobble", 0.08 if i % 2 == 0 else -0.08, 0.09)
+	tween.tween_property(cannon, "wobble", 0.0, 0.05)
+	tween.parallel().tween_property(attacker, "arm_raise", 0.0, 0.2)
+	tween.parallel().tween_property(attacker, "position", stand, 0.2)
+	await tween.finished
+	# BOOM.
+	cannon.fuse = 0.0
+	cannon.recoil = 1.0
+	host.create_tween().tween_property(cannon, "recoil", 0.0, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	var aim := CaptureEffect.cannon_aim(spot, home)
+	_effect(host, CaptureEffect.Kind.MUZZLE_FLASH, muzzle, muzzle + aim * cell, Color.WHITE, cell * 0.6, "", 0.15)
+	_effect(host, CaptureEffect.Kind.SMOKE, muzzle, muzzle + aim * cell, Color.WHITE, cell * 0.7, "", 1.1)
+	_effect(host, CaptureEffect.Kind.POOF, muzzle, muzzle, Color.WHITE, cell * 0.45, "", 0.5)
+	_shake(host, 0.02, 0.24)
+	AudioManager.play_capture_whistle()
+	victim.visible = true
+	victim.knocked_out = true
+	victim.scale = Vector2.ONE
+	var land := home + Vector2(0, -victim.radius * 0.12)
+	var height := cell * 2.2
+	var turns := signf(home.x - spot.x)
+	var flight := func(t: float) -> void:
+		victim.position = muzzle.lerp(land, t) + Vector2(0, -sin(t * PI) * height)
+		victim.rotation = turns * (PI * 0.75 + t * (TAU * 2.0 + PI * 0.25))
+	tween = host.create_tween()
+	tween.tween_method(flight, 0.0, 1.0, 0.85)
+	await tween.finished
+	# Head-first into the base.
+	victim.position = land
+	victim.rotation = PI
+	victim.squash = Vector2(1.18, 0.8)
+	AudioManager.play_capture_fall()
+	AudioManager.play_capture_boing(1.2)
+	_effect(host, CaptureEffect.Kind.DUST, home + Vector2(0, victim.radius), home, Color("e8d8b8"), cell * 0.6, "", 0.5)
+	tween = host.create_tween()
+	for i in 4:
+		tween.tween_property(victim, "rotation", PI + (0.14 if i % 2 == 0 else -0.14), 0.09)
+	tween.tween_property(victim, "rotation", PI, 0.06)
+	tween.parallel().tween_property(victim, "squash", Vector2.ONE, 0.1)
+	await tween.finished
+	# Pop the right way up.
+	victim.knocked_out = false
+	victim.dizzy = true
+	tween = host.create_tween().set_parallel()
+	tween.tween_property(victim, "rotation", TAU, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(victim, "position", home, 0.26).set_trans(Tween.TRANS_SINE)
+	await tween.finished
+	victim.rotation = 0.0
+
+
+## A feather tickle: the opponent laughs so hard it falls over and rolls home giggling.
+static func _tickle(host: Control, attacker: PawnToken, victim: PawnToken, cell: float, home: Vector2) -> void:
+	attacker.prop = PawnToken.Prop.FEATHER
+	# In front of the opponent, so the feather is seen tickling it.
+	attacker.z_index = 6
+	attacker.prop_scale = 0.0
+	attacker.prop_angle = 0.3
+	var tween := host.create_tween().set_parallel()
+	tween.tween_property(attacker, "arm_raise", 0.75, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(attacker, "prop_scale", 1.0, 0.22).set_trans(Tween.TRANS_BACK)
+	await tween.finished
+	# Tickle tickle tickle.
+	AudioManager.play_capture_impact("Tickle")
+	victim.face = PawnToken.Face.LAUGH
+	var laugh := CaptureEffect.create(CaptureEffect.Kind.LAUGH, victim.head_position(), victim.head_position(), Color.WHITE, victim.radius * 1.1)
+	_run(host, laugh, 1.5)
+	var rest := victim.position
+	tween = host.create_tween()
+	for i in 8:
+		var up := i % 2 == 0
+		tween.tween_property(attacker, "prop_angle", 0.55 if up else 0.05, 0.11).set_trans(Tween.TRANS_SINE)
+		tween.parallel().tween_property(victim, "squash", Vector2(0.92, 1.08) if up else Vector2(1.08, 0.92), 0.11)
+		tween.parallel().tween_property(victim, "rotation", 0.12 if up else -0.12, 0.11)
+		tween.parallel().tween_property(victim, "position", rest + Vector2(0, -cell * (0.08 if up else 0.0)), 0.11)
+		if i % 3 == 0:
+			tween.tween_callback(AudioManager.play_capture_whoosh.bind(1.7))
+	await tween.finished
+	# Laughing so hard it falls over backwards.
+	var away := signf(home.x - rest.x)
+	if away == 0.0:
+		away = 1.0
+	tween = host.create_tween().set_parallel()
+	tween.tween_property(victim, "rotation", away * PI * 0.5, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(victim, "position", rest, 0.22)
+	tween.tween_property(victim, "squash", Vector2.ONE, 0.22)
+	tween.tween_property(attacker, "prop_scale", 0.0, 0.25)
+	tween.tween_property(attacker, "arm_raise", 0.0, 0.25)
+	await tween.finished
+	AudioManager.play_capture_fall()
+	# ...and rolls all the way home, still giggling.
+	AudioManager.play_capture_giggle(1.12)
+	var turns := maxf(2.0, roundf(rest.distance_to(home) / (cell * 1.6)))
+	var roll := func(t: float) -> void:
+		victim.position = rest.lerp(home, t) + Vector2(0, -absf(sin(t * PI * turns)) * cell * 0.12)
+		victim.rotation = away * (PI * 0.5 + t * (TAU * turns - PI * 0.5))
+	tween = host.create_tween()
+	tween.tween_method(roll, 0.0, 1.0, 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await tween.finished
+	victim.position = home
+	victim.rotation = 0.0
+	tween = host.create_tween()
+	tween.tween_property(victim, "squash", Vector2(1.1, 0.9), 0.08)
+	tween.tween_property(victim, "squash", Vector2.ONE, 0.12)
+	await tween.finished
+	victim.face = PawnToken.Face.NORMAL
+
+
+## An anvil whistles down, flattens the opponent like a pancake, and it pops back
+## up with a boing and wobbles home, dizzy.
+static func _anvil(host: Control, attacker: PawnToken, victim: PawnToken, cell: float, home: Vector2) -> void:
+	# The attacker points up at the sky; the opponent looks up, worried.
+	var tween := host.create_tween()
+	tween.tween_property(attacker, "arm_raise", 1.0, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await tween.finished
+	victim.face = PawnToken.Face.WORRIED
+	var ground := victim.position + Vector2(0, victim.radius * 0.45)
+	var sky := Vector2(ground.x, minf(ground.y - cell * 5.0, -cell))
+	AudioManager.play_capture_fall_whistle()
+	var anvil := CaptureEffect.create(CaptureEffect.Kind.ANVIL, sky, ground, Color.WHITE, cell * 1.3)
+	_run(host, anvil, 1.6)
+	await host.get_tree().create_timer(0.56).timeout
+	# CLANG: flat as a pancake.
+	AudioManager.play_capture_impact("Anvil")
+	victim.face = PawnToken.Face.NORMAL
+	victim.knocked_out = true
+	victim.squash = Vector2(1.75, 0.26)
+	_effect(host, CaptureEffect.Kind.SHOCKWAVE, ground, ground, Color("ffcf70"), cell * 0.9, "", 0.45)
+	_effect(host, CaptureEffect.Kind.DUST, ground, ground, Color("e8d8b8"), cell * 0.8, "", 0.6)
+	_effect(host, CaptureEffect.Kind.BURST, ground + Vector2(0, -cell * 0.3), ground + Vector2(0, -cell * 0.3), Color("ffe066"), cell * 0.35, "", 0.3)
+	_shake(host, 0.022, 0.26)
+	tween = host.create_tween()
+	tween.tween_property(attacker, "arm_raise", 0.0, 0.25)
+	await host.get_tree().create_timer(0.75).timeout
+	# Boing! Back up like a spring.
+	AudioManager.play_capture_boing()
+	victim.knocked_out = false
+	victim.dizzy = true
+	tween = host.create_tween()
+	tween.tween_property(victim, "squash", Vector2(0.72, 1.4), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(victim, "lift", cell * 0.35, 0.14)
+	tween.tween_property(victim, "squash", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(victim, "lift", 0.0, 0.2).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	await tween.finished
+	# A dizzy wobble all the way home.
+	var start := victim.position
+	var wobble := func(t: float) -> void:
+		victim.position = start.lerp(home, t) + Vector2(sin(t * TAU * 2.0) * cell * 0.15 * (1.0 - t), -absf(sin(t * PI * 4.0)) * cell * 0.18)
+		victim.rotation = sin(t * TAU * 3.0) * 0.32 * (1.0 - t * 0.6)
+	tween = host.create_tween()
+	tween.tween_method(wobble, 0.0, 1.0, 0.95)
+	await tween.finished
+	victim.position = home
+	victim.rotation = 0.0
+
+
+## After a funny capture the opponent is already home: tidy up both pawns.
+static func _funny_finish(host: Control, attacker: PawnToken, victim: PawnToken, centre: Vector2, home: Vector2, normal_radius: float) -> void:
+	var tween := host.create_tween().set_parallel()
+	tween.tween_property(attacker, "prop_scale", 0.0, 0.25)
+	tween.tween_property(attacker, "arm_raise", 0.0, 0.25)
+	tween.tween_property(attacker, "lean", 0.0, 0.25)
+	tween.tween_property(attacker, "position", centre, 0.32).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(attacker, "radius", normal_radius, 0.32).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(victim, "radius", normal_radius, 0.32).set_trans(Tween.TRANS_SINE)
+	await tween.finished
+	victim.position = home
+	victim.rotation = 0.0
+	victim.scale = Vector2.ONE
+	victim.modulate = Color(1, 1, 1, 1)
+	victim.visible = true
+	victim.dizzy = false
+	victim.knocked_out = false
+	victim.lift = 0.0
+	victim.z_index = 0
+	attacker.z_index = 0
+	host.rotation = 0.0
+	host.z_index = 0
+	reset_pose(victim)
+	reset_pose(attacker)
+
+
 ## Rotation of the rifle in the hand that points the muzzle at `target`.
 static func _aim_angle(attacker: PawnToken, target: Vector2) -> float:
 	var d := target - attacker.hand_position()
@@ -327,6 +623,8 @@ static func reset_pose(pawn: PawnToken) -> void:
 	pawn.kick = 0.0
 	pawn.lift = 0.0
 	pawn.squash = Vector2.ONE
+	pawn.lean = 0.0
+	pawn.face = PawnToken.Face.NORMAL
 
 
 static func _effect(host: Node, kind: int, from: Vector2, to: Vector2, color: Color, size_px: float, text: String, duration: float) -> void:

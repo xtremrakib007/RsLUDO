@@ -8,7 +8,9 @@ extends Node2D
 ## dizzy stars, a knocked-out face, and a gentle idle bounce.
 ## Animations (board moves, CaptureAnimator) only set these properties.
 
-enum Prop { NONE, SNIPER, SWORD, HAMMER, WAND }
+enum Prop { NONE, SNIPER, SWORD, HAMMER, WAND, FEATHER }
+## Cartoon faces for the funny captures. NORMAL is the everyday face.
+enum Face { NORMAL, INHALE, SNEEZE, LAUGH, WORRIED }
 
 var seat: int = 0:
 	set(value):
@@ -42,6 +44,13 @@ var kick: float = 0.0
 ## Body squash from the feet (hit reactions, landing).
 var squash: Vector2 = Vector2.ONE
 var dizzy: bool = false
+## Expression for the funny captures (Face). Only capture animations set this.
+var face: int = Face.NORMAL:
+	set(value):
+		face = value
+		queue_redraw()
+## Leaning the whole body: positive is forward (the way the pawn faces), radians.
+var lean: float = 0.0
 ## Knocked out: X eyes, no stars (used while flying back to base).
 var knocked_out: bool = false
 ## Progress through the current walking step (0..1); 0 when standing.
@@ -70,7 +79,7 @@ func _process(delta: float) -> void:
 	if highlighted:
 		lift = absf(sin(_time * 4.5)) * radius * 0.3
 		queue_redraw()
-	elif _walking() or absf(lift) > 0.01 or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or squash.distance_to(Vector2.ONE) > 0.01:
+	elif _walking() or absf(lift) > 0.01 or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or face != Face.NORMAL or absf(lean) > 0.001 or squash.distance_to(Vector2.ONE) > 0.01:
 		# Static pawns do not redraw every frame. Only animated poses need a fresh draw.
 		queue_redraw()
 
@@ -113,6 +122,16 @@ func muzzle_position() -> Vector2:
 	return position + _body_transform() * (_hand_local() + along)
 
 
+## Centre of the head, in the parent's coordinates.
+func head_position() -> Vector2:
+	return position + _body_transform() * Vector2(0, -radius * 1.62)
+
+
+## The mouth, in the parent's coordinates.
+func mouth_position() -> Vector2:
+	return position + _body_transform() * Vector2(radius * 0.13, -radius * 1.42)
+
+
 ## The kicking foot, in the parent's coordinates.
 func kick_foot_position() -> Vector2:
 	var r := radius
@@ -133,8 +152,9 @@ func _body_transform() -> Transform2D:
 	var bob := 0.0
 	if _walking():
 		bob = -absf(sin(walk_t * TAU)) * r * 0.06
-	var lean := 0.16 * facing if _walking() else 0.0
-	return Transform2D(lean, Vector2(facing * squash.x, squash.y), 0.0, Vector2(0, r * 0.95 - lift + bob))
+	var tilt := 0.16 * facing if _walking() else 0.0
+	tilt += lean * facing
+	return Transform2D(tilt, Vector2(facing * squash.x, squash.y), 0.0, Vector2(0, r * 0.95 - lift + bob))
 
 
 # Joint positions (feet at y = 0, figure about 2r tall, facing +x).
@@ -180,10 +200,12 @@ func _draw() -> void:
 		draw_arc(Vector2(0, r * 0.25), ring, 0.0, TAU, 40, Palette.ACCENT, maxf(3.0, r * 0.18), true)
 		draw_arc(Vector2(0, r * 0.25), ring + r * 0.12, 0.0, TAU, 40, Color(1, 1, 1, 0.8), maxf(1.5, r * 0.06), true)
 
-	# Ground shadow, smaller while in the air.
-	var shadow_scale := 1.0 - clampf(lift / (r * 2.0), 0.0, 0.6)
-	draw_set_transform(Vector2(0, r * 0.95), 0.0, Vector2(shadow_scale, 0.3 * shadow_scale))
-	draw_circle(Vector2.ZERO, r * 0.6, Color(0, 0, 0, 0.3))
+	# Ground shadow, smaller while in the air. A pawn tumbling or upside down
+	# (rolling, flying, landing head-first) casts none, since it would turn with it.
+	if absf(wrapf(rotation, -PI, PI)) < 0.6:
+		var shadow_scale := 1.0 - clampf(lift / (r * 2.0), 0.0, 0.6)
+		draw_set_transform(Vector2(0, r * 0.95), 0.0, Vector2(shadow_scale, 0.3 * shadow_scale))
+		draw_circle(Vector2.ZERO, r * 0.6, Color(0, 0, 0, 0.3))
 
 	var body_xf := _body_transform()
 	draw_set_transform_matrix(body_xf)
@@ -304,6 +326,9 @@ func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, o
 				draw_circle(centre + Vector2(-head_r * 0.7 + i * head_r * 0.28, -head_r * 0.75 - (i % 2) * head_r * 0.1), head_r * 0.3, hair)
 	# Face, looking the way the pawn faces (+x).
 	var eye_y := centre.y + head_r * 0.05
+	if face != Face.NORMAL:
+		_draw_funny_face(centre, head_r, eye_y, hair, skin_dark, line_width)
+		return
 	if knocked_out or dizzy:
 		for ex in [head_r * 0.05, head_r * 0.5]:
 			var e := Vector2(centre.x + ex, eye_y)
@@ -331,6 +356,59 @@ func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, o
 	draw_circle(centre + Vector2(head_r * 0.62, head_r * 0.35), head_r * 0.1, Color(1.0, 0.45, 0.45, 0.35))
 
 
+## The cartoon faces used by the funny captures.
+func _draw_funny_face(centre: Vector2, head_r: float, eye_y: float, hair: Color, skin_dark: Color, line_width: float) -> void:
+	var dark := Palette.TEXT_DARK
+	var mouth := centre + Vector2(head_r * 0.3, head_r * 0.48)
+	match face:
+		Face.INHALE:
+			# About to sneeze: eyes half shut, eyebrows up, mouth open in an "ah".
+			for ex in [head_r * 0.05, head_r * 0.5]:
+				var e := Vector2(centre.x + ex, eye_y)
+				draw_arc(e + Vector2(0, head_r * 0.08), head_r * 0.12, PI * 1.15, PI * 1.85, 8, dark, line_width * 0.8, true)
+				draw_line(e + Vector2(-head_r * 0.14, -head_r * 0.38), e + Vector2(head_r * 0.14, -head_r * 0.44), hair, line_width * 1.1, true)
+			draw_circle(mouth, head_r * 0.15, Color("5a1f24"))
+			draw_circle(centre + Vector2(head_r * 0.52, head_r * 0.22), head_r * 0.11, Color(1.0, 0.4, 0.4, 0.55))
+		Face.SNEEZE:
+			# ACHOO: eyes squeezed shut, mouth wide open.
+			for ex in [head_r * 0.05, head_r * 0.5]:
+				var e := Vector2(centre.x + ex, eye_y)
+				draw_polyline(PackedVector2Array([e + Vector2(-head_r * 0.13, -head_r * 0.09), e + Vector2(head_r * 0.08, 0), e + Vector2(-head_r * 0.13, head_r * 0.09)]), dark, line_width * 1.2, true)
+			draw_colored_polygon(_ellipse(mouth + Vector2(0, head_r * 0.04), head_r * 0.2, head_r * 0.24), Color("5a1f24"))
+			draw_circle(mouth + Vector2(0, head_r * 0.16), head_r * 0.09, Color("e86a7a"))
+		Face.LAUGH:
+			# Laughing hard: happy closed eyes, a big open grin and a tear of joy.
+			for ex in [head_r * 0.05, head_r * 0.5]:
+				var e := Vector2(centre.x + ex, eye_y)
+				draw_arc(e + Vector2(0, head_r * 0.08), head_r * 0.12, PI * 1.1, PI * 1.9, 8, dark, line_width * 0.9, true)
+			var grin := PackedVector2Array()
+			for i in 13:
+				var a := float(i) / 12.0 * PI
+				grin.append(mouth + Vector2(cos(a) * head_r * 0.26, -head_r * 0.06 + sin(a) * head_r * 0.24))
+			draw_colored_polygon(grin, Color("5a1f24"))
+			draw_circle(mouth + Vector2(0, head_r * 0.11), head_r * 0.08, Color("e86a7a"))
+			draw_circle(centre + Vector2(head_r * 0.62, head_r * 0.3), head_r * 0.13, Color(1.0, 0.4, 0.4, 0.5))
+			draw_circle(centre + Vector2(head_r * 0.74, head_r * 0.1), head_r * 0.06, Color("8fd3ff"))
+		Face.WORRIED:
+			# Looking up at something falling: wide eyes, worried eyebrows, a small "o".
+			for ex in [head_r * 0.05, head_r * 0.5]:
+				var e := Vector2(centre.x + ex, eye_y)
+				draw_circle(e, head_r * 0.2, Color.WHITE)
+				draw_arc(e, head_r * 0.2, 0.0, TAU, 16, Color(dark, 0.5), line_width * 0.6, true)
+				draw_circle(e + Vector2(head_r * 0.04, -head_r * 0.1), head_r * 0.07, dark)
+				var inner := 1.0 if ex > head_r * 0.2 else -1.0
+				draw_line(e + Vector2(-head_r * 0.14, -head_r * (0.34 + 0.06 * inner)), e + Vector2(head_r * 0.14, -head_r * (0.34 - 0.06 * inner)), hair, line_width * 1.1, true)
+			draw_circle(mouth + Vector2(0, head_r * 0.04), head_r * 0.08, Color("5a1f24"))
+
+
+func _ellipse(centre: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in 16:
+		var a := i * TAU / 16.0
+		points.append(centre + Vector2(cos(a) * rx, sin(a) * ry))
+	return points
+
+
 ## Props point along +x from the hand.
 func _draw_prop(r: float) -> void:
 	match prop:
@@ -347,6 +425,20 @@ func _draw_prop(r: float) -> void:
 			draw_rect(Rect2(Vector2(r * 0.6, -r * 0.28), Vector2(r * 0.34, r * 0.56)), Color("e8413c"))
 			draw_rect(Rect2(Vector2(r * 0.6, -r * 0.28), Vector2(r * 0.34, r * 0.1)), Color("f6c026"))
 			draw_rect(Rect2(Vector2(r * 0.6, r * 0.18), Vector2(r * 0.34, r * 0.1)), Color("f6c026"))
+		Prop.FEATHER:
+			# A long tickling feather: a thin quill with a soft pink vane.
+			draw_line(Vector2(-r * 0.06, 0), Vector2(r * 1.0, -r * 0.04), Color("f4efe6"), r * 0.04, true)
+			var vane := PackedVector2Array()
+			for i in 9:
+				var u := float(i) / 8.0
+				vane.append(Vector2(r * (0.3 + 0.72 * u), -r * 0.03 - sin(u * PI) * r * 0.16))
+			for i in range(8, -1, -1):
+				var u := float(i) / 8.0
+				vane.append(Vector2(r * (0.3 + 0.72 * u), -r * 0.03 + sin(u * PI) * r * 0.13))
+			draw_colored_polygon(vane, Color("ff9ec7"))
+			for i in 6:
+				var x := r * (0.38 + i * 0.11)
+				draw_line(Vector2(x, -r * 0.03), Vector2(x + r * 0.06, -r * 0.13), Color("ffd3e6"), maxf(1.0, r * 0.02), true)
 		Prop.WAND:
 			draw_line(Vector2(-r * 0.05, 0), Vector2(r * 0.6, 0), Palette.TEXT_DARK, r * 0.08, true)
 			draw_line(Vector2(r * 0.48, 0), Vector2(r * 0.6, 0), Color.WHITE, r * 0.08, true)
