@@ -192,6 +192,10 @@ func _handle(message: Dictionary) -> void:
 	var kind := str(message.get("type", ""))
 	if kind == "PONG":
 		return
+	if kind == "ERROR" and str(message.get("reason", "")) == "UNKNOWN_COMMAND":
+		# A server older than this app does not know the keep-alive; nothing for the player to see.
+		_last_rx_ms = Time.get_ticks_msec()
+		return
 	if message.get("room") is Dictionary:
 		room_snapshot = message.room
 	match kind:
