@@ -1,0 +1,23 @@
+name: Check live online server
+
+# Connects to the live server like the app does and logs each step.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/live-server-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Live server check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Connect, play a few turns, stay connected, leave
+        run: node tools/live_check.mjs wss://rsludo-online.xtremrakib.workers.dev
