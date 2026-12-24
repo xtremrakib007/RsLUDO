@@ -133,17 +133,37 @@ function forfeit(s, seat) {
   if (wasCurrent) nextTurn(s);
   return events;
 }
-/** Plays the current turn for an idle player: roll, or move the most advanced legal pawn. */
+/**
+ * The pawn the server moves when a player's move timer runs out. In order of preference:
+ * a move that captures an opponent, one that brings a pawn home, one that brings a pawn
+ * out of base, one that lands on a safe square or in the home column, then the most
+ * advanced pawn. Each move is tried on a copy of the state, so captures follow the
+ * same rules as a real move.
+ */
+function autoMovePawn(s) {
+  const seat = currentSeat(s);
+  const scored = legalMoves(s, s.last_roll).map((m) => {
+    const trial = structuredClone(s);
+    const events = applyMove(trial, m.pawn);
+    const track = trackIndex(seat, m.to);
+    let rank = 0;
+    if (events.some((e) => e.type === "PAWN_CAPTURED")) rank = 5;
+    else if (m.to === HOME) rank = 4;
+    else if (m.from === -1) rank = 3;
+    else if (track < 0 || isSafe(track)) rank = 2;
+    return { pawn: m.pawn, rank, to: m.to };
+  });
+  scored.sort((a, b) => b.rank - a.rank || b.to - a.to || a.pawn - b.pawn);
+  return scored.length ? scored[0].pawn : -1;
+}
+/** Plays the current step for a player whose timer ran out: roll, or move a pawn (see autoMovePawn). */
 function autoAction(s, rollDie) {
   if (s.phase === 0) return applyRoll(s, rollDie());
-  if (s.phase === 1) {
-    const moves = legalMoves(s, s.last_roll).sort((a, b) => b.to - a.to);
-    return applyMove(s, moves[0].pawn);
-  }
+  if (s.phase === 1) return applyMove(s, autoMovePawn(s));
   throw Error("MATCH_OVER");
 }
 
 module.exports = {
   seatsFor, phaseName, freshState, currentSeat, legalMoves, applyRoll, applyMove, forfeit,
-  autoAction, ranking, activeSeats, trackIndex, isSafe, captureVictims, pawnsAt,
+  autoAction, autoMovePawn, ranking, activeSeats, trackIndex, isSafe, captureVictims, pawnsAt,
 };

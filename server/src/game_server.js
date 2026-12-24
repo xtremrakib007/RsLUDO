@@ -65,6 +65,22 @@ const ERROR_TEXT = {
   SIGN_IN_UNAVAILABLE: "Sign-in is not reachable right now. Please try again.",
 };
 const SOCIAL_PENDING_TTL_MS = 10 * 60_000;
+const DEFAULT_ROLL_MS = 10_000;
+const DEFAULT_MOVE_MS = 15_000;
+/** Rough time (ms) the apps spend animating each event before the next player can act. */
+const ANIMATION_MS = { ROLLED: 1400, NO_MOVES: 700, THREE_SIXES: 900, PAWN_CAPTURED: 4000, PAWN_FINISHED: 400, PLAYER_FINISHED: 1000, PLAYER_FORFEITED: 900 };
+const ANIMATION_STEP_MS = 160;
+const ANIMATION_MAX_MS = 8000;
+/** How long the apps need to show these events: dice, pawn hops, captures and banners. */
+function animationMs(events) {
+  let total = 0;
+  for (const e of events || []) {
+    if (!e) continue;
+    if (e.type === "PAWN_MOVED") total += ANIMATION_STEP_MS * Math.max(1, Number(e.to) - Math.max(-1, Number(e.from)));
+    else total += ANIMATION_MS[e.type] || 0;
+  }
+  return Math.min(ANIMATION_MAX_MS, total);
+}
 /** Largest cloud save (profile + unfinished offline match) kept per account, in bytes of JSON. */
 const CLOUD_SAVE_MAX = 12 * 1024;
 const CLOUD_SLOTS = ["profile", "match"];
@@ -96,9 +112,16 @@ function createGameServer(options = {}) {
   const clock = options.clock || Date.now;
   const rollDie = options.rollDie || (() => crypto.randomInt(1, 7));
   const randomInt = options.randomInt || ((n) => crypto.randomInt(n));
-  const TURN_MS = options.turnTimeoutMs ?? 30_000;
+  // Turn timers: time to roll, and time to pick a pawn after rolling. When one runs
+  // out the server rolls or moves for the player, so an online match never stalls.
+  const ROLL_MS = options.rollTimeoutMs ?? options.turnTimeoutMs ?? DEFAULT_ROLL_MS;
+  const MOVE_MS = options.moveTimeoutMs ?? options.turnTimeoutMs ?? DEFAULT_MOVE_MS;
   const RECONNECT_MS = options.reconnectMs ?? 90_000;
-  const MAX_IDLE_TURNS = options.maxIdleTurns ?? 3;
+  // Missed rolls in a row before an idle player forfeits their seat.
+  const MAX_IDLE_TURNS = options.maxIdleTurns ?? 5;
+  // Extra time for the apps to play the animations of the last action, so the
+  // animations never eat into the next player's countdown. 0 turns it off.
+  const ANIMATION_GRACE = options.animationGrace ?? true;
   const LOBBY_TTL_MS = options.lobbyTtlMs ?? 30 * 60_000;
   /** A player who drops out of a waiting room loses the seat after this long offline. */
   const QUICK_LOBBY_GRACE_MS = options.quickLobbyGraceMs ?? 20_000;
@@ -192,7 +215,7 @@ function createGameServer(options = {}) {
       if (room.status === "PLAYING") {
         if (!room.state) continue;
         // Everyone gets a fresh turn timer and the full reconnect grace after downtime.
-        room.turn_deadline = now + TURN_MS;
+        setTurnDeadline(room, [], now);
         for (const m of room.seats) if (m) m.absent_since = now;
       }
       rooms.set(room.id, room);
@@ -242,7 +265,11 @@ function createGameServer(options = {}) {
       players: room.seats.map((m) => (m ? memberView(room, m) : null)),
       match_id: room.match_id, state: room.state ? structuredClone(room.state) : null,
       turn_ms_left: room.status === "PLAYING" && room.turn_deadline ? Math.max(0, room.turn_deadline - now) : null,
-      turn_timeout_ms: TURN_MS,
+      // Full time for the current step (roll or move), without the animation allowance:
+      // apps show min(turn_ms_left, turn_timeout_ms) as the countdown.
+      turn_timeout_ms: room.state ? phaseMs(room.state) : ROLL_MS,
+      roll_timeout_ms: ROLL_MS,
+      move_timeout_ms: MOVE_MS,
       tournament_id: room.tournament_id || null,
       tournament_name: room.tournament_id && tournaments.get(room.tournament_id) ? tournaments.get(room.tournament_id).name : null,
       tournament_round: room.tournament_round ?? null,
@@ -257,6 +284,12 @@ function createGameServer(options = {}) {
   }
   function sendRoom(room) { broadcast(room, { type: "ROOM_SNAPSHOT" }); schedulePresence(); }
   function findMember(room, playerId) { return room.seats.find((m) => m && m.id === playerId) || null; }
+  /** Time allowed for the step the match waits on: rolling, or choosing a pawn. */
+  function phaseMs(state) { return state && state.phase === 1 ? MOVE_MS : ROLL_MS; }
+  /** Starts the countdown for the current step, after the apps have shown `events`. */
+  function setTurnDeadline(room, events, now = clock()) {
+    room.turn_deadline = now + phaseMs(room.state) + (ANIMATION_GRACE ? animationMs(events) : 0);
+  }
 
   function makeRoom(count, extra = {}) {
     if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
@@ -302,7 +335,8 @@ function createGameServer(options = {}) {
     room.match_id = id();
     room.started_at = clock();
     room.state = rules.freshState(rules.seatsFor(room.player_count));
-    room.turn_deadline = clock() + TURN_MS;
+    // A little extra for the apps to open the board.
+    setTurnDeadline(room, [{ type: "ROLLED" }]);
     for (const m of room.seats) if (m) {
       m.idle_turns = 0;
       const p = players.get(m.id);
@@ -316,7 +350,7 @@ function createGameServer(options = {}) {
   function applyEvents(room, events, extra = {}) {
     room.state.sequence++;
     const message = { type: "MATCH_EVENT", events, sequence: room.state.sequence, ...extra };
-    room.turn_deadline = clock() + TURN_MS;
+    setTurnDeadline(room, events);
     broadcast(room, message);
     if (room.state.phase === 2) completeMatch(room);
     return message;
@@ -554,7 +588,7 @@ function createGameServer(options = {}) {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: AccountService.privateView(accounts.get(session.account_id)), auth_error: authError,
       in_room: !!(session.room_id && rooms.has(session.room_id)),
-      turn_timeout_ms: TURN_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
+      turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
     afterIdentity(ws, session);
   }
@@ -925,11 +959,13 @@ function createGameServer(options = {}) {
           if (now - m.absent_since >= RECONNECT_MS) forfeitSeat(room, m, "disconnected");
         }
         if (room.status === "PLAYING" && room.turn_deadline && now >= room.turn_deadline) {
+          // Time is up: the server rolls or moves for the player. Online matches cannot be paused.
           const seat = rules.currentSeat(room.state);
           const member = room.seats.find((m) => m && m.seat === seat);
-          member.idle_turns = (member.idle_turns || 0) + 1;
-          if (member.idle_turns > MAX_IDLE_TURNS) forfeitSeat(room, member, "idle");
-          else applyEvents(room, rules.autoAction(room.state, rollDie), { auto: true });
+          const missedRoll = room.state.phase === 0;
+          if (missedRoll) member.idle_turns = (member.idle_turns || 0) + 1;
+          if (missedRoll && member.idle_turns > MAX_IDLE_TURNS) forfeitSeat(room, member, "idle");
+          else applyEvents(room, rules.autoAction(room.state, rollDie), { auto: true, auto_seat: seat, auto_step: missedRoll ? "roll" : "move" });
         }
       } else if (room.status === "LOBBY" && now - room.created_at <= LOBBY_TTL_MS) {
         // Free the seats of players who went offline while waiting (searching or in a friends' room).

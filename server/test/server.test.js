@@ -18,7 +18,7 @@ class FakeSocket {
 function setup(extra = {}) {
   let now = 1_000_000;
   const store = extra.store || new MemoryStore();
-  const game = createGameServer({ store, clock: () => now, rateLimits: false, turnTimeoutMs: 30_000, reconnectMs: 90_000, presenceDelayMs: 0, ...extra });
+  const game = createGameServer({ store, clock: () => now, rateLimits: false, turnTimeoutMs: 30_000, animationGrace: false, reconnectMs: 90_000, presenceDelayMs: 0, ...extra });
   const client = async (name, hello = {}) => {
     const ws = new FakeSocket();
     const conn = game.connect(ws, "127.0.0.1");
@@ -577,4 +577,138 @@ test("players who share one internet address are limited separately", async () =
     await p.send({ type: "LEAVE_ROOM" });
   }
   for (const p of players) assert.equal(p.ws.all("ERROR").filter((e) => e.reason === "RATE_LIMITED").length, 0, "nobody is rate limited");
+});
+
+// --- Turn timers and no pausing -------------------------------------------
+
+/** Starts a 2-player quick match; returns both clients and the client whose turn it is first. */
+async function startTimedMatch(extra = {}) {
+  const ctx = setup({ rollTimeoutMs: 10_000, moveTimeoutMs: 15_000, ...extra });
+  const a = await ctx.client("Alice");
+  const b = await ctx.client("Bob");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  const room = a.ws.last("MATCH_STARTED").room;
+  const firstId = room.players.find((p) => p && p.seat === room.state.seats[room.state.turn_index]).player_id;
+  const first = a.id === firstId ? a : b;
+  const other = first === a ? b : a;
+  return { ...ctx, a, b, first, other, room };
+}
+
+test("the roll timer rolls for a player who does not roll in time", async () => {
+  const { advance, first, other, room } = await startTimedMatch({ rollDie: () => 3 });
+  assert.equal(room.turn_timeout_ms, 10_000, "10 seconds to roll");
+  assert.equal(room.roll_timeout_ms, 10_000);
+  assert.equal(room.move_timeout_ms, 15_000);
+  assert.equal(room.turn_ms_left, 10_000);
+  const before = other.ws.all("MATCH_EVENT").length;
+  advance(9_000);
+  assert.equal(other.ws.all("MATCH_EVENT").length, before, "nothing happens before the time is up");
+  advance(1_000);
+  const auto = other.ws.last("MATCH_EVENT");
+  assert.equal(auto.auto, true);
+  assert.equal(auto.auto_step, "roll");
+  assert.equal(auto.auto_seat, room.state.seats[room.state.turn_index]);
+  assert.equal(auto.events[0].type, "ROLLED");
+  assert.equal(auto.room.state.turn_index, 1, "a 3 cannot leave base, so the turn passed on");
+  assert.equal(first.ws.last("MATCH_EVENT").sequence, auto.sequence, "both players see the automatic roll");
+});
+
+test("the move timer moves a pawn for a player who rolled but did not move", async () => {
+  const { advance, first, other } = await startTimedMatch({ rollDie: () => 6 });
+  await first.send({ type: "ROLL_REQUEST", action_id: actionId() });
+  const rolled = other.ws.last("MATCH_EVENT");
+  assert.equal(rolled.room.state.phase, 1, "waiting for a pawn to be picked");
+  assert.equal(rolled.room.turn_timeout_ms, 15_000, "15 seconds to move");
+  assert.equal(rolled.room.turn_ms_left, 15_000);
+  advance(14_000);
+  assert.equal(other.ws.last("MATCH_EVENT").sequence, rolled.sequence, "no move before the time is up");
+  advance(1_000);
+  const moved = other.ws.last("MATCH_EVENT");
+  assert.equal(moved.auto, true);
+  assert.equal(moved.auto_step, "move");
+  assert.equal(moved.events[0].type, "PAWN_MOVED");
+  assert.equal(moved.events[0].from, -1, "the six brings a pawn out of base");
+  assert.equal(moved.room.state.phase, 0, "a six earns another roll");
+  assert.equal(moved.room.turn_timeout_ms, 10_000, "the roll timer starts again");
+});
+
+test("acting in time resets the countdown for the next step", async () => {
+  const { advance, first, other } = await startTimedMatch({ rollDie: () => 6 });
+  advance(8_000);
+  await first.send({ type: "ROLL_REQUEST", action_id: actionId() });
+  advance(8_000);
+  const rolled = other.ws.last("MATCH_EVENT");
+  assert.ok(!rolled.auto, "the manual roll was not replaced by an automatic one");
+  advance(6_000);
+  assert.equal(other.ws.last("MATCH_EVENT").sequence, rolled.sequence, "the move timer counts its own 15 seconds");
+  advance(1_000);
+  assert.equal(other.ws.last("MATCH_EVENT").auto_step, "move");
+});
+
+test("the countdown waits for the apps to show the last action", async () => {
+  const { first, other, room } = await startTimedMatch({ rollDie: () => 6, animationGrace: true });
+  assert.ok(room.turn_ms_left > room.turn_timeout_ms, "extra time to open the board");
+  await first.send({ type: "ROLL_REQUEST", action_id: actionId() });
+  const rolled = other.ws.last("MATCH_EVENT").room;
+  assert.equal(rolled.turn_timeout_ms, 15_000);
+  assert.equal(rolled.turn_ms_left, 15_000 + 1400, "the dice animation does not eat into the move timer");
+});
+
+test("online matches cannot be paused, not even by disconnecting", async () => {
+  const { advance, first, other } = await startTimedMatch({ rollDie: () => 3 });
+  await first.send({ type: "PAUSE" });
+  assert.equal(first.ws.last("ERROR").reason, "UNKNOWN_COMMAND", "there is no pause command");
+  first.conn.close();
+  advance(10_000);
+  const auto = other.ws.last("MATCH_EVENT");
+  assert.equal(auto.auto, true, "the clock keeps running while the player is away");
+  assert.equal(auto.events[0].type, "ROLLED");
+});
+
+test("only missed rolls count toward an idle forfeit, not timed-out moves", async () => {
+  let n = 0;
+  const { advance, first, other } = await startTimedMatch({ rollDie: () => (n++ % 2 === 0 ? 6 : 2), maxIdleTurns: 1 });
+  const seatOf = (c) => c.ws.last("MATCH_STARTED").room.players.find((p) => p && p.player_id === c.id).seat;
+  const firstSeat = seatOf(first);
+  let timedOutMoves = 0;
+  // The first player always rolls in time but never picks a pawn; the other plays normally.
+  for (let i = 0; i < 40 && timedOutMoves < 4; i++) {
+    const room = other.ws.last("MATCH_EVENT")?.room || other.ws.last("MATCH_STARTED").room;
+    if (room.status !== "PLAYING") break;
+    const s = room.state;
+    const seat = s.seats[s.turn_index];
+    const c = seat === firstSeat ? first : other;
+    if (s.phase === 0) await c.send({ type: "ROLL_REQUEST", action_id: actionId() });
+    else if (c === other) await c.send({ type: "MOVE_REQUEST", action_id: actionId(), pawn_index: rules.legalMoves(s, s.last_roll)[0].pawn });
+    else { advance(15_000); timedOutMoves++; }
+  }
+  assert.equal(timedOutMoves, 4, "the first player let the move timer run out several times");
+  const latest = other.ws.last("MATCH_EVENT").room;
+  assert.equal(latest.status, "PLAYING");
+  assert.ok(!latest.state.forfeited.includes(firstSeat), "a player who keeps rolling is not removed");
+});
+
+test("auto-move prefers a capture, then home, then leaving base, then a safe square, then the furthest pawn", () => {
+  const at = (progress, roll) => {
+    const s = rules.freshState([0, 2]);
+    s.progress[0] = progress;
+    s.phase = 1; s.last_roll = roll;
+    return s;
+  };
+  // Capture: seat 0 pawn 1 at 4 moves 1 to track 5, where seat 2's pawn sits (seat 2 progress 31 = track 5).
+  let s = at([20, 4, -1, -1], 1);
+  s.progress[2] = [31, -1, -1, -1];
+  assert.equal(rules.autoMovePawn(s), 1, "capture beats the furthest pawn");
+  s = at([10, 53, -1, -1], 3);
+  assert.equal(rules.autoMovePawn(s), 1, "bringing a pawn home");
+  s = at([30, -1, -1, -1], 6);
+  assert.equal(rules.autoMovePawn(s), 1, "a six brings a pawn out of base");
+  s = at([20, 6, -1, -1], 2);
+  assert.equal(rules.autoMovePawn(s), 1, "landing on a safe square (track 8)");
+  s = at([20, 10, -1, -1], 2);
+  assert.equal(rules.autoMovePawn(s), 0, "otherwise the furthest pawn");
+  const copy = JSON.stringify(s);
+  rules.autoMovePawn(s);
+  assert.equal(JSON.stringify(s), copy, "choosing a pawn does not change the match");
 });

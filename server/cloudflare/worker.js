@@ -41,7 +41,8 @@ export class GameHub extends DurableObject {
     }
     this.game = createGameServer({
       store: this.store,
-      turnTimeoutMs: Number(env.RSLUDO_TURN_SECONDS || 30) * 1000,
+      rollTimeoutMs: Number(env.RSLUDO_ROLL_SECONDS || 10) * 1000,
+      moveTimeoutMs: Number(env.RSLUDO_MOVE_SECONDS || 15) * 1000,
       autoTournaments: env.RSLUDO_AUTO_TOURNAMENTS !== "0",
       passwordHash: "pbkdf2",
       historyLimit: 5000,

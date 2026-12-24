@@ -3,7 +3,7 @@ extends Control
 ## Small icons drawn in code, used instead of emoji: emoji are missing from the
 ## game's font (and from the web version), where they show up as empty boxes.
 
-enum Kind { DICE, SNAKE, TROPHY, GIFT, STAR, GLOBE, PAUSE }
+enum Kind { DICE, SNAKE, TROPHY, GIFT, STAR, GLOBE, PAUSE, MENU }
 
 var kind: int = Kind.DICE
 var tint: Color = Color.WHITE
@@ -39,6 +39,10 @@ func _draw() -> void:
 		Kind.PAUSE:
 			for x in [0.28, 0.58]:
 				draw_style_box(UIKit.flat_style(tint, int(s * 0.05)), Rect2(o + Vector2(s * x, s * 0.2), Vector2(s * 0.16, s * 0.6)))
+		Kind.MENU:
+			# Three bars: a menu that does not pause (online matches).
+			for y in [0.24, 0.44, 0.64]:
+				draw_style_box(UIKit.flat_style(tint, int(s * 0.05)), Rect2(o + Vector2(s * 0.2, s * y), Vector2(s * 0.6, s * 0.12)))
 
 
 func _dice(o: Vector2, s: float) -> void:

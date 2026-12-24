@@ -49,7 +49,8 @@ function boot() {
   const dataDir = process.env.RSLUDO_DATA_DIR || path.join(__dirname, "..", "data");
   const game = createGameServer({
     store: new JsonStore(dataDir),
-    turnTimeoutMs: Number(process.env.RSLUDO_TURN_SECONDS || 30) * 1000,
+    rollTimeoutMs: Number(process.env.RSLUDO_ROLL_SECONDS || process.env.RSLUDO_TURN_SECONDS || 10) * 1000,
+    moveTimeoutMs: Number(process.env.RSLUDO_MOVE_SECONDS || process.env.RSLUDO_TURN_SECONDS || 15) * 1000,
     autoTournaments: process.env.RSLUDO_AUTO_TOURNAMENTS !== "0",
     // Only for local end-to-end tests, where every test player shares one address.
     rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",

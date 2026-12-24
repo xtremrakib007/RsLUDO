@@ -486,3 +486,68 @@ func test_random_search_shows_players_found() -> void:
 	var screen: GDScript = load("res://scripts/ui/screens/online_screen.gd")
 	var text: String = screen.searching_text({"player_count": 4, "players": [{"player_id": "a"}, {"player_id": "b"}, null, null]})
 	assert_true(text.begins_with("Searching for players: 2 of 4 found"), text)
+
+
+func test_turn_timer_ring_counts_down_and_turns_red() -> void:
+	var ring_script: GDScript = load("res://scripts/ui/turn_timer_ring.gd")
+	var ring: Control = ring_script.new()
+	ring.call("set_time", 7000, 10000)
+	assert_true(ring.visible, "the ring shows while a timer runs")
+	assert_eq(ring.get("seconds_left"), 7, "seconds left")
+	assert_true(absf(float(ring.get("fraction")) - 0.7) < 0.001, "the ring is 70% full")
+	assert_false(ring.call("is_urgent"), "not urgent with 7 seconds left")
+	ring.call("set_time", 2500, 10000)
+	assert_eq(ring.get("seconds_left"), 3, "seconds round up")
+	assert_true(ring.call("is_urgent"), "the last seconds are urgent")
+	assert_eq(ring.call("ring_color"), ring_script.URGENT_COLOR, "red for the last seconds")
+	ring.call("set_time", 0, 0)
+	assert_false(ring.visible, "no timer, no ring")
+	ring.free()
+
+
+func test_online_countdown_text() -> void:
+	var script: GDScript = load("res://scripts/ui/screens/game_screen.gd")
+	assert_eq(script.countdown_text(true, false, 7, "Bob"), "Roll within 7s or the dice rolls for you")
+	assert_eq(script.countdown_text(true, true, 12, "Bob"), "Pick a pawn within 12s or one moves for you")
+	assert_eq(script.countdown_text(false, false, 4, "Bob"), "Bob has 4s to roll")
+	assert_eq(script.countdown_text(false, true, 9, "Bob"), "Bob has 9s to move")
+
+
+func test_online_match_shows_the_turn_countdown_and_cannot_be_paused() -> void:
+	AppState.match_config = MatchConfig.create(ClassicMode.ID, 2)
+	var seats: Array = MatchConfig.seats_for_count(2)
+	var progress := {}
+	for seat in seats:
+		progress[str(seat)] = [-1, -1, -1, -1]
+	OnlineService.active_match = true
+	OnlineService.local_seat = int(seats[0])
+	OnlineService.room_snapshot = {
+		"status": "PLAYING", "player_count": 2, "turn_ms_left": 11000, "turn_timeout_ms": 10000,
+		"state": {"seats": seats, "progress": progress, "turn_index": 0, "phase": 0, "last_roll": 0, "consecutive_sixes": 0, "finish_order": [], "forfeited": [], "sequence": 0},
+	}
+	var screen: Node = load(SceneRouterScript.SCREENS["game"]).instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	await tree.process_frame
+	var shown: int = screen.call("turn_ms_shown")
+	assert_true(shown > 9000 and shown <= 10000, "the countdown never shows more than the 10 seconds to roll, got %d" % shown)
+	var ring: Control = screen.get("_timer_ring")
+	assert_not_null(ring, "online matches have a countdown ring around the dice")
+	if ring != null:
+		assert_true(ring.visible, "the ring is showing")
+		assert_eq(ring.get("seconds_left"), 10, "ring shows 10 seconds")
+	var label: Label = screen.get("_timer_label")
+	assert_true(label != null and label.text.begins_with("Roll within"), "the countdown line tells you to roll, got <%s>" % (label.text if label != null else "none"))
+	screen.call("handle_back")
+	assert_true(screen.call("is_paused"), "the menu opens")
+	var menu_label: Label = screen.get("_menu_timer_label")
+	assert_not_null(menu_label, "the online menu repeats the countdown")
+	var board: Node = screen.get("board")
+	assert_true(board.process_mode != Node.PROCESS_MODE_DISABLED, "opening the menu does not freeze an online match")
+	screen.call("handle_back")
+	screen.queue_free()
+	await tree.process_frame
+	OnlineService.active_match = false
+	OnlineService.local_seat = -1
+	OnlineService.room_snapshot = {}
+	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
