@@ -27,7 +27,7 @@ function readBody(req, limit) {
 
 /** Node adapter for the shared HTTP routes. */
 function createHttpHandler(game, adminKey) {
-  const route = createRoutes(game, { adminKey, signInTemplate: SIGN_IN_TEMPLATE, uptimeSeconds: () => Math.floor(process.uptime()) });
+  const route = createRoutes(game, { adminKey, signInTemplate: SIGN_IN_TEMPLATE, uptimeSeconds: () => Math.floor(process.uptime()), build: process.env.RSLUDO_BUILD || null });
   return async (req, res) => {
     const out = await route({
       method: req.method, url: new URL(req.url, "http://localhost"), ip: req.socket.remoteAddress || "unknown",

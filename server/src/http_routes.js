@@ -41,7 +41,7 @@ function adminAuthorized(authorization, adminKey) {
  * Returns a handler: (request) => Promise<{status, headers, body}>, where request is
  * { method, url (URL), ip, authorization, readBody: () => Promise<string> }.
  */
-function createRoutes(game, { adminKey = "", signInTemplate, uptimeSeconds = () => 0 }) {
+function createRoutes(game, { adminKey = "", signInTemplate, uptimeSeconds = () => 0, build = null }) {
   const limiter = makeRateLimiter();
   const json = (status, value) => ({ status, headers: { "content-type": "application/json", "cache-control": "no-store" }, body: JSON.stringify(value) });
   const html = (status, body) => ({ status, headers: HTML_HEADERS, body });
@@ -52,7 +52,8 @@ function createRoutes(game, { adminKey = "", signInTemplate, uptimeSeconds = () 
   }
   return async (req) => {
     const url = req.url;
-    if (url.pathname === "/health") return json(200, { ...game.health(), uptime_seconds: uptimeSeconds() });
+    // `build` names the deployed commit, so a deploy can be checked from outside.
+    if (url.pathname === "/health") return json(200, { ...game.health(), uptime_seconds: uptimeSeconds(), build: build || null });
     if (url.pathname === "/") return { status: 200, headers: { "content-type": "text/plain" }, body: "RsLUDO online server" };
     if (url.pathname.startsWith("/auth/")) {
       if (!limiter(req.ip + ":" + url.pathname, 30, 60_000)) return json(429, { ok: false, message: "Too many attempts. Please wait a minute." });

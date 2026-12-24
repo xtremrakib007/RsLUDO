@@ -770,3 +770,15 @@ test("rules: 4 players play on until 1st, 2nd and 3rd are decided; 2 players end
   events = finishSeat(two, 2);
   assert.deepEqual(events.find((e) => e.type === "GAME_OVER").ranking, [2, 0], "2 players: the first finisher ends it");
 });
+
+test("health names the deployed build", async () => {
+  const { createRoutes } = require("../src/http_routes");
+  const { game } = setup({ autoTournaments: false });
+  const route = createRoutes(game, { build: "abc1234" });
+  const out = await route({ method: "GET", url: new URL("http://x/health"), ip: "1.2.3.4" });
+  const body = JSON.parse(out.body);
+  assert.equal(body.ok, true);
+  assert.equal(body.build, "abc1234");
+  const plain = JSON.parse((await createRoutes(game, {})({ method: "GET", url: new URL("http://x/health"), ip: "1.2.3.4" })).body);
+  assert.equal(plain.build, null);
+});
