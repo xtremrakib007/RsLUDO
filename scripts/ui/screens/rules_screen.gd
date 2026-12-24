@@ -7,7 +7,7 @@ func build() -> void:
 	_add_card("Goal", "Move all four of your pawns from your base, around the board and into your home column before your opponents.")
 	_add_card("Leaving base", "Roll a 6 to bring a pawn onto its starting square. A pawn already on the track moves clockwise by the number rolled.")
 	_add_card("Extra turns", "Rolling a 6 gives another roll. Capturing an opponent or reaching home also gives an extra roll when enabled by the match rules.")
-	_add_card("Captures and safe squares", "Land on an opponent's unprotected square to send that pawn back to its base. Start squares and star squares are safe.")
+	_add_card("Captures and safe squares", "Land on an opponent's unprotected square to send that pawn back to its base. Start squares and star squares are safe. Two pawns of one colour on a square are a pair: one pawn landing there cannot capture them and just shares the square, but bring a second pawn there and both are captured (1 vs 1 captures, 1 vs 2 cannot, 2 vs 2 captures).")
 	_add_card("Winning", "Move all four pawns into the home area. An exact roll is required to finish.")
 	content.add_child(UIKit.title("SNAKES & LADDERS", 25, Color("72dca8")))
 	_add_card("Goal", "Be the first player to reach square 100.")

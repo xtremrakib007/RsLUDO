@@ -73,6 +73,29 @@ function applyRoll(s, roll) {
   s.phase = 1;
   return [rolled];
 }
+/** Pawns (indexes) of `seat` standing on main-track square `track`. */
+function pawnsAt(s, seat, track) {
+  const out = [];
+  if (track < 0) return out;
+  for (let p = 0; p < 4; p++) if (trackIndex(seat, s.progress[seat][p]) === track) out.push(p);
+  return out;
+}
+/**
+ * Opponent pawns that `seat` captures on `track` with `attackers` of its own pawns there
+ * (the pawn that just landed included). A colour is captured only when the attacker has at
+ * least as many pawns on the square: 1 vs 1 captures, one pawn landing on a pair cannot (it
+ * just shares the square), and a second pawn joining it captures the pair (2 vs 2).
+ */
+function captureVictims(s, seat, track, attackers) {
+  const count = Array.isArray(attackers) ? attackers.length : attackers;
+  const victims = [];
+  if (track < 0 || isSafe(track)) return victims;
+  for (const other of s.seats) if (other !== seat) {
+    const group = pawnsAt(s, other, track);
+    if (group.length > 0 && group.length <= count) for (const p of group) victims.push({ seat: other, pawn: p });
+  }
+  return victims;
+}
 function applyMove(s, pawn) {
   if (s.phase !== 1) throw Error("MOVE_NOT_ALLOWED");
   const move = legalMoves(s, s.last_roll).find((m) => m.pawn === pawn);
@@ -81,14 +104,10 @@ function applyMove(s, pawn) {
   s.progress[move.seat][pawn] = move.to;
   const track = trackIndex(move.seat, move.to);
   let captured = false;
-  if (track >= 0 && !isSafe(track)) {
-    for (const seat of s.seats) if (seat !== move.seat) {
-      for (let p = 0; p < 4; p++) if (trackIndex(seat, s.progress[seat][p]) === track) {
-        const from = s.progress[seat][p]; s.progress[seat][p] = -1;
-        events.push({ type: "PAWN_CAPTURED", seat: move.seat, pawn, victim_seat: seat, victim_pawn: p, track_index: track, from });
-        captured = true;
-      }
-    }
+  for (const victim of captureVictims(s, move.seat, track, pawnsAt(s, move.seat, track))) {
+    const from = s.progress[victim.seat][victim.pawn]; s.progress[victim.seat][victim.pawn] = -1;
+    events.push({ type: "PAWN_CAPTURED", seat: move.seat, pawn, victim_seat: victim.seat, victim_pawn: victim.pawn, track_index: track, from });
+    captured = true;
   }
   let extra = s.last_roll === 6 || captured;
   if (move.to === HOME) { events.push({ type: "PAWN_FINISHED", seat: move.seat, pawn }); extra = true; }
@@ -126,5 +145,5 @@ function autoAction(s, rollDie) {
 
 module.exports = {
   seatsFor, phaseName, freshState, currentSeat, legalMoves, applyRoll, applyMove, forfeit,
-  autoAction, ranking, activeSeats, trackIndex, isSafe,
+  autoAction, ranking, activeSeats, trackIndex, isSafe, captureVictims, pawnsAt,
 };

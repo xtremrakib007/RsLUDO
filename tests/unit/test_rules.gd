@@ -181,6 +181,75 @@ func test_own_pawns_are_never_captured() -> void:
 	assert_eq(m.state.pawn_progress(0, 1), 15, "own pawn stays")
 
 
+# --- Pairs: 1 vs 1 captures, 1 vs 2 cannot, 2 vs 2 captures -------------
+
+func test_single_pawn_cannot_capture_a_pair_and_shares_the_square() -> void:
+	var m := _new_match()
+	m.state.set_pawn_progress(1, 0, 2)
+	m.state.set_pawn_progress(1, 1, 2)  # a seat-1 pair on track 15
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 0, "one pawn cannot capture a pair")
+	assert_eq(m.state.pawn_progress(1, 0), 2, "pair stays")
+	assert_eq(m.state.pawn_progress(1, 1), 2, "pair stays")
+	assert_eq(m.state.pawn_progress(0, 0), 15, "attacker sits on the same square")
+	assert_eq(GameEvent.count(events, GameEvent.Type.EXTRA_TURN), 0, "no capture, no extra roll")
+	assert_eq(m.state.current_seat(), 1)
+
+
+func test_second_pawn_joining_captures_the_pair() -> void:
+	var m := _new_match()
+	m.state.set_pawn_progress(1, 0, 2)
+	m.state.set_pawn_progress(1, 1, 2)  # seat-1 pair on track 15
+	m.state.set_pawn_progress(0, 1, 15)  # seat 0 already sitting with them
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 2, "two pawns capture the pair")
+	assert_eq(m.state.pawn_progress(1, 0), BASE)
+	assert_eq(m.state.pawn_progress(1, 1), BASE)
+	for event in events:
+		if event.type == GameEvent.Type.PAWN_CAPTURED:
+			assert_eq(event.data["pawn"], 0, "the arriving pawn is the attacker")
+	assert_eq(GameEvent.count(events, GameEvent.Type.EXTRA_TURN), 1, "capture gives another roll")
+
+
+func test_two_pawns_cannot_capture_three() -> void:
+	var m := _new_match()
+	for pawn in 3:
+		m.state.set_pawn_progress(1, pawn, 2)
+	m.state.set_pawn_progress(0, 1, 15)
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 0)
+
+
+func test_pair_rule_counts_each_colour_on_its_own() -> void:
+	var m := _new_match()
+	m.state.set_pawn_progress(1, 0, 2)
+	m.state.set_pawn_progress(1, 1, 2)  # seat-1 pair on track 15
+	m.state.set_pawn_progress(2, 0, 41)  # a lone seat-2 pawn on track 15 too
+	m.state.set_pawn_progress(0, 0, 12)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 1, "only the lone pawn is captured")
+	assert_eq(m.state.pawn_progress(2, 0), BASE)
+	assert_eq(m.state.pawn_progress(1, 0), 2)
+
+
+func test_pair_on_safe_square_still_safe_from_two() -> void:
+	var m := _new_match()
+	m.state.set_pawn_progress(1, 0, 8)
+	m.state.set_pawn_progress(1, 1, 8)  # seat-1 pair on star square 21
+	m.state.set_pawn_progress(0, 1, 21)
+	m.state.set_pawn_progress(0, 0, 18)
+	_roll(m, 3)
+	var events := _move(m, 0)
+	assert_eq(GameEvent.count(events, GameEvent.Type.PAWN_CAPTURED), 0)
+
+
 func test_safe_squares_protect_pawns() -> void:
 	var m := _new_match()
 	m.state.set_pawn_progress(1, 0, 8)  # seat 1 progress 8 = track 21, a star square

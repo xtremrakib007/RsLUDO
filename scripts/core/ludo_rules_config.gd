@@ -93,6 +93,7 @@ func summary() -> PackedStringArray:
 		lines.append("Capturing gives another roll")
 	if safe_squares_enabled:
 		lines.append("Star and start squares are safe")
+	lines.append("A pair of pawns is captured only by two pawns")
 	if exact_roll_to_finish:
 		lines.append("Exact roll needed to finish")
 	if blocks_enabled:

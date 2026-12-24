@@ -134,20 +134,53 @@ static func _is_game_over(state: MatchState, rules: LudoRulesConfig) -> bool:
 
 ## Sends opponents on this square back to base. Returns true if anyone was captured.
 static func _capture(state: MatchState, rules: LudoRulesConfig, seat: int, pawn: int, track_index: int, events: Array[GameEvent]) -> bool:
+	var victims := capture_victims(state, rules, seat, track_index, own_pawns_at(state, seat, track_index))
+	for occupant in victims:
+		state.set_pawn_progress(occupant.x, occupant.y, MatchState.IN_BASE)
+		events.append(GameEvent.new(GameEvent.Type.PAWN_CAPTURED, {
+			"seat": seat, "pawn": pawn, "victim_seat": occupant.x, "victim_pawn": occupant.y, "track_index": track_index,
+		}))
+	return not victims.is_empty()
+
+
+## The opponent pawns that `seat` captures on `track_index` when it has `attackers` of its
+## own pawns standing there (the pawn that just landed included).
+## A colour is captured only when the attacker has at least as many pawns on the square:
+## 1 vs 1 captures, a single pawn landing on a pair cannot (it just shares the square),
+## and a second pawn joining it captures the pair (2 vs 2).
+static func capture_victims(state: MatchState, rules: LudoRulesConfig, seat: int, track_index: int, attackers: int) -> Array[Vector2i]:
+	var victims: Array[Vector2i] = []
+	if track_index < 0:
+		return victims
 	if rules.safe_squares_enabled and BoardLayout.is_safe_index(track_index):
-		return false
-	var captured := false
+		return victims
+	var groups := {}
 	for occupant in state.pawns_at_track_index(track_index):
 		if occupant.x == seat:
 			continue
 		if state.team_mode and not state.friendly_capture and int(state.team_by_seat.get(occupant.x, -2)) == int(state.team_by_seat.get(seat, -1)):
 			continue
-		state.set_pawn_progress(occupant.x, occupant.y, MatchState.IN_BASE)
-		events.append(GameEvent.new(GameEvent.Type.PAWN_CAPTURED, {
-			"seat": seat, "pawn": pawn, "victim_seat": occupant.x, "victim_pawn": occupant.y, "track_index": track_index,
-		}))
-		captured = true
-	return captured
+		if not groups.has(occupant.x):
+			groups[occupant.x] = []
+		groups[occupant.x].append(occupant)
+	for rival in state.seats:
+		if not groups.has(rival):
+			continue
+		var group: Array = groups[rival]
+		if group.size() > attackers:
+			continue
+		for occupant in group:
+			victims.append(occupant)
+	return victims
+
+
+## How many of this seat's pawns stand on a main-track square.
+static func own_pawns_at(state: MatchState, seat: int, track_index: int) -> int:
+	var count := 0
+	for occupant in state.pawns_at_track_index(track_index):
+		if occupant.x == seat:
+			count += 1
+	return count
 
 
 ## True if an opponent block (2+ pawns of one colour) stands on a square the pawn would step on.
