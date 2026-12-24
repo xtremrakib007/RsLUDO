@@ -42,6 +42,10 @@ func _ready() -> void:
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
 	_capture_style = CaptureAnimator.Style.SWORD
 	await _shot("game", out_dir, _setup_capture, "capture_knockout", 0, 1.15)
+	for funny in [[CaptureAnimator.Style.SNEEZE, "capture_sneeze", 1.2], [CaptureAnimator.Style.CANNON, "capture_cannon", 2.3], [CaptureAnimator.Style.TICKLE, "capture_tickle", 1.0], [CaptureAnimator.Style.ANVIL, "capture_anvil", 1.4]]:
+		AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
+		_capture_style = funny[0]
+		await _shot("game", out_dir, _setup_capture, funny[1], 0, funny[2])
 	AppState.match_config = MatchConfig.create(SnakesLaddersMode.ID, 2)
 	AppState.match_config.board_id = "classic"
 	await _shot("snl_game", out_dir, _setup_snake_bite, "snake_mouth_open", 0, 0.45)

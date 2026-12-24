@@ -3,7 +3,7 @@ extends Node2D
 ## One short visual effect drawn in code. `progress` runs 0 -> 1 (tweened by
 ## CaptureAnimator) and the animator frees it afterwards. Stylized action, no gore.
 
-enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST, BLOOD_SPLATTER, TRACER, MUZZLE_FLASH, SMOKE, CASING, GLINT }
+enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST, BLOOD_SPLATTER, TRACER, MUZZLE_FLASH, SMOKE, CASING, GLINT, GUST, LEAVES, CANNON, ANVIL, LAUGH }
 
 var kind: int = Kind.BURST
 var from_point: Vector2 = Vector2.ZERO
@@ -13,6 +13,21 @@ var size_px: float = 40.0
 var text: String = ""
 ## Extra angle for slashes (radians).
 var angle: float = 0.0
+## Cannon only: 1 at the moment of the shot, the barrel kicks back as it falls to 0.
+var recoil: float = 0.0:
+	set(value):
+		recoil = value
+		queue_redraw()
+## Cannon only: a lit fuse sparkles while this is above 0.
+var fuse: float = 0.0:
+	set(value):
+		fuse = value
+		queue_redraw()
+## Cannon only: a little nervous wobble, radians.
+var wobble: float = 0.0:
+	set(value):
+		wobble = value
+		queue_redraw()
 var progress: float = 0.0:
 	set(value):
 		progress = value
@@ -78,6 +93,16 @@ func _draw() -> void:
 			_draw_casing()
 		Kind.GLINT:
 			_draw_glint()
+		Kind.GUST:
+			_draw_gust()
+		Kind.LEAVES:
+			_draw_leaves()
+		Kind.CANNON:
+			_draw_cannon()
+		Kind.ANVIL:
+			_draw_anvil()
+		Kind.LAUGH:
+			_draw_laugh()
 
 
 func _draw_beam() -> void:
@@ -300,3 +325,147 @@ func _draw_glint() -> void:
 	draw_circle(to_point, r * 0.35, Color(1, 1, 1, 0.5 * s))
 	draw_line(to_point - Vector2(r, 0), to_point + Vector2(r, 0), Color(1, 1, 1, 0.9 * s), maxf(1.0, r * 0.12), true)
 	draw_line(to_point - Vector2(0, r * 0.6), to_point + Vector2(0, r * 0.6), Color(1, 1, 1, 0.8 * s), maxf(1.0, r * 0.1), true)
+
+
+## A big sneeze: puffs of air bursting from the mouth and swirling wind lines
+## rushing past the opponent. Just air, nothing wet.
+func _draw_gust() -> void:
+	var dir := (to_point - from_point).normalized()
+	var side := dir.orthogonal()
+	var reach := from_point.distance_to(to_point) * 1.6
+	var fade := _fade(0.55)
+	for i in 5:
+		var t := clampf(progress * 2.2 - i * 0.06, 0.0, 1.0)
+		var p := from_point + dir * size_px * (0.2 + 0.8 * t) + side * size_px * 0.3 * (_rand(i, 40) - 0.5)
+		draw_circle(p, size_px * (0.1 + 0.22 * t), Color(0.96, 0.98, 1.0, 0.75 * fade * (1.0 - t * 0.5)))
+	for i in 7:
+		var lane := (float(i) / 6.0 - 0.5) * size_px * 1.3
+		var head := clampf(progress * 1.8 - _rand(i, 41) * 0.25, 0.0, 1.0)
+		var tail := clampf(head - 0.35, 0.0, 1.0)
+		if head <= tail:
+			continue
+		var a := from_point + dir * reach * tail + side * lane * (0.3 + tail)
+		var b := from_point + dir * reach * head + side * lane * (0.3 + head)
+		var c := Color(0.85, 0.93, 1.0, 0.85 * fade)
+		draw_line(a, b, c, maxf(1.5, size_px * 0.05), true)
+		# A curl at the head of each wind line.
+		draw_arc(b + side * size_px * 0.08, size_px * 0.08, 0.0, PI * 1.4, 10, c, maxf(1.0, size_px * 0.04), true)
+
+
+## Leaves blown along with the opponent, fluttering from `from_point` to `to_point`.
+func _draw_leaves() -> void:
+	var fade := _fade(0.85)
+	for i in 6:
+		var t := clampf(progress * 1.15 - i * 0.03, 0.0, 1.0)
+		var p := from_point.lerp(to_point, t) + Vector2(0, -sin(t * PI) * size_px * 1.4)
+		p += Vector2(sin(t * TAU * 2.0 + i * 1.7), cos(t * TAU * 1.5 + i)) * size_px * (0.35 + 0.1 * (i % 3))
+		var leaf_color := Color("7cc242") if i % 3 != 0 else Color("e8b33a")
+		draw_set_transform(p, sin(t * TAU * 2.5 + i) * 1.2 + i, Vector2.ONE)
+		var l := size_px * 0.14
+		draw_colored_polygon(PackedVector2Array([Vector2(-l, 0), Vector2(-l * 0.3, -l * 0.5), Vector2(l, 0), Vector2(-l * 0.3, l * 0.5)]), Color(leaf_color, fade))
+		draw_line(Vector2(-l, 0), Vector2(l, 0), Color(leaf_color.darkened(0.35), fade), maxf(1.0, l * 0.12), true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Direction the tiny cannon points: up at 45 degrees, towards `toward`.
+static func cannon_aim(from: Vector2, toward: Vector2) -> Vector2:
+	var sx := 1.0 if toward.x >= from.x else -1.0
+	return Vector2(sx, -1.0).normalized()
+
+
+## Where a pawn comes out of the cannon standing at `from` and aimed at `toward`.
+static func cannon_muzzle(from: Vector2, toward: Vector2, p_size: float) -> Vector2:
+	return from + Vector2(0, -p_size * 0.28) + cannon_aim(from, toward) * p_size * 0.62
+
+
+## A tiny cartoon cannon on two wheels. It pops in, shoots, kicks back and poofs away.
+func _draw_cannon() -> void:
+	var appear := clampf(progress / 0.08, 0.0, 1.0)
+	var pop := 1.0 + 0.25 * sin(appear * PI)
+	var fade := _fade(0.88)
+	var aim := cannon_aim(from_point, to_point)
+	var pivot := from_point + Vector2(0, -size_px * 0.28)
+	var s := size_px * appear * pop
+	var back := -aim * s * 0.12 * recoil
+	draw_set_transform(pivot + back, aim.angle() + wobble, Vector2.ONE)
+	var dark := Color(0.2, 0.22, 0.27, fade)
+	var light := Color(0.4, 0.43, 0.5, fade)
+	draw_rect(Rect2(Vector2(-s * 0.3, -s * 0.17), Vector2(s * 0.92, s * 0.34)), dark)
+	draw_rect(Rect2(Vector2(-s * 0.3, -s * 0.16), Vector2(s * 0.92, s * 0.07)), light)
+	draw_rect(Rect2(Vector2(s * 0.52, -s * 0.21), Vector2(s * 0.12, s * 0.42)), Color(0.85, 0.65, 0.2, fade))
+	draw_circle(Vector2(-s * 0.3, 0), s * 0.17, dark)
+	draw_circle(Vector2(s * 0.64, 0), s * 0.1, Color(0.05, 0.05, 0.07, fade))
+	# The fuse at the back, sparkling once it is lit.
+	var fuse_end := Vector2(-s * 0.42, -s * 0.2)
+	draw_line(Vector2(-s * 0.32, -s * 0.12), fuse_end, Color(0.6, 0.45, 0.25, fade), maxf(1.0, s * 0.04), true)
+	if fuse > 0.0:
+		for i in 5:
+			var a := i * TAU / 5.0 + progress * 40.0
+			draw_line(fuse_end, fuse_end + Vector2.from_angle(a) * s * (0.08 + 0.05 * _rand(i, int(progress * 60.0))), Color(1.0, 0.85, 0.3, fade), maxf(1.0, s * 0.025), true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Wheel and carriage stay flat on the ground.
+	var wheel := from_point + Vector2(-aim.x * s * 0.08, -s * 0.12) + back * 0.3
+	draw_colored_polygon(PackedVector2Array([wheel + Vector2(-s * 0.32, s * 0.1), wheel + Vector2(0, -s * 0.16), wheel + Vector2(s * 0.32, s * 0.1)]), Color(0.55, 0.36, 0.2, fade))
+	draw_circle(wheel, s * 0.15, Color(0.45, 0.28, 0.15, fade))
+	draw_arc(wheel, s * 0.15, 0.0, TAU, 16, Color(0.25, 0.15, 0.08, fade), maxf(1.0, s * 0.04), true)
+	for i in 4:
+		var a := i * PI / 4.0 + recoil * 2.0
+		draw_line(wheel - Vector2.from_angle(a) * s * 0.14, wheel + Vector2.from_angle(a) * s * 0.14, Color(0.25, 0.15, 0.08, fade), maxf(1.0, s * 0.025), true)
+
+
+## A cartoon anvil dropping from the sky. 0-0.35 falls (its shadow grows on the
+## ground), 0.35-0.8 sits on the flattened opponent, then tips off and fades.
+func _draw_anvil() -> void:
+	var drop := clampf(progress / 0.35, 0.0, 1.0)
+	var fall := drop * drop
+	var w := size_px
+	# Shadow on the ground, darker as the anvil gets close.
+	if progress < 0.8:
+		var shadow_alpha := 0.15 + 0.3 * fall
+		draw_set_transform(to_point + Vector2(0, w * 0.06), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, w * (0.25 + 0.3 * fall), Color(0, 0, 0, shadow_alpha))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var bottom := from_point.lerp(to_point, fall)
+	var tip := 0.0
+	var fade := 1.0
+	if progress > 0.8:
+		var u := (progress - 0.8) / 0.2
+		tip = u * 0.9
+		bottom += Vector2(w * 0.6 * u, w * 0.3 * u * u)
+		fade = 1.0 - u
+	# Speed lines above it while it falls.
+	if drop < 1.0:
+		for i in 3:
+			var x := (float(i) - 1.0) * w * 0.3
+			draw_line(bottom + Vector2(x, -w * 0.7), bottom + Vector2(x, -w * (1.2 + 0.4 * _rand(i, 50))), Color(1, 1, 1, 0.7), maxf(1.0, w * 0.03), true)
+	draw_set_transform(bottom, tip, Vector2.ONE)
+	var body := Color(0.24, 0.25, 0.3, fade)
+	var edge := Color(0.55, 0.57, 0.64, fade)
+	var shape := PackedVector2Array([
+		Vector2(-w * 0.32, 0), Vector2(w * 0.32, 0), Vector2(w * 0.22, -w * 0.12), Vector2(w * 0.14, -w * 0.14),
+		Vector2(w * 0.16, -w * 0.3), Vector2(w * 0.38, -w * 0.32), Vector2(w * 0.5, -w * 0.4), Vector2(w * 0.36, -w * 0.46),
+		Vector2(-w * 0.36, -w * 0.46), Vector2(-w * 0.36, -w * 0.32), Vector2(-w * 0.16, -w * 0.3), Vector2(-w * 0.14, -w * 0.14),
+		Vector2(-w * 0.22, -w * 0.12),
+	])
+	draw_colored_polygon(shape, body)
+	draw_line(Vector2(-w * 0.36, -w * 0.45), Vector2(w * 0.36, -w * 0.45), edge, maxf(1.0, w * 0.035), true)
+	var outline := shape.duplicate()
+	outline.append(shape[0])
+	draw_polyline(outline, Color(0.08, 0.08, 0.1, fade), maxf(1.0, w * 0.025), true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Laughing marks around a giggling head: bouncing curved lines and tears of joy.
+func _draw_laugh() -> void:
+	var fade := _fade(0.8)
+	for i in 3:
+		var bounce := sin(progress * 40.0 + i * 1.3) * size_px * 0.05
+		for s: float in [-1.0, 1.0]:
+			var p := to_point + Vector2(s * size_px * (0.55 + i * 0.12), -size_px * (0.25 - i * 0.22) + bounce)
+			var start := -PI * 0.35 if s > 0.0 else PI * 0.65
+			draw_arc(p, size_px * 0.12, start, start + PI * 0.7, 8, Color(Palette.TEXT_DARK, 0.75 * fade), maxf(1.0, size_px * 0.04), true)
+	for i in 4:
+		var t := fposmod(progress * 2.5 + i * 0.25, 1.0)
+		var s := -1.0 if i % 2 == 0 else 1.0
+		var p := to_point + Vector2(s * size_px * (0.3 + t * 0.6), -size_px * 0.05 - sin(t * PI) * size_px * 0.35)
+		draw_circle(p, size_px * 0.05 * (1.0 - t * 0.5), Color(0.56, 0.83, 1.0, 0.9 * fade))

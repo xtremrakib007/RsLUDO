@@ -3,7 +3,7 @@ extends "res://tests/test_case.gd"
 ## relying on imported files, and mute/volume settings must remain controllable.
 
 func test_all_game_effects_build_valid_wav_streams() -> void:
-	var effects := ["ui", "dice_roll", "dice_land", "step", "capture_start", "capture_sniper", "capture_bolt", "capture_hit", "capture_kick", "capture_whoosh", "capture_slash", "capture_bonk", "capture_fall", "step_land", "home", "ladder", "snake", "win"]
+	var effects := ["ui", "dice_roll", "dice_land", "step", "capture_start", "capture_sniper", "capture_bolt", "capture_hit", "capture_kick", "capture_whoosh", "capture_slash", "capture_bonk", "capture_fall", "capture_sneeze", "capture_cannon", "capture_giggle", "capture_clang", "capture_whistle", "capture_fall_whistle", "capture_boing", "capture_squeak", "capture_pop", "step_land", "home", "ladder", "snake", "win"]
 	for effect in effects:
 		var stream: AudioStreamWAV = AudioManager._build_stream(effect)
 		assert_true(stream != null, "%s stream exists" % effect)
@@ -49,7 +49,7 @@ func test_sniper_shot_has_a_loud_crack_and_an_echo_tail() -> void:
 
 
 func test_effects_are_loud_but_never_clip() -> void:
-	var effects := ["ui", "dice_land", "step", "step_land", "home", "ladder", "snake", "win", "capture_start", "capture_hit", "capture_bonk"]
+	var effects := ["ui", "dice_land", "step", "step_land", "home", "ladder", "snake", "win", "capture_start", "capture_hit", "capture_bonk", "capture_sneeze", "capture_cannon", "capture_giggle", "capture_clang", "capture_whistle", "capture_fall_whistle", "capture_boing", "capture_squeak", "capture_pop"]
 	for effect in effects:
 		var stream: AudioStreamWAV = AudioManager._build_stream(effect)
 		var peak := 0
@@ -81,3 +81,39 @@ func test_master_bus_has_a_limiter_against_overlapping_sounds() -> void:
 
 func test_default_volume_is_full() -> void:
 	assert_true(absf(AudioManager.DEFAULT_SFX_VOLUME - 1.0) < 0.001, "new players start at full sound volume")
+
+
+func _peak(stream: AudioStreamWAV, from_s: float, to_s: float) -> int:
+	var peak := 0
+	var last := mini(int(to_s * 22050), stream.data.size() / 2)
+	for i in range(int(from_s * 22050), last):
+		peak = maxi(peak, absi(stream.data.decode_s16(i * 2)))
+	return peak
+
+
+func test_sneeze_builds_up_then_lets_go_with_a_loud_choo() -> void:
+	var stream: AudioStreamWAV = AudioManager._build_stream("capture_sneeze")
+	var ah := _peak(stream, 0.05, 0.65)
+	var choo := _peak(stream, 0.7, 0.9)
+	var gap := _peak(stream, 0.675, 0.705)
+	assert_true(ah > 3000, "the ah... is heard")
+	assert_true(choo > ah, "the choo is the loudest part")
+	assert_true(gap < choo / 3, "a short held breath before the choo")
+
+
+func test_cannon_fizzes_then_booms() -> void:
+	var stream: AudioStreamWAV = AudioManager._build_stream("capture_cannon")
+	var fizz := _peak(stream, 0.0, 0.48)
+	var boom := _peak(stream, 0.5, 0.7)
+	assert_true(fizz > 1000, "the fuse fizzes")
+	assert_true(boom > fizz, "the boom is louder than the fuse")
+
+
+func test_giggle_is_a_run_of_separate_syllables() -> void:
+	var stream: AudioStreamWAV = AudioManager._build_stream("capture_giggle")
+	var syllables := 0
+	for k in 8:
+		var s := 0.02 + k * 0.155
+		if _peak(stream, s + 0.03, s + 0.1) > 4000 and _peak(stream, s + 0.135, s + 0.15) < 2000:
+			syllables += 1
+	assert_eq(syllables, 8, "eight hee-hee syllables with little gaps")
