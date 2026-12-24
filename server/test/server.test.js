@@ -464,3 +464,47 @@ test("a 3-player room seats Red, Green and Yellow and then is full", async () =>
   await d.send({ type: "JOIN_ROOM", code });
   assert.ok(d.ws.last("ERROR"), "a fourth player cannot join");
 });
+
+/** Plays a started match to its end through the protocol: whoever's turn it is rolls, then moves its first legal pawn. */
+async function playToEnd(clients, maxSteps = 20_000) {
+  const bySeat = new Map();
+  for (const c of clients) bySeat.set(c.ws.last("MATCH_STARTED").room.players.find((p) => p && p.player_id === c.id).seat, c);
+  let room = clients[0].ws.last("MATCH_STARTED").room;
+  for (let step = 0; step < maxSteps && room.status === "PLAYING"; step++) {
+    const s = room.state;
+    const c = bySeat.get(s.seats[s.turn_index]);
+    if (s.phase === 0) {
+      await c.send({ type: "ROLL_REQUEST", action_id: actionId() });
+    } else {
+      const pawn = rules.legalMoves(s, s.last_roll)[0].pawn;
+      await c.send({ type: "MOVE_REQUEST", action_id: actionId(), pawn_index: pawn });
+    }
+    const err = c.ws.last("ERROR");
+    assert.equal(err, null, "no request is refused: " + JSON.stringify(err));
+    const done = c.ws.last("MATCH_COMPLETED");
+    room = done ? done.room : c.ws.last("MATCH_EVENT").room;
+  }
+  return room;
+}
+
+for (const count of [2, 4]) {
+  test(`a ${count}-player quick match plays to a natural finish with every place decided`, async () => {
+    let seed = 7;
+    const { client } = setup({ rollDie: () => { seed = (seed * 1103515245 + 12345) % 2147483648; return 1 + (seed % 6); } });
+    const names = ["Alice", "Bob", "Cara", "Dev"].slice(0, count);
+    const clients = [];
+    for (const n of names) clients.push(await client(n));
+    for (const c of clients) await c.send({ type: "QUICK_MATCH", player_count: count });
+    for (const c of clients) assert.ok(c.ws.last("MATCH_STARTED"), c.ws.last("WELCOME").player_id + " was told the match started");
+    const room = await playToEnd(clients);
+    assert.equal(room.status, "COMPLETED");
+    for (const c of clients) {
+      const done = c.ws.last("MATCH_COMPLETED");
+      assert.ok(done, "every player gets the result");
+      assert.equal(done.result.status, "completed");
+      assert.deepEqual(done.result.players.map((p) => p.place).sort(), names.map((_, i) => i + 1), "every place is decided");
+    }
+    await clients[0].send({ type: "MY_HISTORY" });
+    assert.equal(clients[0].ws.last("MY_HISTORY").matches.length, 1, "the match is in the player's history");
+  });
+}
