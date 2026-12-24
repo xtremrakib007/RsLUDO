@@ -38,7 +38,7 @@ func _setting_card(child: Control) -> Control:
 
 func _reset_audio() -> void:
 	AudioManager.set_sfx_enabled(true)
-	AudioManager.set_sfx_volume(0.85)
+	AudioManager.set_sfx_volume(AudioManager.DEFAULT_SFX_VOLUME)
 	SceneRouter.goto("settings")
 
 func handle_back() -> void:
