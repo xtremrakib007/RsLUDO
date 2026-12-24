@@ -59,6 +59,7 @@ func _edit(placeholder: String, secret: bool = false) -> LineEdit:
 func _build_signed_out() -> Control:
 	_signed_out_box = VBoxContainer.new()
 	_signed_out_box.add_theme_constant_override("separation", 10)
+	_signed_out_box.add_child(UIKit.title("Sign in or sign up to play online", 22, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	_social_button = UIKit.button("CONTINUE WITH GOOGLE", UIKit.ButtonKind.PRIMARY, 62)
 	UIKit.style_button(_social_button, Color.WHITE, Color("1f1f1f"), 2, 22, Color("dadce0"))
 	_social_button.pressed.connect(_start_social.bind(false))
@@ -93,7 +94,7 @@ func _build_signed_out() -> Control:
 	_signed_out_box.add_child(card)
 	_signed_out_box.add_child(UIKit.label("An account keeps your wins, match history and tournament results across devices, and is needed to enter tournaments. Your guest games so far are added to a new account.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var guest := UIKit.button("Keep playing as guest", UIKit.ButtonKind.GHOST, 52)
-	guest.pressed.connect(SceneRouter.goto.bind("online"))
+	guest.pressed.connect(_play_as_guest)
 	_signed_out_box.add_child(guest)
 	return _signed_out_box
 
@@ -110,6 +111,9 @@ func _build_signed_in() -> Control:
 	hero_box.add_child(_stats_label)
 	hero.add_child(hero_box)
 	_signed_in_box.add_child(hero)
+	var play := UIKit.button("PLAY ONLINE", UIKit.ButtonKind.PRIMARY, 60)
+	play.pressed.connect(SceneRouter.goto.bind("online"))
+	_signed_in_box.add_child(play)
 
 	var methods := UIKit.card(Palette.PANEL, 18, 12)
 	var methods_box := VBoxContainer.new()
@@ -385,5 +389,15 @@ func _render_history(rows: Array) -> void:
 		_history_box.add_child(UIKit.label(line, 15, Palette.ACCENT if bool(row.get("won", false)) else Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true))
 
 
-func handle_back() -> void:
+func _play_as_guest() -> void:
+	OnlineService.guest_chosen = true
 	SceneRouter.goto("online")
+
+
+func handle_back() -> void:
+	# Signed-out players reach this page from the Online button; going back
+	# to the online screen would only bring them here again.
+	if OnlineService.is_signed_in() or OnlineService.guest_chosen:
+		SceneRouter.goto("online")
+	else:
+		SceneRouter.goto("home")

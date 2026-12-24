@@ -57,6 +57,15 @@ func build() -> void:
 	elif not OnlineService.server_url().is_empty() and OnlineService.ensure_connected(_name.text):
 		_status.text = "Connecting..."
 	_show_invite()
+	# New visitors who are not signed in start on the sign-in / sign-up page.
+	if OnlineService.wants_sign_in_first():
+		SceneRouter.goto.call_deferred("account")
+
+
+## Players type the server address only when this build has none built in,
+## or they already chose a different one.
+static func shows_server_field(current: String, built_in: String) -> bool:
+	return built_in.is_empty() or current != built_in
 
 
 func _field_card(caption: String, field: Control) -> Control:
@@ -100,8 +109,12 @@ func _server_card() -> Control:
 	var card := UIKit.card(Palette.PANEL, 18, 12)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
-	box.add_child(UIKit.label("SERVER ADDRESS", 13, Palette.TEXT_MUTED))
 	_url = _line_edit("Online server URL (wss://...)", OnlineService.server_url())
+	# Builds that ship with the server address don't ask players for it.
+	if shows_server_field(OnlineService.server_url(), OnlineService.built_in_server_url()):
+		box.add_child(UIKit.label("SERVER ADDRESS", 13, Palette.TEXT_MUTED))
+	else:
+		_url.visible = false
 	box.add_child(_url)
 	box.add_child(UIKit.label("PLAYER NAME", 13, Palette.TEXT_MUTED))
 	_name = _line_edit("Your player name", AppState.guest_name if AppState.has_profile() else "Guest Player")

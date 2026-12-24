@@ -50,6 +50,8 @@ var player_id := ""
 var local_seat := -1
 var active_match := false
 var room_snapshot: Dictionary = {}
+## True once the player picked "Keep playing as guest" (this launch only).
+var guest_chosen := false
 ## Signed-in account ({account_id, email, display_name, stats}); empty for guests.
 var account: Dictionary = {}
 var online_count := 0
@@ -305,6 +307,19 @@ func server_url() -> String:
 
 func is_signed_in() -> bool:
 	return not account.is_empty()
+
+
+## True when the online section should open on the sign-in / sign-up page:
+## the server address is known, nobody is signed in, the player has not chosen
+## to play as a guest, and no online room or match is waiting for them.
+func wants_sign_in_first() -> bool:
+	return not _server_url.is_empty() and _session_token.is_empty() and account.is_empty() \
+		and not guest_chosen and room_snapshot.is_empty() and not _was_in_room and not active_match
+
+
+## The server address shipped with this build (empty when players must type one).
+func built_in_server_url() -> String:
+	return str(ProjectSettings.get_setting("rsludo/online/server_url", ""))
 
 
 func display_name() -> String:
