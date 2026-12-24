@@ -25,7 +25,12 @@ var unread := 0
 ## False when the server is older and has no chat: the buttons are hidden.
 var available := true
 var _button_row: HBoxContainer
+## The first CHAT_HISTORY also tells whether the server has chat: an older server
+## gives no answer (or UNKNOWN_COMMAND) and the chat hides itself.
 var _probe_pending := false
+var _probe_deadline_ms := -1
+var _confirmed := false
+const PROBE_WAIT_MS := 6000
 
 var _chat_button: Button
 var _mic_button: Button
@@ -58,9 +63,8 @@ func _ready() -> void:
 	voice.mic_unavailable.connect(_on_mic_unavailable)
 	voice.speaking_changed.connect(_on_speaking_changed)
 	OnlineService.message_received.connect(_on_message)
-	# Also tells whether the server has chat at all (an older one answers UNKNOWN_COMMAND).
-	_probe_pending = true
-	_send({"type": "CHAT_HISTORY"})
+	OnlineService.connection_changed.connect(_on_connection_changed)
+	_request_history()
 	_refresh_buttons()
 
 
@@ -68,6 +72,25 @@ func _exit_tree() -> void:
 	# Leaving the board turns voice off for the others too.
 	if voice.listening or voice.mic:
 		_send({"type": "VOICE_STATE", "listening": false, "mic": false})
+
+
+func _request_history() -> void:
+	if not available or not OnlineService.is_connected_to_server():
+		return
+	if not _confirmed:
+		_probe_pending = true
+		_probe_deadline_ms = Time.get_ticks_msec() + PROBE_WAIT_MS
+	_send({"type": "CHAT_HISTORY"})
+
+
+## After a reconnect: catch up on messages and tell the server our voice settings again.
+func _on_connection_changed(connected: bool, _detail: String) -> void:
+	if not connected:
+		_probe_deadline_ms = -1
+		return
+	_request_history()
+	if available and (voice.listening or voice.mic):
+		_send({"type": "VOICE_STATE", "listening": voice.listening, "mic": voice.mic})
 
 
 func _send(message: Dictionary) -> void:
@@ -279,6 +302,10 @@ func _build_panel() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _probe_deadline_ms >= 0 and Time.get_ticks_msec() > _probe_deadline_ms:
+		_probe_deadline_ms = -1
+		_probe_pending = false
+		_set_unavailable()
 	if _panel == null or not _panel.visible:
 		return
 	# Keep the typing row above the phone's on-screen keyboard.
@@ -348,6 +375,8 @@ func _on_message(message: Dictionary) -> void:
 				_add_chat(message.message, true)
 		"CHAT_HISTORY":
 			_probe_pending = false
+			_probe_deadline_ms = -1
+			_confirmed = true
 			for item in message.get("messages", []):
 				if item is Dictionary:
 					_add_chat(item, false)

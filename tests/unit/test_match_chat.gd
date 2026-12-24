@@ -214,9 +214,11 @@ func test_chat_hides_itself_on_an_older_server() -> void:
 	var chat: MatchChat = screen.get("chat")
 	assert_not_null(chat, "online matches have chat")
 	if chat != null:
+		# The live server is updated separately from the app; until then it does not
+		# answer chat requests, and the chat hides itself instead of sending more.
 		chat.set("_probe_pending", true)
-		# The live server is updated separately from the app; until then it does not know chat.
-		OnlineService.call("_handle", {"type": "ERROR", "reason": "UNKNOWN_COMMAND", "message": "That online action could not be completed."})
+		chat.set("_probe_deadline_ms", 1)
+		await tree.process_frame
 		assert_false(chat.available, "chat turns itself off")
 		assert_false((chat.get("_button_row") as Control).visible, "its buttons are hidden")
 	screen.queue_free()
