@@ -9,8 +9,15 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	var url := OS.get_environment("RSLUDO_E2E_URL")
-	var service: Node = root.get_node("OnlineService")
-	SceneRouter.navigation_enabled = false
+	var router: Node = root.get_node_or_null("SceneRouter")
+	if router:
+		router.set("navigation_enabled", false)
+	var service: Node = root.get_node_or_null("OnlineService")
+	if service == null:
+		print("(OnlineService autoload not loaded; using a fresh copy)")
+		service = load("res://scripts/net/online_service.gd").new()
+		root.add_child(service)
+		await process_frame
 	var start := Time.get_ticks_msec()
 	var got := []
 	service.connection_changed.connect(func(ok: bool, detail: String) -> void: print("[%d ms] connection_changed %s: %s" % [Time.get_ticks_msec() - start, ok, detail]))
