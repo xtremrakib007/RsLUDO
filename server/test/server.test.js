@@ -508,3 +508,73 @@ for (const count of [2, 4]) {
     assert.equal(clients[0].ws.last("MY_HISTORY").matches.length, 1, "the match is in the player's history");
   });
 }
+
+test("random search never pairs you with a player who left, and frees their seat", async () => {
+  const { client, advance } = setup();
+  const ghost = await client("Ghost");
+  await ghost.send({ type: "QUICK_MATCH", player_count: 2 });
+  ghost.conn.close();
+  const a = await client("Alice");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  assert.equal(a.ws.last("MATCHMAKING_STATUS").status, "SEARCHING", "no match with the player who left");
+  assert.equal(a.ws.last("MATCHMAKING_STATUS").room.quick, true);
+  advance(21_000);
+  const b = await client("Bob");
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  const started = b.ws.last("MATCH_STARTED");
+  assert.ok(started, "Bob joins Alice's search and the match starts");
+  assert.deepEqual(started.room.players.map((p) => p.display_name).sort(), ["Alice", "Bob"]);
+  assert.equal(ghost.ws.last("MATCH_STARTED"), null);
+});
+
+test("a player who drops out of a search briefly keeps their place", async () => {
+  const { client, advance } = setup();
+  const a = await client("Alice");
+  await a.send({ type: "QUICK_MATCH", player_count: 2 });
+  const token = a.ws.last("WELCOME").reconnect_token;
+  a.conn.close();
+  advance(5_000);
+  const back = await client("Alice", { reconnect_token: token });
+  assert.equal(back.ws.last("WELCOME").in_room, true, "still searching after a short drop");
+  assert.equal(back.ws.last("RESYNC").room.status, "LOBBY");
+  const b = await client("Bob");
+  await b.send({ type: "QUICK_MATCH", player_count: 2 });
+  assert.ok(back.ws.last("MATCH_STARTED"), "the match starts with the returning player");
+});
+
+test("friends' rooms keep an offline player's seat for a while, then free it", async () => {
+  const { client, advance } = setup();
+  const host = await client("Host");
+  await host.send({ type: "CREATE_ROOM", player_count: 2 });
+  const code = host.ws.last("ROOM_CREATED").room.code;
+  const friend = await client("Friend");
+  await friend.send({ type: "JOIN_ROOM", code });
+  const token = friend.ws.last("WELCOME").reconnect_token;
+  friend.conn.close();
+  advance(60_000);
+  assert.equal(host.ws.last("ROOM_SNAPSHOT").room.players.filter(Boolean).length, 2, "seat kept for a minute");
+  advance(5 * 60_000);
+  assert.equal(host.ws.last("ROOM_SNAPSHOT").room.players.filter(Boolean).length, 1, "seat freed after five minutes");
+  const back = await client("Friend", { reconnect_token: token });
+  assert.equal(back.ws.last("WELCOME").in_room, false, "the app is told it no longer has a room");
+  await back.send({ type: "JOIN_ROOM", code });
+  assert.equal(host.ws.last("ROOM_SNAPSHOT").room.players.filter(Boolean).length, 2, "the friend can join again with the code");
+});
+
+test("keep-alive pings are answered", async () => {
+  const { client } = setup();
+  const a = await client("Alice");
+  await a.send({ type: "PING", t: 5 });
+  assert.equal(a.ws.last("PONG").t, 5);
+});
+
+test("players who share one internet address are limited separately", async () => {
+  const { client } = setup({ rateLimits: true });
+  const players = [];
+  for (let i = 0; i < 10; i++) players.push(await client("P" + i));
+  for (const p of players) {
+    for (let i = 0; i < 3; i++) await p.send({ type: "QUICK_MATCH", player_count: 4 });
+    await p.send({ type: "LEAVE_ROOM" });
+  }
+  for (const p of players) assert.equal(p.ws.all("ERROR").filter((e) => e.reason === "RATE_LIMITED").length, 0, "nobody is rate limited");
+});

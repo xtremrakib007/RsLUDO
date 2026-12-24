@@ -51,6 +51,8 @@ function boot() {
     store: new JsonStore(dataDir),
     turnTimeoutMs: Number(process.env.RSLUDO_TURN_SECONDS || 30) * 1000,
     autoTournaments: process.env.RSLUDO_AUTO_TOURNAMENTS !== "0",
+    // Only for local end-to-end tests, where every test player shares one address.
+    rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
     social: createFirebaseAuth({
       webConfig: loadFirebaseConfig(),
       providers: String(process.env.RSLUDO_SIGN_IN_PROVIDERS || "google").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean),

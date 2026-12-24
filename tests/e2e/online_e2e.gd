@@ -1,0 +1,257 @@
+extends Node
+## End-to-end check of online play: several real copies of the app's online client
+## (scripts/net/online_service.gd) talk to a running RsLUDO server over WebSockets.
+##
+##   RSLUDO_E2E_URL=ws://127.0.0.1:8787 godot --headless --path . res://tests/e2e/online_e2e.tscn
+##
+## Covers random matchmaking (2 and 4 players), a friends' room joined by code,
+## an invite, a dropped connection that comes back mid-match, and plays matches
+## to the end. Exits 0 when everything passed, 1 otherwise. Needs a server started
+## with RSLUDO_RATE_LIMITS=0, since every test player shares one address.
+
+const ServiceScript := preload("res://scripts/net/online_service.gd")
+const TIMEOUT_MS := 20000
+
+var _url := ""
+var _failures: Array[String] = []
+var _inbox := {}
+
+
+func _ready() -> void:
+	await get_tree().process_frame
+	SceneRouter.navigation_enabled = false
+	OnlineService.set("_server_url", "")
+	_url = OS.get_environment("RSLUDO_E2E_URL")
+	if _url.is_empty():
+		_url = "ws://127.0.0.1:8787"
+	print("Online end-to-end tests against ", _url)
+	await _run("random match, 2 players, played to the end", _quick_match.bind(2))
+	await _run("random match, 4 players, played to the end", _quick_match.bind(4))
+	await _run("friends' room by code, with a dropped connection mid-match", _friends_room)
+	await _run("invite a player who is online", _invite)
+	await _run("keep-alive gets an answer", _keep_alive)
+	print("\n%s" % ("ALL PASSED" if _failures.is_empty() else "FAILED:\n  " + "\n  ".join(_failures)))
+	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
+func _run(title: String, scenario: Callable) -> void:
+	print("\n== ", title)
+	var before := _failures.size()
+	var started := Time.get_ticks_msec()
+	await scenario.call()
+	for child in get_children():
+		child.disconnect_server()
+		child.queue_free()
+	await get_tree().process_frame
+	print("  %s (%d ms)" % ["PASS" if _failures.size() == before else "FAIL", Time.get_ticks_msec() - started])
+
+
+func _check(ok: bool, message: String) -> bool:
+	if not ok:
+		_failures.append(message)
+		print("  FAIL  ", message)
+	return ok
+
+
+# --- clients -----------------------------------------------------------------
+
+func _client(display_name: String) -> Node:
+	var c: Node = ServiceScript.new()
+	c.name = display_name.replace(" ", "_")
+	add_child(c)
+	# Each test player is a fresh guest, not whoever the shared profile file remembers.
+	c.set("_reconnect_token", "")
+	c.set("_session_token", "")
+	c.set("_was_in_room", false)
+	c.guest_chosen = true
+	_inbox[c] = []
+	c.message_received.connect(func(m: Dictionary) -> void: _inbox[c].append(m))
+	c.connect_server(_url, display_name)
+	return c
+
+
+func _last(c: Node, kind: String) -> Dictionary:
+	var box: Array = _inbox.get(c, [])
+	for i in range(box.size() - 1, -1, -1):
+		if str(box[i].get("type", "")) == kind:
+			return box[i]
+	return {}
+
+
+func _count(c: Node, kind: String) -> int:
+	return (_inbox.get(c, []) as Array).filter(func(m: Dictionary) -> bool: return str(m.get("type", "")) == kind).size()
+
+
+func _wait(condition: Callable, what: String, timeout_ms: int = TIMEOUT_MS) -> bool:
+	var deadline := Time.get_ticks_msec() + timeout_ms
+	while not condition.call():
+		if Time.get_ticks_msec() > deadline:
+			return _check(false, "timed out waiting for " + what)
+		await get_tree().process_frame
+	return true
+
+
+func _connected(clients: Array) -> bool:
+	return await _wait(func() -> bool: return clients.all(func(c: Node) -> bool: return c.is_connected_to_server()), "every player to connect")
+
+
+# --- playing -------------------------------------------------------------------
+
+## Pawns the player to move may move with the last roll (the server's rules).
+static func legal_pawns(state: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	var seat := int(state.seats[int(state.turn_index)])
+	var progress: Array = state.progress[str(seat)]
+	var roll := int(state.last_roll)
+	for pawn in 4:
+		var from := int(progress[pawn])
+		var to := -2
+		if from == -1:
+			to = 0 if roll == 6 else -2
+		elif from < 56 and from + roll <= 56:
+			to = from + roll
+		if to >= 0:
+			out.append(pawn)
+	return out
+
+
+## Plays the running match: whoever's turn it is rolls, then moves a legal pawn.
+## Stops at the end of the match or after `max_actions` (then returns false).
+func _play(clients: Array, max_actions: int = 4000) -> bool:
+	for step in max_actions:
+		var room: Dictionary = clients[0].room_snapshot
+		if str(room.get("status", "")) == "COMPLETED":
+			return true
+		var state: Dictionary = room.get("state", {}) if room.get("state") is Dictionary else {}
+		if state.is_empty() or int(state.get("phase", 0)) == 2:
+			if not await _wait(func() -> bool: return str(clients[0].room_snapshot.get("status", "")) == "COMPLETED", "the match result"):
+				return false
+			return true
+		var seat := int(state.seats[int(state.turn_index)])
+		var actor: Node = null
+		for c in clients:
+			if c.local_seat == seat:
+				actor = c
+		if not _check(actor != null, "a player sits at seat %d" % seat):
+			return false
+		var sequence := int(state.sequence)
+		if int(state.phase) == 0:
+			actor.roll()
+		else:
+			var pawns := legal_pawns(state)
+			if not _check(not pawns.is_empty(), "a legal move exists when a move is expected"):
+				return false
+			actor.move_pawn(pawns[randi() % pawns.size()])
+		var moved := await _wait(func() -> bool:
+			var now: Dictionary = clients[0].room_snapshot
+			return str(now.get("status", "")) == "COMPLETED" or (now.get("state") is Dictionary and int(now.state.sequence) > sequence), "the server to apply a move")
+		if not moved:
+			return false
+	return false
+
+
+func _all_received(clients: Array, kind: String) -> bool:
+	return await _wait(func() -> bool: return clients.all(func(c: Node) -> bool: return not _last(c, kind).is_empty()), "every player to get " + kind)
+
+
+func _check_result(clients: Array, count: int) -> void:
+	for c in clients:
+		var done := _last(c, "MATCH_COMPLETED")
+		if not _check(not done.is_empty(), "%s gets the match result" % c.name):
+			continue
+		var places: Array = (done.result.players as Array).map(func(p: Dictionary) -> int: return int(p.place))
+		places.sort()
+		var expected := range(1, count + 1)
+		_check(places == expected, "%s sees every place decided %s" % [c.name, str(places)])
+
+
+# --- scenarios ------------------------------------------------------------------
+
+func _quick_match(count: int) -> void:
+	var clients: Array = []
+	for i in count:
+		clients.append(_client("Quick %d-%d" % [count, i + 1]))
+	if not await _connected(clients):
+		return
+	for c in clients:
+		c.quick_match(count)
+		await get_tree().process_frame
+	if not await _all_received(clients, "MATCH_STARTED"):
+		return
+	var seats: Array = clients.map(func(c: Node) -> int: return c.local_seat)
+	_check(not seats.has(-1) and seats.size() == count, "every player knows their colour %s" % str(seats))
+	_check(await _play(clients), "the %d-player match finishes" % count)
+	await _all_received(clients, "MATCH_COMPLETED")
+	_check_result(clients, count)
+
+
+func _friends_room() -> void:
+	var host := _client("Host")
+	var friend := _client("Friend")
+	if not await _connected([host, friend]):
+		return
+	host.create_room(2)
+	if not await _wait(func() -> bool: return not _last(host, "ROOM_CREATED").is_empty(), "the room to be created"):
+		return
+	var code := str(_last(host, "ROOM_CREATED").room.code)
+	_check(code.length() == 8, "the room has an 8-character code")
+	friend.join_room(code.to_lower())
+	if not await _wait(func() -> bool: return (host.room_snapshot.get("players", []) as Array).all(func(p: Variant) -> bool: return p != null), "the friend to join by code"):
+		return
+	friend.set_ready(true)
+	await _wait(func() -> bool: return (host.room_snapshot.get("players", []) as Array).all(func(p: Variant) -> bool: return p != null and bool(p.ready)), "both players to be ready")
+	host.start_match()
+	if not await _all_received([host, friend], "MATCH_STARTED"):
+		return
+	# A few turns, then the friend's connection drops without warning.
+	await _play([host, friend], 12)
+	var welcomes := _count(friend, "WELCOME")
+	friend.call("_drop_socket")
+	if not await _wait(func() -> bool: return _count(friend, "WELCOME") > welcomes and friend.is_connected_to_server(), "the friend to reconnect by itself"):
+		return
+	await _wait(func() -> bool: return _count(friend, "RESYNC") > 0 and str(friend.room_snapshot.get("status", "")) in ["PLAYING", "COMPLETED"], "the friend's match to come back")
+	_check(friend.active_match or str(friend.room_snapshot.get("status", "")) == "COMPLETED", "the friend is back in the match")
+	_check(await _play([host, friend]), "the friends' match finishes after the reconnect")
+	await _all_received([host, friend], "MATCH_COMPLETED")
+	_check_result([host, friend], 2)
+
+
+func _invite() -> void:
+	var host := _client("Inviter")
+	var guest := _client("Invitee")
+	if not await _connected([host, guest]):
+		return
+	host.create_room(2)
+	if not await _wait(func() -> bool: return not _last(host, "ROOM_CREATED").is_empty(), "the room to be created"):
+		return
+	var target := str(guest.player_id)
+	var listed := func() -> bool:
+		if Engine.get_process_frames() % 30 == 0:
+			host.request_online_players()
+		return (host.online_players as Array).any(func(p: Variant) -> bool: return p is Dictionary and str(p.get("player_id", "")) == target)
+	await _wait(listed, "the invitee to show as online")
+	host.invite_player(target)
+	if not await _wait(func() -> bool: return not guest.pending_invite.is_empty(), "the invite to arrive"):
+		return
+	guest.accept_invite()
+	if not await _wait(func() -> bool: return (host.room_snapshot.get("players", []) as Array).all(func(p: Variant) -> bool: return p != null), "the invitee to join"):
+		return
+	guest.set_ready(true)
+	await _wait(func() -> bool: return (host.room_snapshot.get("players", []) as Array).all(func(p: Variant) -> bool: return p != null and bool(p.ready)), "both players to be ready")
+	host.start_match()
+	if not await _all_received([host, guest], "MATCH_STARTED"):
+		return
+	host.leave_room()
+	if await _wait(func() -> bool: return not _last(guest, "MATCH_COMPLETED").is_empty(), "the match to end when the inviter leaves"):
+		var result: Dictionary = _last(guest, "MATCH_COMPLETED").result
+		var me: Array = (result.players as Array).filter(func(p: Dictionary) -> bool: return str(p.player_id) == target)
+		_check(not me.is_empty() and int(me[0].place) == 1, "the player who stayed wins")
+
+
+func _keep_alive() -> void:
+	var c := _client("Pinger")
+	if not await _connected([c]):
+		return
+	var before := int(c.get("_last_rx_ms"))
+	c.set("_next_ping_ms", 0)
+	_check(await _wait(func() -> bool: return int(c.get("_last_rx_ms")) > before, "an answer to the keep-alive", 5000), "the server answers keep-alives")

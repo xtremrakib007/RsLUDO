@@ -62,6 +62,13 @@ func build() -> void:
 		SceneRouter.goto.call_deferred("account")
 
 
+## Status line while a random match fills up, e.g. "Searching for players: 2 of 4 found...".
+static func searching_text(room: Dictionary) -> String:
+	var seats: Array = room.get("players", [])
+	var found := seats.filter(func(p: Variant) -> bool: return p != null).size()
+	return "Searching for players: %d of %d found. The match starts when everyone is here." % [found, int(room.get("player_count", seats.size()))]
+
+
 ## Players type the server address only when this build has none built in,
 ## or they already chose a different one.
 static func shows_server_field(current: String, built_in: String) -> bool:
@@ -375,7 +382,9 @@ func _on_message(message: Dictionary) -> void:
 			var room: Dictionary = message.get("room", {})
 			if not room.is_empty() and room.get("tournament_id") == null:
 				_show_room(room)
-			if kind == "MATCHMAKING_STATUS" and str(message.get("status", "")) == "SEARCHING":
+			if bool(room.get("quick", false)) and str(room.get("status", "")) == "LOBBY":
+				_status.text = searching_text(room)
+			elif kind == "MATCHMAKING_STATUS" and str(message.get("status", "")) == "SEARCHING":
 				_status.text = "Searching for players... The match starts when the room is full."
 		"LEFT_ROOM", "ROOM_CLOSED":
 			_room_card.visible = false

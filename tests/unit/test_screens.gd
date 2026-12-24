@@ -473,3 +473,16 @@ func test_android_builds_may_use_the_internet() -> void:
 		android += 1
 		assert_true(bool(cfg.get_value(section + ".options", "permissions/internet", false)), "%s asks for internet access" % cfg.get_value(section, "name", section))
 	assert_true(android >= 2, "found the Android presets")
+
+
+func test_reconnect_waits_grow_and_never_stop() -> void:
+	var service: GDScript = load("res://scripts/net/online_service.gd")
+	assert_eq(service.retry_delay_ms(1), 1000, "first retry after a second")
+	assert_eq(service.retry_delay_ms(3), 4000)
+	assert_eq(service.retry_delay_ms(50), 15000, "later retries every 15 seconds")
+
+
+func test_random_search_shows_players_found() -> void:
+	var screen: GDScript = load("res://scripts/ui/screens/online_screen.gd")
+	var text: String = screen.searching_text({"player_count": 4, "players": [{"player_id": "a"}, {"player_id": "b"}, null, null]})
+	assert_true(text.begins_with("Searching for players: 2 of 4 found"), text)
