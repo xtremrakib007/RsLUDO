@@ -30,6 +30,8 @@ var _timer_label: Label
 ## Countdown ring around the dice (online only).
 var _timer_ring: Control
 var _connection_note := ""
+## Online only: chat, emoji reactions and voice chat with the other players.
+var chat: MatchChat
 
 
 func build() -> void:
@@ -72,8 +74,15 @@ func build() -> void:
 		_timer_ring.offset_right = 10
 		_timer_ring.offset_bottom = 10
 		_dice_button.add_child(_timer_ring)
+		chat = MatchChat.new()
+		chat.anchor_for_seat = func(seat: int) -> Control: return _panels.get(seat)
+		_hint_label.get_parent().get_parent().add_child(chat.make_button_row())
 
 	_finish_setup()
+	if chat != null:
+		# Above the board and dice, below the menu.
+		add_child(chat)
+		move_child(chat, _pause_layer.get_index())
 	resized.connect(_fit_board)
 	_fit_board()
 	call_deferred("_restore_board_size")
@@ -104,6 +113,13 @@ func _restore_board_size() -> void:
 
 func _pausable() -> Node:
 	return board
+
+
+func handle_back() -> void:
+	# The back button closes the chat first.
+	if chat != null and chat.close_panel():
+		return
+	super.handle_back()
 
 
 # --- Turn flow ----------------------------------------------------------
@@ -341,6 +357,8 @@ func _on_online_message(message: Dictionary) -> void:
 	if not _online: return
 	var kind := str(message.get("type", ""))
 	if kind == "ERROR":
+		if chat != null and chat.handles_error(message):
+			return
 		if str(message.get("reason", "")) in STALE_ACTION_ERRORS:
 			# The timer played this step a moment before the tap arrived: just catch up.
 			OnlineService.request_resync()

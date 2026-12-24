@@ -1,0 +1,314 @@
+class_name VoiceChat
+extends Node
+## Voice chat for an online match. Microphone audio is captured on a muted bus,
+## turned into 16 kHz ADPCM (VoiceCodec) and sent to the game server in quarter
+## second pieces, only while the player is actually talking. Other players'
+## voices play through one AudioStreamGenerator each.
+##
+## The microphone is opened only when the player turns their mic on; on Android
+## that is when the app asks for the microphone permission.
+
+signal state_changed(listening: bool, mic: bool)
+## The microphone could not be used (permission refused).
+signal mic_unavailable(reason: String)
+## Someone started or stopped talking (player id; the local player is "me").
+signal speaking_changed(player_id: String, speaking: bool)
+
+const MIC_BUS := "RsVoiceMic"
+const FRAME_SAMPLES := 4000 # 0.25 s at 16 kHz
+## Below this loudness a piece counts as silence and is not sent.
+const VOICE_THRESHOLD := 0.012
+## Pieces still sent after the voice drops below the threshold, so words are not cut.
+const HANGOVER_FRAMES := 3
+## Silence put in front of each new burst of someone's voice, to absorb network jitter.
+const JITTER_PAD_SEC := 0.15
+const ANDROID_MIC := "android.permission.RECORD_AUDIO"
+
+## Sends one request to the server (a Dictionary). Set by the owner.
+var send_request: Callable
+var listening := false
+var mic := false
+## player id -> true for players this player muted.
+var muted: Dictionary = {}
+
+var _mic_player: AudioStreamPlayer
+var _capture: AudioEffectCapture
+var _downsampler: VoiceCodec.Downsampler
+var _pending := PackedFloat32Array()
+var _previous := PackedFloat32Array()
+var _hangover := 0
+var _seq := 0
+var _local_speaking := false
+var _waiting_permission := false
+## player id -> { "player": AudioStreamPlayer, "playback": AudioStreamGeneratorPlayback, "until_ms": int }
+var _speakers: Dictionary = {}
+## Phones play voices through the loudspeaker without echo cancellation, so while
+## someone else is heard the microphone is not sent (no echo loop). Browsers
+## cancel echo themselves.
+var half_duplex := not OS.has_feature("web")
+
+
+func _exit_tree() -> void:
+	_stop_mic()
+	for id in _speakers:
+		var entry: Dictionary = _speakers[id]
+		if is_instance_valid(entry.player):
+			entry.player.queue_free()
+	_speakers.clear()
+
+
+# --- Controls --------------------------------------------------------------
+
+## Hear other players (no microphone needed).
+func set_listening(value: bool) -> void:
+	if value == listening and (value or not mic):
+		return
+	listening = value
+	if not value:
+		mic = false
+		_stop_mic()
+		_clear_speakers()
+	_announce()
+
+
+## Send this player's voice. Turning the mic on also turns listening on.
+func set_mic(value: bool) -> void:
+	if value == mic:
+		return
+	if value:
+		listening = true
+		mic = true
+		_start_mic()
+	else:
+		mic = false
+		_stop_mic()
+	_announce()
+
+
+func set_muted(player_id: String, value: bool) -> void:
+	if value:
+		muted[player_id] = true
+		if _speakers.has(player_id):
+			var entry: Dictionary = _speakers[player_id]
+			entry.player.stop()
+			entry.until_ms = 0
+			speaking_changed.emit(player_id, false)
+	else:
+		muted.erase(player_id)
+
+
+func is_speaking(player_id: String) -> bool:
+	if player_id == "me":
+		return _local_speaking
+	return _speakers.has(player_id) and Time.get_ticks_msec() < int(_speakers[player_id].until_ms)
+
+
+func _announce() -> void:
+	if send_request.is_valid():
+		send_request.call({"type": "VOICE_STATE", "listening": listening, "mic": mic})
+	state_changed.emit(listening, mic)
+
+
+# --- Microphone ------------------------------------------------------------
+
+func _start_mic() -> void:
+	if OS.get_name() == "Android" and not OS.get_granted_permissions().has(ANDROID_MIC):
+		var tree := get_tree()
+		if tree != null and not tree.on_request_permissions_result.is_connected(_on_permission_result):
+			tree.on_request_permissions_result.connect(_on_permission_result)
+		_waiting_permission = true
+		if not OS.request_permission("RECORD_AUDIO"):
+			return # The system dialog is open; continues in _on_permission_result.
+		_waiting_permission = false
+	_open_microphone()
+
+
+func _on_permission_result(permission: String, granted: bool) -> void:
+	if not _waiting_permission or not permission.ends_with("RECORD_AUDIO"):
+		return
+	_waiting_permission = false
+	if granted and mic:
+		_open_microphone()
+	elif not granted:
+		mic = false
+		_announce()
+		mic_unavailable.emit("Allow the microphone for RS Ludo in your phone's settings to talk.")
+
+
+func _open_microphone() -> void:
+	if _mic_player != null:
+		return
+	if not ProjectSettings.get_setting("audio/driver/enable_input", false):
+		mic_unavailable.emit("Voice input is not available in this build.")
+		return
+	var bus := _ensure_mic_bus()
+	_capture = AudioServer.get_bus_effect(bus, 0) as AudioEffectCapture
+	_capture.clear_buffer()
+	_downsampler = VoiceCodec.Downsampler.new(AudioServer.get_mix_rate(), VoiceCodec.RATE)
+	_pending = PackedFloat32Array()
+	_previous = PackedFloat32Array()
+	_hangover = 0
+	_mic_player = AudioStreamPlayer.new()
+	_mic_player.stream = AudioStreamMicrophone.new()
+	_mic_player.bus = MIC_BUS
+	add_child(_mic_player)
+	_mic_player.play()
+
+
+func _stop_mic() -> void:
+	_waiting_permission = false
+	if _mic_player != null:
+		_mic_player.stop()
+		_mic_player.queue_free()
+		_mic_player = null
+	_capture = null
+	_set_local_speaking(false)
+
+
+## A muted bus with a capture effect: the microphone is recorded, never played back.
+static func _ensure_mic_bus() -> int:
+	var bus := AudioServer.get_bus_index(MIC_BUS)
+	if bus < 0:
+		AudioServer.add_bus()
+		bus = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(bus, MIC_BUS)
+		var capture := AudioEffectCapture.new()
+		capture.buffer_length = 0.5
+		AudioServer.add_bus_effect(bus, capture, 0)
+	AudioServer.set_bus_mute(bus, true)
+	return bus
+
+
+func _process(_delta: float) -> void:
+	if _capture != null and mic:
+		var available := _capture.get_frames_available()
+		if available > 0:
+			feed_microphone(_capture.get_buffer(available))
+	for id in _speakers:
+		var entry: Dictionary = _speakers[id]
+		var speaking := Time.get_ticks_msec() < int(entry.until_ms)
+		if bool(entry.get("speaking", false)) != speaking:
+			entry["speaking"] = speaking
+			speaking_changed.emit(id, speaking)
+
+
+## Microphone audio (stereo frames at the mix rate). Public so tests can feed it.
+func feed_microphone(frames: PackedVector2Array) -> void:
+	if _downsampler == null:
+		_downsampler = VoiceCodec.Downsampler.new(AudioServer.get_mix_rate(), VoiceCodec.RATE)
+	_pending.append_array(_downsampler.push(frames))
+	while _pending.size() >= FRAME_SAMPLES:
+		var piece := _pending.slice(0, FRAME_SAMPLES)
+		_pending = _pending.slice(FRAME_SAMPLES)
+		_handle_piece(piece)
+
+
+func _handle_piece(piece: PackedFloat32Array) -> void:
+	if half_duplex and _anyone_speaking():
+		_hangover = 0
+		_previous = PackedFloat32Array()
+		_set_local_speaking(false)
+		return
+	var loud := VoiceCodec.rms(piece) >= VOICE_THRESHOLD
+	if loud:
+		# Start of a burst: send the quiet piece before it too, so the first word is whole.
+		if _hangover == 0 and not _previous.is_empty():
+			_send_piece(_previous)
+		_hangover = HANGOVER_FRAMES
+		_send_piece(piece)
+	elif _hangover > 0:
+		_hangover -= 1
+		_send_piece(piece)
+	_set_local_speaking(_hangover > 0)
+	_previous = piece if _hangover == 0 else PackedFloat32Array()
+
+
+func _send_piece(piece: PackedFloat32Array) -> void:
+	if not send_request.is_valid():
+		return
+	_seq += 1
+	send_request.call({"type": "VOICE_DATA", "seq": _seq, "data": Marshalls.raw_to_base64(VoiceCodec.encode(piece))})
+
+
+func _set_local_speaking(value: bool) -> void:
+	if value != _local_speaking:
+		_local_speaking = value
+		speaking_changed.emit("me", value)
+
+
+func _anyone_speaking() -> bool:
+	var now := Time.get_ticks_msec()
+	for id in _speakers:
+		if now < int(_speakers[id].until_ms) + 200:
+			return true
+	return false
+
+
+# --- Other players ---------------------------------------------------------
+
+## Handles a VOICE_DATA message from the server.
+func receive(message: Dictionary) -> void:
+	var id := str(message.get("player_id", ""))
+	if not listening or id.is_empty() or muted.has(id):
+		return
+	var samples := VoiceCodec.decode(Marshalls.base64_to_raw(str(message.get("data", ""))))
+	if samples.is_empty():
+		return
+	var entry := _speaker(id)
+	var playback: AudioStreamGeneratorPlayback = entry.playback
+	var now := Time.get_ticks_msec()
+	var frames := PackedVector2Array()
+	if now >= int(entry.until_ms):
+		# A new burst: a little silence first, so late pieces do not cause gaps.
+		var pad := int(JITTER_PAD_SEC * VoiceCodec.RATE)
+		frames.resize(pad)
+		entry.until_ms = now + int(JITTER_PAD_SEC * 1000.0)
+	var start := frames.size()
+	frames.resize(start + samples.size())
+	for i in samples.size():
+		frames[start + i] = Vector2(samples[i], samples[i])
+	if playback != null:
+		var room := playback.get_frames_available()
+		if frames.size() > room:
+			frames = frames.slice(frames.size() - room) # Far behind: drop the oldest audio.
+		playback.push_buffer(frames)
+	entry.until_ms = int(entry.until_ms) + int(samples.size() * 1000.0 / VoiceCodec.RATE)
+
+
+func _speaker(id: String) -> Dictionary:
+	if _speakers.has(id):
+		var known: Dictionary = _speakers[id]
+		if not known.player.playing:
+			known.player.play()
+			known.playback = known.player.get_stream_playback()
+		return known
+	var generator := AudioStreamGenerator.new()
+	generator.mix_rate = VoiceCodec.RATE
+	generator.buffer_length = 1.5
+	var player := AudioStreamPlayer.new()
+	player.stream = generator
+	add_child(player)
+	player.play()
+	var entry := {"player": player, "playback": player.get_stream_playback(), "until_ms": 0, "speaking": false}
+	_speakers[id] = entry
+	return entry
+
+
+## Players whose voice is currently set up for playback.
+func speaker_ids() -> Array:
+	return _speakers.keys()
+
+
+## A player left the match or turned voice off.
+func forget_speaker(id: String) -> void:
+	if not _speakers.has(id):
+		return
+	var entry: Dictionary = _speakers[id]
+	entry.player.queue_free()
+	_speakers.erase(id)
+	speaking_changed.emit(id, false)
+
+
+func _clear_speakers() -> void:
+	for id in _speakers.keys():
+		forget_speaker(id)

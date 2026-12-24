@@ -60,6 +60,7 @@ The live deployment is `https://rsludo-online.xtremrakib.workers.dev`. Then poin
 - `firebase-web-config.json` — the Firebase web app config (public values, safe to commit).
 - `src/accounts.js` — email/password accounts (scrypt hashes) and sign-in sessions (only SHA-256 token hashes stored).
 - `src/tournaments.js` — single-elimination bracket logic (random seeding, byes, advancement).
+- `src/chat.js` — in-match text chat (filtered), emoji reactions and voice chat relay.
 - `src/game_server.js` — sessions, presence, rooms, matches, turn timers, tournament orchestration.
 - `src/index.js` — HTTP + WebSocket wiring, `/health` and the admin API.
 
@@ -82,6 +83,8 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 **Rooms and matches:** `CREATE_ROOM`, `JOIN_ROOM`, `QUICK_MATCH` (starts automatically when full), `SET_READY`, `START_MATCH`, `ROLL_REQUEST`, `MOVE_REQUEST`, `RESYNC_REQUEST`, `LEAVE_ROOM` / `FORFEIT` (leaving a running match forfeits the seat), `REMATCH` (reopens a finished casual room).
 
 **Cloud save (signed-in players):** `CLOUD_LOAD` → `CLOUD_DATA {save}`; `CLOUD_SAVE {save:{match?, profile?}}` → `CLOUD_SAVED`. `match` is the player's unfinished offline match and `profile` their offline stats and history, each with the app's `saved_at` time; a slot set to `null` is cleared. At most 12 KB per account. The app uploads after each turn (at most every few seconds) and keeps whichever copy is newer, so a game started on one phone can be continued on another.
+
+**Chat and voice (players in the same room):** `CHAT_SEND {text}` → everyone in the room gets `CHAT {message:{id, player_id, seat, display_name, text, at}}`. Text is cut to 120 characters; control characters and links are removed and common swear words are replaced by asterisks; at most 6 messages per 15 seconds (`CHAT_TOO_FAST`). `EMOTE {emote}` (one of `laugh love wow cry angry cool heart fire star thumbs_up`) → `EMOTE {player_id, seat, emote}`. `CHAT_HISTORY` → the room's last 30 messages and its `VOICE_STATE`. `VOICE_STATE {listening, mic}` → `VOICE_STATE {players:[{player_id, seat, listening, mic}]}` to the room. `VOICE_DATA {seq, data}` carries a quarter second of 16 kHz IMA ADPCM audio in base64 (the app sends it only while the player talks); it is relayed to room members who are listening, never stored, and limited per player (excess frames are dropped). Muting is done in the app. Chat history is kept in memory only.
 
 **Tournaments:** `TOURNAMENT_LIST`, `TOURNAMENT_DETAIL {tournament_id}`, `TOURNAMENT_REGISTER`, `TOURNAMENT_WITHDRAW` → `TOURNAMENT_UPDATE`. Entering requires a signed-in account; a registered player cannot join casual rooms until they withdraw or are eliminated.
 
@@ -129,7 +132,7 @@ curl -X POST https://HOST/admin/tournaments/ID/cancel -H "Authorization: Bearer 
 - Classic Ludo, 2, 3 or 4 players (3 players sit Red, Green, Yellow). Tournaments use 2-player matches.
 - Sign-in is email and password, or Firebase Authentication (Google by default; Facebook, Microsoft and phone once enabled). Password reset by email needs an email-sending provider and is not included yet.
 - One server process with JSON storage (rooms and matches survive restarts). Use a transactional database and shared pub/sub before running several instances.
-- No entry fees, prizes, chat, voice, spectators or Snakes & Ladders online.
+- No entry fees, prizes, spectators or Snakes & Ladders online. Chat and voice are for players in the same room only; there is no reporting or blocking across matches yet.
 
 Do not enable paid tournaments until the separate legal, store-policy, payment-provider and admin approval gates in `docs/ONLINE_TOURNAMENT_PRD.md` are met.
 

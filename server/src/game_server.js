@@ -7,6 +7,7 @@ const rules = require("./rules");
 const T = require("./tournaments");
 const { AccountService } = require("./accounts");
 const { providerName } = require("./firebase");
+const { createMatchChat } = require("./chat");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
@@ -17,7 +18,7 @@ const RATE_WINDOWS = {
   HELLO: [60, 60_000], CREATE_ROOM: [10, 10 * 60_000], JOIN_ROOM: [20, 60_000], QUICK_MATCH: [20, 60_000],
   REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
   PING: [20, 60_000],
-  INVITE_PLAYER: [10, 60_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
+  INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
   DEFAULT: [40, 10_000],
 };
 const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN"]);
@@ -42,6 +43,8 @@ const ERROR_TEXT = {
   NOT_YOUR_TURN: "It is not your turn.",
   MATCH_NOT_ACTIVE: "There is no match in progress.",
   ILLEGAL_MOVE: "That pawn cannot move.",
+  CHAT_TOO_FAST: "You are sending messages too fast. Wait a moment.",
+  UNKNOWN_EMOTE: "That reaction is not available.",
   PLAYER_OFFLINE: "That player is no longer online.",
   PLAYER_BUSY: "That player is already in a room.",
   ROOM_FULL: "Your room has no free seats.",
@@ -543,7 +546,8 @@ function createGameServer(options = {}) {
     if (rateLimits) {
       const who = ws.player && !IP_LIMITED.has(msg.type) ? "player:" + ws.player.id : "ip:" + ip;
       if (!consumeRateLimit(ip + ":ALL", 1200, 10_000)) return fail(ws, "RATE_LIMITED");
-      if (ws.player && !consumeRateLimit("player:" + ws.player.id + ":ALL", 120, 10_000)) return fail(ws, "RATE_LIMITED");
+      // Voice frames are limited per player in chat.js, so they do not use up the shared budget.
+      if (ws.player && msg.type !== "VOICE_DATA" && !consumeRateLimit("player:" + ws.player.id + ":ALL", 120, 10_000)) return fail(ws, "RATE_LIMITED");
       const [limit, windowMs] = RATE_WINDOWS[msg.type] || RATE_WINDOWS.DEFAULT;
       if (!consumeRateLimit(who + ":" + msg.type, limit, windowMs)) return fail(ws, "RATE_LIMITED", { request: msg.type });
     }
@@ -843,6 +847,10 @@ function createGameServer(options = {}) {
   };
 
   /** Applies a completed browser sign-in (or its error) to the waiting connection. */
+  // Text chat, emoji reactions and voice chat between players in the same room.
+  const chat = createMatchChat({ rooms, players, findMember, sendTo, send, clock });
+  Object.assign(COMMANDS, chat.commands);
+
   function finishSocialSignIn(ws, session, result) {
     if (result.error) { fail(ws, result.error, { request: "SOCIAL_SIGN_IN" }); return; }
     const account = accounts.get(result.account_id);
@@ -932,6 +940,7 @@ function createGameServer(options = {}) {
         if (!p || p.ws !== ws) return;
         p.connected = false;
         p.disconnected_at = clock();
+        if (p.room_id) chat.playerGone(p, p.room_id);
         const room = rooms.get(p.room_id);
         if (room) {
           const m = findMember(room, p.id);

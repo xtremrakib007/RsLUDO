@@ -490,6 +490,11 @@ static func error_text(message: Dictionary) -> String:
 	return str(message.get("message", "Online request failed."))
 
 
+## Sends a request that has no helper here (used by the match chat and voice chat).
+func send_request(message: Dictionary) -> void:
+	_send(message)
+
+
 func _action_id() -> String:
 	return Crypto.new().generate_random_bytes(16).hex_encode()
 
