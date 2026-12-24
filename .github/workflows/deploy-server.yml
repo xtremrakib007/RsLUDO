@@ -1,0 +1,85 @@
+name: Deploy online server
+
+# Updates the online server on Cloudflare (server/cloudflare, worker "rsludo-online")
+# whenever server code reaches main, and on demand from the Actions tab.
+#
+# Needs the repository secret CLOUDFLARE_API_TOKEN: a Cloudflare API token made from
+# the "Edit Cloudflare Workers" template (Cloudflare > My Profile > API Tokens).
+# CLOUDFLARE_ACCOUNT_ID is only needed when that token can reach more than one
+# Cloudflare account. Without the token this workflow skips the deploy and says so.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/src/**"
+      - "server/cloudflare/**"
+      - "server/firebase-web-config.json"
+      - ".github/workflows/deploy-server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-online-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SERVER_URL: https://rsludo-online.xtremrakib.workers.dev
+    steps:
+      - name: Check for the Cloudflare token
+        id: token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice title=Online server not deployed::Add the CLOUDFLARE_API_TOKEN repository secret (Settings > Secrets and variables > Actions) to deploy the online server automatically."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out repository
+        if: steps.token.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        if: steps.token.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the server before deploying
+        if: steps.token.outputs.ready == 'true'
+        working-directory: server
+        run: |
+          npm install
+          npm test
+      - name: Install Wrangler
+        if: steps.token.outputs.ready == 'true'
+        working-directory: server/cloudflare
+        run: npm ci
+      - name: Deploy
+        if: steps.token.outputs.ready == 'true'
+        working-directory: server/cloudflare
+        run: |
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
+          npx wrangler deploy --var "RSLUDO_BUILD:${GITHUB_SHA::7}"
+      - name: Check the live server runs this commit
+        if: steps.token.outputs.ready == 'true'
+        run: |
+          want="${GITHUB_SHA::7}"
+          for i in $(seq 1 20); do
+            body=$(curl -sf "$SERVER_URL/health" || true)
+            echo "$body"
+            if echo "$body" | grep -q "\"build\":\"$want\""; then
+              echo "Live server is running $want."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::The server did not report build $want after the deploy."
+          exit 1

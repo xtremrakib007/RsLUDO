@@ -50,7 +50,9 @@ npx wrangler login        # once
 npx wrangler deploy       # prints https://rsludo-online.<your-subdomain>.workers.dev
 ```
 
-The live deployment is `https://rsludo-online.xtremrakib.workers.dev`. Then point the app at `wss://rsludo-online.<your-subdomain>.workers.dev` (the `RSLUDO_SERVER_URL` repository variable, or `rsludo/online/server_url` in `project.godot`) and add `rsludo-online.<your-subdomain>.workers.dev` to Firebase Authentication → Settings → Authorized domains. Optional settings: `RSLUDO_ADMIN_KEY` (`npx wrangler secret put RSLUDO_ADMIN_KEY`), `RSLUDO_PUBLIC_URL`, `RSLUDO_ROLL_SECONDS`, `RSLUDO_MOVE_SECONDS`, `RSLUDO_SIGN_IN_PROVIDERS`, `FIREBASE_WEB_CONFIG`.
+The live deployment is `https://rsludo-online.xtremrakib.workers.dev`. **Automatic deploys:** `.github/workflows/deploy-server.yml` runs `wrangler deploy` whenever server code reaches `main` (and from the Actions tab with **Run workflow**). It needs the repository secret `CLOUDFLARE_API_TOKEN`, made in Cloudflare (My Profile → API Tokens) from the **Edit Cloudflare Workers** template; add `CLOUDFLARE_ACCOUNT_ID` too only if the token can reach more than one Cloudflare account. Without the token the workflow skips the deploy with a notice. After a deploy, `/health` reports the commit in `build`.
+
+Then point the app at `wss://rsludo-online.<your-subdomain>.workers.dev` (the `RSLUDO_SERVER_URL` repository variable, or `rsludo/online/server_url` in `project.godot`) and add `rsludo-online.<your-subdomain>.workers.dev` to Firebase Authentication → Settings → Authorized domains. Optional settings: `RSLUDO_ADMIN_KEY` (`npx wrangler secret put RSLUDO_ADMIN_KEY`), `RSLUDO_PUBLIC_URL`, `RSLUDO_ROLL_SECONDS`, `RSLUDO_MOVE_SECONDS`, `RSLUDO_SIGN_IN_PROVIDERS`, `FIREBASE_WEB_CONFIG`.
 
 ## Code layout
 

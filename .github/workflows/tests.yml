@@ -107,6 +107,12 @@ jobs:
       - name: Test authoritative online rules
         working-directory: server
         run: npm test
+      - name: Check the Cloudflare server bundles
+        working-directory: server/cloudflare
+        # Builds the worker exactly as a deploy would, without deploying it.
+        run: |
+          npm ci
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-dist"
 
   online-end-to-end:
     name: Online end-to-end (app clients and server)

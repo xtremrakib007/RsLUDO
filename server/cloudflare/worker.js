@@ -56,6 +56,7 @@ export class GameHub extends DurableObject {
       adminKey: env.RSLUDO_ADMIN_KEY || "",
       signInTemplate,
       uptimeSeconds: () => Math.floor((Date.now() - this.started) / 1000),
+      build: env.RSLUDO_BUILD || null,
     });
     return this.game;
   }
