@@ -24,6 +24,7 @@ func summary() -> PackedStringArray:
 	if exact_finish:
 		lines.append("Exact roll needed to reach 100")
 	lines.append("First to reach 100 wins")
+	lines.append("With 3 or 4 players, play goes on for 2nd and 3rd")
 	return lines
 
 

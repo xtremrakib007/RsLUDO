@@ -220,8 +220,14 @@ func record_completed_match() -> void:
 	for key in Rewards.match_stats(match_config.mode_id, match_config.team_mode, last_match_online, won):
 		stats[key] = int(stats.get(key, 0)) + 1
 		_count_event(key)
+	# Your finishing place, kept when the result is clearly yours (online, or you
+	# against bots); 0 in pass and play and Team Up.
+	var place := 0
+	if not match_config.team_mode and you >= 0 and (last_match_online or match_config.human_count() == 1):
+		place = last_ranking.find(you) + 1
 	match_history.push_front({
 		"winner": winner_name,
+		"place": place,
 		"mode": mode.title if mode != null else match_config.mode_id,
 		"players": match_config.player_count(),
 		"date": Time.get_datetime_string_from_system(),

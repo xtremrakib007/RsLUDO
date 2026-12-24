@@ -2,6 +2,8 @@ extends BaseScreen
 ## Match result: winner, finishing places, play again or go home.
 
 const PLACES := ["1st", "2nd", "3rd", "4th"]
+## Gold, silver and bronze for the first three places.
+const MEDAL_COLORS := [Color("ffd65a"), Color("d7dee8"), Color("e09a5c")]
 
 
 func build() -> void:
@@ -23,6 +25,9 @@ func build() -> void:
 	content.add_child(hero)
 	var winning_title := ("TEAM %s WINS!" % ("A" if config.team_for_seat(winner.seat) == 0 else "B")) if config.team_mode else ("%s wins!" % winner.display_name)
 	content.add_child(UIKit.title(winning_title, 60, winner.color().lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
+	var your_place := _your_place(config, ranking)
+	if your_place > 1:
+		content.add_child(UIKit.title("You finished %s" % PLACES[your_place - 1], 34, MEDAL_COLORS[your_place - 1] if your_place <= 3 else Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var mode := ModeRegistry.get_mode(config.mode_id)
 	content.add_child(UIKit.label(mode.title, 28, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
@@ -33,7 +38,7 @@ func build() -> void:
 		var player := config.player_at_seat(ranking[i])
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 16)
-		var place := UIKit.title(PLACES[i], 30, Palette.ACCENT if i == 0 else Palette.TEXT_MUTED)
+		var place := UIKit.title(PLACES[i], 30, MEDAL_COLORS[i] if i < MEDAL_COLORS.size() and not config.team_mode else (Palette.ACCENT if i == 0 else Palette.TEXT_MUTED))
 		place.custom_minimum_size = Vector2(80, 0)
 		row.add_child(place)
 		row.add_child(UIKit.color_dot(player.color(), 34))
@@ -46,6 +51,16 @@ func build() -> void:
 	content.add_child(UIKit.spacer())
 	_add_buttons(true)
 	_celebrate(preview)
+
+
+## Your place (1 for 1st) when the result is clearly yours: online, or offline
+## with one person against bots. 0 in pass and play and Team Up.
+static func _your_place(config: MatchConfig, ranking: Array[int]) -> int:
+	if config.team_mode or config.owner_seat < 0:
+		return 0
+	if not AppState.last_match_online and config.human_count() != 1:
+		return 0
+	return ranking.find(config.owner_seat) + 1
 
 
 func _add_buttons(can_replay: bool) -> void:

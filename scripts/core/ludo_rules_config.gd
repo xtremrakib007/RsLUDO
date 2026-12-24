@@ -99,7 +99,7 @@ func summary() -> PackedStringArray:
 	if blocks_enabled:
 		lines.append("Two pawns of one colour block the way")
 	if play_until_one_left:
-		lines.append("Play on until every place is decided")
+		lines.append("With 3 or 4 players, play goes on for 2nd and 3rd")
 	else:
 		lines.append("First player with all four pawns home wins")
 	return lines

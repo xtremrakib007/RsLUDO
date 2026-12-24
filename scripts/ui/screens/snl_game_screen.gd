@@ -86,7 +86,7 @@ func _maybe_bot_roll() -> void:
 	if snl_match.state.phase == SnlState.Phase.AWAITING_ROLL and _config.is_bot(snl_match.state.current_seat()):
 		_busy = true
 		_hint_label.text = "Bot is thinking..."
-		await _wait(_bot_rng.randf_range(0.55, 1.0))
+		await _wait(_bot_pause(_bot_rng.randf_range(0.55, 1.0)))
 		_busy = false
 		_roll_turn()
 	else:
@@ -134,6 +134,10 @@ func _refresh_ui() -> void:
 		AppState.save_match(MatchSave.capture(_config, state))
 	_refresh_panels(state.current_seat(), state.phase == SnlState.Phase.GAME_OVER)
 	_hint_label.text = "Match over" if state.phase == SnlState.Phase.GAME_OVER else ("Bot is thinking..." if _config.is_bot(state.current_seat()) else "Tap the dice to roll")
+
+
+func _finish_place(seat: int) -> int:
+	return snl_match.state.finish_order.find(seat) + 1
 
 
 func _panel_status(seat: int) -> String:

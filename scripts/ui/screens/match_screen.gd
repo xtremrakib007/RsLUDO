@@ -207,12 +207,39 @@ func _refresh_panels(current_seat: int, game_over: bool) -> void:
 	for seat in _panels:
 		var panel: PanelContainer = _panels[seat]
 		panel.add_theme_stylebox_override("panel", UIKit.glass_style(20, 8))
-		(_status_labels[seat] as Label).text = _panel_status(seat)
+		var place := _finish_place(seat)
+		(_status_labels[seat] as Label).text = ("%s place" % place_name(place)) if place > 0 else _panel_status(seat)
 
 
 ## Second line of a player panel. Override per game.
 func _panel_status(_seat: int) -> String:
 	return ""
+
+
+## The place a player has already finished in (1 for 1st), or 0 while they are still racing.
+## Override per game.
+func _finish_place(_seat: int) -> int:
+	return 0
+
+
+## True once every player still racing is a bot (offline). The bots then play faster,
+## so nobody waits long for the last places to be decided.
+func _only_bots_racing() -> bool:
+	if _is_online() or _config == null:
+		return false
+	var racing := 0
+	for seat in _config.seats():
+		if _finish_place(seat) > 0:
+			continue
+		racing += 1
+		if not _config.is_bot(seat):
+			return false
+	return racing > 0
+
+
+## A bot's thinking pause, shorter once only bots are left racing.
+func _bot_pause(seconds: float) -> float:
+	return seconds * 0.4 if _only_bots_racing() else seconds
 
 
 func _name(seat: int) -> String:
@@ -359,6 +386,11 @@ func _is_online() -> bool:
 	return false
 
 
+## Your finished place in an online match (1 for 1st), or 0. Overridden online.
+func _local_finish_place() -> int:
+	return 0
+
+
 func _finish_match(ranking: Array[int]) -> void:
 	AppState.last_ranking = ranking
 	AppState.last_match_pending = true
@@ -401,11 +433,16 @@ func _build_pause_menu() -> void:
 	if _is_online():
 		# Online matches keep running on the server; the menu only offers leaving.
 		box.add_child(UIKit.title("Online match", 46, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-		box.add_child(UIKit.label("The match keeps going while this menu is open. Leaving forfeits your seat.", 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
-		var back := UIKit.button("Back to Game")
+		var finished := _local_finish_place()
+		if finished > 0:
+			# You already have your place; the others play on for the next places.
+			box.add_child(UIKit.label("You finished %s. The others are still playing for the next places. Watch, or leave now: your place is kept." % place_name(finished), 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+		else:
+			box.add_child(UIKit.label("The match keeps going while this menu is open. Leaving forfeits your seat.", 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+		var back := UIKit.button("Watch the Game" if finished > 0 else "Back to Game")
 		back.pressed.connect(_toggle_pause)
 		box.add_child(back)
-		var leave := UIKit.button("Forfeit and Leave", UIKit.ButtonKind.GHOST)
+		var leave := UIKit.button("Leave (place kept)" if finished > 0 else "Forfeit and Leave", UIKit.ButtonKind.GHOST)
 		leave.pressed.connect(_forfeit_online)
 		box.add_child(leave)
 		return
@@ -445,6 +482,10 @@ func _toggle_pause() -> void:
 
 
 func handle_back() -> void:
+	if _pause_layer != null and _is_online() and not _pause_layer.visible:
+		# Rebuilt each time: the online menu changes once you have finished.
+		_pause_layer.queue_free()
+		_pause_layer = null
 	if _pause_layer == null:
 		_build_pause_menu()
 	_toggle_pause()
