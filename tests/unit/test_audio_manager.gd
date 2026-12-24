@@ -46,3 +46,38 @@ func test_sniper_shot_has_a_loud_crack_and_an_echo_tail() -> void:
 		echo_peak = maxi(echo_peak, absi(stream.data.decode_s16(i * 2)))
 	assert_true(start_peak > 20000, "sharp, loud crack at the start")
 	assert_true(echo_peak > 1500 and echo_peak < start_peak, "a quieter echo follows")
+
+
+func test_effects_are_loud_but_never_clip() -> void:
+	var effects := ["ui", "dice_land", "step", "step_land", "home", "ladder", "snake", "win", "capture_start", "capture_hit", "capture_bonk"]
+	for effect in effects:
+		var stream: AudioStreamWAV = AudioManager._build_stream(effect)
+		var peak := 0
+		for i in stream.data.size() / 2:
+			peak = maxi(peak, absi(stream.data.decode_s16(i * 2)))
+		assert_true(peak > int(0.9 * 32767.0), "%s plays near full level" % effect)
+		assert_true(peak < 32767, "%s stays below clipping" % effect)
+
+
+func test_dice_roll_loop_is_louder_without_clipping() -> void:
+	var stream: AudioStreamWAV = AudioManager._build_dice_roll_loop()
+	var peak := 0
+	for i in stream.data.size() / 2:
+		peak = maxi(peak, absi(stream.data.decode_s16(i * 2)))
+	assert_true(peak > 20000, "rolling dice are clearly audible")
+	assert_true(peak < 32767, "rolling dice stay below clipping")
+
+
+func test_master_bus_has_a_limiter_against_overlapping_sounds() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	var limiters := 0
+	for i in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, i) is AudioEffectHardLimiter:
+			limiters += 1
+	assert_eq(limiters, 1, "one limiter guards the master bus")
+	AudioManager._ensure_master_limiter()
+	assert_eq(AudioServer.get_bus_effect_count(bus), limiters, "adding the limiter again does not stack another one")
+
+
+func test_default_volume_is_full() -> void:
+	assert_true(absf(AudioManager.DEFAULT_SFX_VOLUME - 1.0) < 0.001, "new players start at full sound volume")

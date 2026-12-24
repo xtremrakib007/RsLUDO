@@ -5,8 +5,19 @@ extends Node
 const SAMPLE_RATE := 22050
 const SETTINGS_PATH := "user://audio.cfg"
 
+const DEFAULT_SFX_VOLUME := 1.0
+## Peak level every synthesized sound is normalized to (just under full scale).
+const PEAK_LEVEL := 0.97
+## Soft saturation drive: lifts the quieter body of each sound so it is heard
+## better on phone speakers, without raising the peak or hard clipping.
+const LOUDNESS_DRIVE := 1.2
+## Share of the master level used by the dice rolling loop (it plays under other sounds).
+const DICE_ROLL_LEVEL := 0.75
+## Ceiling of the master limiter that stops overlapping sounds from clipping.
+const LIMITER_CEILING_DB := -0.5
+
 var sfx_enabled := true
-var sfx_volume := 0.85
+var sfx_volume := DEFAULT_SFX_VOLUME
 const MAX_AUDIO_VOICES := 8
 ## Capture sounds made with layered noise, filters and decaying tones (see _build_realistic_stream).
 const REALISTIC_EFFECTS := ["capture_start", "capture_sniper", "capture_bolt", "capture_hit", "capture_kick", "capture_whoosh", "capture_slash", "capture_bonk", "capture_fall"]
@@ -20,6 +31,7 @@ var _dice_roll_active := false
 
 func _ready() -> void:
 	_load_settings()
+	_ensure_master_limiter()
 	_dice_roll_player = AudioStreamPlayer.new()
 	_dice_roll_player.name = "DiceRollLoop"
 	_dice_roll_player.stream = _build_dice_roll_loop()
@@ -36,7 +48,7 @@ func set_sfx_enabled(enabled: bool) -> void:
 func set_sfx_volume(volume: float) -> void:
 	sfx_volume = clampf(volume, 0.0, 1.0)
 	if _dice_roll_active and _dice_roll_player != null:
-		_dice_roll_player.volume_db = linear_to_db(maxf(sfx_volume * 0.42, 0.0001))
+		_dice_roll_player.volume_db = _dice_roll_db()
 		if sfx_volume <= 0.001:
 			stop_dice_roll()
 	_save_settings()
@@ -59,7 +71,7 @@ func start_dice_roll() -> void:
 		_dice_roll_player.play()
 	_dice_roll_active = true
 	_dice_roll_fade = create_tween()
-	_dice_roll_fade.tween_property(_dice_roll_player, "volume_db", linear_to_db(maxf(sfx_volume * 0.42, 0.0001)), 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_dice_roll_fade.tween_property(_dice_roll_player, "volume_db", _dice_roll_db(), 0.10).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 ## Fades the rolling sound out smoothly, then releases its dedicated voice.
@@ -73,6 +85,25 @@ func stop_dice_roll() -> void:
 	_dice_roll_fade = create_tween()
 	_dice_roll_fade.tween_property(_dice_roll_player, "volume_db", -48.0, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	_dice_roll_fade.tween_callback(_dice_roll_player.stop)
+
+
+func _dice_roll_db() -> float:
+	return linear_to_db(maxf(sfx_volume * DICE_ROLL_LEVEL, 0.0001))
+
+
+## Sounds now play near full scale, so several at once (a capture over a
+## footstep and the dice) could add up past 0 dBFS. A hard limiter on the
+## master bus catches those peaks instead of letting them clip.
+func _ensure_master_limiter() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus < 0:
+		return
+	for i in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, i) is AudioEffectHardLimiter:
+			return
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = LIMITER_CEILING_DB
+	AudioServer.add_bus_effect(bus, limiter)
 
 
 ## Backwards-compatible one-shot entry point for older callers.
@@ -169,7 +200,7 @@ func _play(effect: String, pitch: float = 1.0) -> void:
 			_next_voice += 1
 			player.stop()
 	player.stream = _cache[effect]
-	player.volume_db = linear_to_db(sfx_volume) - 4.0
+	player.volume_db = linear_to_db(sfx_volume)
 	player.pitch_scale = pitch
 	player.play()
 
@@ -186,7 +217,7 @@ func _build_dice_roll_loop() -> AudioStreamWAV:
 		var rumble := sin(TAU * 75.0 * t) * 0.42 + sin(TAU * 110.0 * t) * 0.25
 		var rattle := sin(TAU * 175.0 * t) * 0.18 + sin(TAU * 225.0 * t) * 0.10
 		var pulse := 0.72 + 0.20 * sin(TAU * 7.5 * t)
-		var sample := clampf((rumble + rattle) * pulse * 0.58, -1.0, 1.0)
+		var sample := clampf((rumble + rattle) * pulse * 0.9, -1.0, 1.0)
 		pcm.encode_s16(i * 2, int(sample * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
@@ -255,8 +286,8 @@ func _build_stream(effect: String) -> AudioStreamWAV:
 			harmonics = 0.8
 
 	var frames := int(SAMPLE_RATE * duration)
-	var pcm := PackedByteArray()
-	pcm.resize(frames * 2)
+	var out := PackedFloat32Array()
+	out.resize(frames)
 	var phase := 0.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = abs(hash(effect))
@@ -270,22 +301,15 @@ func _build_stream(effect: String) -> AudioStreamWAV:
 		var fundamental := sin(phase)
 		var harmonic := sin(phase * 2.01) * harmonics
 		var hiss := rng.randf_range(-1.0, 1.0) * noise
-		var sample := clampf((fundamental * 0.72 + harmonic * 0.22 + hiss * 0.28) * envelope * 0.72, -1.0, 1.0)
-		pcm.encode_s16(i * 2, int(sample * 32767.0))
-
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = SAMPLE_RATE
-	stream.stereo = false
-	stream.data = pcm
-	return stream
+		out[i] = (fundamental * 0.72 + harmonic * 0.22 + hiss * 0.28) * envelope
+	return _to_stream(out)
 
 
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		sfx_enabled = bool(cfg.get_value("audio", "sfx_enabled", true))
-		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
+		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", DEFAULT_SFX_VOLUME)), 0.0, 1.0)
 
 
 func _save_settings() -> void:
@@ -422,19 +446,21 @@ func _add_echo(dry: PackedFloat32Array, delays: Array, gains: Array) -> PackedFl
 	return wet
 
 
-## Normalizes to a safe peak and packs the samples into a 16-bit stream.
+## Normalizes, gently saturates for loudness and packs the samples into a 16-bit stream.
+## The peak always lands at PEAK_LEVEL, so the sound gets louder but never clips.
 func _to_stream(samples: PackedFloat32Array) -> AudioStreamWAV:
 	var peak := 0.001
 	for v in samples:
 		peak = maxf(peak, absf(v))
-	var gain := 0.85 / peak
+	var gain := 1.0 / peak
+	var shape := PEAK_LEVEL / tanh(LOUDNESS_DRIVE)
 	var frames := samples.size()
 	# Short fade-out so the end never clicks.
 	var tail := mini(frames, int(SAMPLE_RATE * 0.02))
 	var pcm := PackedByteArray()
 	pcm.resize(frames * 2)
 	for i in frames:
-		var v := samples[i] * gain
+		var v := tanh(samples[i] * gain * LOUDNESS_DRIVE) * shape
 		if i >= frames - tail:
 			v *= float(frames - i) / float(tail)
 		pcm.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767.0))
