@@ -7,6 +7,8 @@ const FINISH_SCORE := 105.0
 const HOME_COLUMN_SCORE := 58.0
 const START_SCORE := 42.0
 const SAFE_SCORE := 24.0
+## Landing next to an own pawn makes a pair that one opponent pawn cannot capture.
+const PAIR_SCORE := 18.0
 const DANGER_PENALTY := 92.0
 const PROGRESS_WEIGHT := 0.42
 
@@ -38,15 +40,25 @@ static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 		score += FINISH_SCORE
 	elif move.to > BoardLayout.LAST_TRACK_PROGRESS and move.from <= BoardLayout.LAST_TRACK_PROGRESS:
 		score += HOME_COLUMN_SCORE
-	if to_index >= 0 and not (rules.safe_squares_enabled and BoardLayout.is_safe_index(to_index)):
-		for occupant in state.pawns_at_track_index(to_index):
-			if occupant.x != move.seat:
-				score += CAPTURE_SCORE + float(state.pawn_progress(occupant.x, occupant.y)) * 1.1
+	# Own pawns on the target square once this pawn lands there.
+	var own_after := 0
+	if to_index >= 0:
+		own_after = LudoRules.own_pawns_at(state, move.seat, to_index) + 1
+		for occupant in LudoRules.capture_victims(state, rules, move.seat, to_index, own_after):
+			score += CAPTURE_SCORE + float(state.pawn_progress(occupant.x, occupant.y)) * 1.1
 	if from_index >= 0:
-		score += 65.0 * danger(state, rules, move.seat, from_index) * (0.5 + float(move.from) / 100.0)
+		var own_before := LudoRules.own_pawns_at(state, move.seat, from_index)
+		if own_before == 2:
+			# Leaving a pair leaves the other pawn open to a single attacker.
+			score -= DANGER_PENALTY * 0.5 * danger(state, rules, move.seat, from_index)
+		elif own_before < 2:
+			score += 65.0 * danger(state, rules, move.seat, from_index) * (0.5 + float(move.from) / 100.0)
 	if to_index >= 0:
 		if rules.safe_squares_enabled and BoardLayout.is_safe_index(to_index):
 			score += SAFE_SCORE
+		elif own_after >= 2:
+			# A pair cannot be captured by one pawn, so it is nearly safe.
+			score += PAIR_SCORE
 		else:
 			score -= DANGER_PENALTY * danger(state, rules, move.seat, to_index) * (0.6 + float(move.to) / 80.0)
 	score += float(move.to - maxi(move.from, 0)) * PROGRESS_WEIGHT
