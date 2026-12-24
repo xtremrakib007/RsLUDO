@@ -100,3 +100,7 @@ func _celebrate(target: Control) -> void:
 
 func handle_back() -> void:
 	SceneRouter.goto("online" if AppState.last_match_online else "home")
+
+
+func _center_vertically() -> bool:
+	return true

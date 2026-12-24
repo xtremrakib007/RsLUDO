@@ -118,10 +118,14 @@ func _build_dice() -> void:
 		button.custom_minimum_size = Vector2(0, 112)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.focus_mode = Control.FOCUS_NONE
-		var border := Color("ffdb76") if using else Color("5b8fe0")
-		button.add_theme_stylebox_override("normal", UIKit.flat_style(Color("173b79"), 18, border, 3 if using else 1, 8))
-		button.add_theme_stylebox_override("hover", UIKit.flat_style(Color("1f4b96"), 18, border, 3 if using else 1, 8))
-		button.add_theme_stylebox_override("pressed", UIKit.flat_style(Color("10214c"), 18, border, 3 if using else 1, 8))
+		var tile_style := UIKit.glass_style(20, 8)
+		if using:
+			tile_style.border_color = Palette.GOLD_TOP
+			tile_style.border_width = 3.0
+			tile_style.shadow_color = Color(Palette.GOLD_BOTTOM, 0.35)
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			button.add_theme_stylebox_override(state, tile_style)
+		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		var stack := VBoxContainer.new()
 		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		stack.alignment = BoxContainer.ALIGNMENT_CENTER
