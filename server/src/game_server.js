@@ -10,12 +10,17 @@ const { providerName } = require("./firebase");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
+// Limits count per player once a connection has said HELLO. Many players can share
+// one public address (home Wi-Fi, mobile carriers), so only HELLO, REGISTER and
+// LOGIN count per address, plus a high per-address ceiling against floods.
 const RATE_WINDOWS = {
-  HELLO: [8, 60_000], CREATE_ROOM: [5, 10 * 60_000], JOIN_ROOM: [8, 60_000], QUICK_MATCH: [8, 60_000],
-  REGISTER: [5, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [10, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
+  HELLO: [60, 60_000], CREATE_ROOM: [10, 10 * 60_000], JOIN_ROOM: [20, 60_000], QUICK_MATCH: [20, 60_000],
+  REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
+  PING: [20, 60_000],
   INVITE_PLAYER: [10, 60_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
   DEFAULT: [40, 10_000],
 };
+const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN"]);
 const ERROR_TEXT = {
   RATE_LIMITED: "Too many requests. Please wait and try again.",
   AUTH_REQUIRED: "Connect with HELLO first.",
@@ -95,6 +100,9 @@ function createGameServer(options = {}) {
   const RECONNECT_MS = options.reconnectMs ?? 90_000;
   const MAX_IDLE_TURNS = options.maxIdleTurns ?? 3;
   const LOBBY_TTL_MS = options.lobbyTtlMs ?? 30 * 60_000;
+  /** A player who drops out of a waiting room loses the seat after this long offline. */
+  const QUICK_LOBBY_GRACE_MS = options.quickLobbyGraceMs ?? 20_000;
+  const LOBBY_GRACE_MS = options.lobbyGraceMs ?? 5 * 60_000;
   const COMPLETED_TTL_MS = options.completedTtlMs ?? 10 * 60_000;
   const autoTournaments = options.autoTournaments ?? true;
   const rateLimits = options.rateLimits ?? true;
@@ -230,7 +238,7 @@ function createGameServer(options = {}) {
   function snapshot(room) {
     const now = clock();
     return {
-      room_id: room.id, code: room.code, status: room.status, player_count: room.player_count, host_id: room.host_id,
+      room_id: room.id, code: room.code, status: room.status, player_count: room.player_count, host_id: room.host_id, quick: !!room.quick,
       players: room.seats.map((m) => (m ? memberView(room, m) : null)),
       match_id: room.match_id, state: room.state ? structuredClone(room.state) : null,
       turn_ms_left: room.status === "PLAYING" && room.turn_deadline ? Math.max(0, room.turn_deadline - now) : null,
@@ -499,9 +507,11 @@ function createGameServer(options = {}) {
     if (!msg || typeof msg.type !== "string") return fail(ws, "BAD_MESSAGE");
     const ip = ws.clientIp || "unknown";
     if (rateLimits) {
-      if (!consumeRateLimit(ip + ":ALL", 120, 10_000)) return fail(ws, "RATE_LIMITED");
+      const who = ws.player && !IP_LIMITED.has(msg.type) ? "player:" + ws.player.id : "ip:" + ip;
+      if (!consumeRateLimit(ip + ":ALL", 1200, 10_000)) return fail(ws, "RATE_LIMITED");
+      if (ws.player && !consumeRateLimit("player:" + ws.player.id + ":ALL", 120, 10_000)) return fail(ws, "RATE_LIMITED");
       const [limit, windowMs] = RATE_WINDOWS[msg.type] || RATE_WINDOWS.DEFAULT;
-      if (!consumeRateLimit(ip + ":" + msg.type, limit, windowMs)) return fail(ws, "RATE_LIMITED", { request: msg.type });
+      if (!consumeRateLimit(who + ":" + msg.type, limit, windowMs)) return fail(ws, "RATE_LIMITED", { request: msg.type });
     }
     try {
       if (msg.type === "HELLO") return hello(ws, msg);
@@ -543,6 +553,7 @@ function createGameServer(options = {}) {
     send(ws, {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: AccountService.privateView(accounts.get(session.account_id)), auth_error: authError,
+      in_room: !!(session.room_id && rooms.has(session.room_id)),
       turn_timeout_ms: TURN_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
     afterIdentity(ws, session);
@@ -671,7 +682,9 @@ function createGameServer(options = {}) {
       requireCasualFree(session);
       const count = Number(msg.player_count || 2);
       if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
-      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && r.seats.some(Boolean) && r.seats.some((m) => !m));
+      // Only join a search whose players are all still connected, so nobody is matched with someone who left.
+      const allHere = (r) => r.seats.every((m) => { if (!m) return true; const p = players.get(m.id); return !!(p && p.connected && p.room_id === r.id); });
+      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && r.seats.some(Boolean) && r.seats.some((m) => !m) && allHere(r));
       if (!room) { room = makeRoom(count, { quick: true }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.
@@ -714,6 +727,8 @@ function createGameServer(options = {}) {
       const inviter = players.get(String(msg.player_id || ""));
       if (inviter) sendTo(inviter, { type: "INVITE_DECLINED", display_name: session.name });
     },
+    /** Keep-alive from the app; the reply lets it notice a dead connection quickly. */
+    PING(ws, session, msg) { send(ws, { type: "PONG", t: typeof msg.t === "number" ? msg.t : null }); },
     ROLL_REQUEST(ws, session, msg) { matchAction(ws, session, msg, (state) => rules.applyRoll(state, rollDie())); },
     MOVE_REQUEST(ws, session, msg) { matchAction(ws, session, msg, (state) => rules.applyMove(state, Number(msg.pawn_index))); },
     RESYNC_REQUEST(ws, session) {
@@ -915,6 +930,22 @@ function createGameServer(options = {}) {
           member.idle_turns = (member.idle_turns || 0) + 1;
           if (member.idle_turns > MAX_IDLE_TURNS) forfeitSeat(room, member, "idle");
           else applyEvents(room, rules.autoAction(room.state, rollDie), { auto: true });
+        }
+      } else if (room.status === "LOBBY" && now - room.created_at <= LOBBY_TTL_MS) {
+        // Free the seats of players who went offline while waiting (searching or in a friends' room).
+        const grace = room.quick ? QUICK_LOBBY_GRACE_MS : LOBBY_GRACE_MS;
+        for (const m of [...room.seats]) {
+          if (!m || !rooms.has(room.id)) continue;
+          const p = players.get(m.id);
+          if (p && p.connected && p.room_id === room.id) continue;
+          if (p && now - (p.disconnected_at ?? now) < grace) continue;
+          if (p && p.room_id === room.id) removeFromRoom(p, room);
+          else {
+            const slot = room.seats.indexOf(m);
+            if (slot >= 0) room.seats[slot] = null;
+            if (room.seats.every((x) => !x)) rooms.delete(room.id);
+            else { if (room.host_id === m.id) room.host_id = room.seats.find(Boolean).id; sendRoom(room); }
+          }
         }
       } else if (room.status === "LOBBY" && now - room.created_at > LOBBY_TTL_MS) {
         for (const m of room.seats) if (m) {

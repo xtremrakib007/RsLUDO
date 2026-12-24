@@ -107,3 +107,48 @@ jobs:
       - name: Test authoritative online rules
         working-directory: server
         run: npm test
+
+  online-end-to-end:
+    name: Online end-to-end (app clients and server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GODOT_VERSION: 4.4.1-stable
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server dependencies
+        working-directory: server
+        run: npm install
+      - name: Start the online server
+        working-directory: server
+        # Every test player connects from this machine, so per-address limits are off here only.
+        run: |
+          RSLUDO_RATE_LIMITS=0 RSLUDO_AUTO_TOURNAMENTS=0 RSLUDO_DATA_DIR="$RUNNER_TEMP/rsludo-data" PORT=8787 \
+            nohup node src/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/health && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - name: Download Godot
+        run: |
+          curl -sSfL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /tmp/godot/godot
+      - name: Import project
+        run: timeout 300 /tmp/godot/godot --headless --path . --import > import.log 2>&1 || (cat import.log; exit 1)
+      - name: Play online matches through the app's client
+        run: |
+          set -o pipefail
+          RSLUDO_E2E_URL=ws://127.0.0.1:8787 timeout 600 /tmp/godot/godot --headless --path . res://tests/e2e/online_e2e.tscn 2>&1 | tee e2e.log
+      - name: Fail on script errors
+        run: |
+          if grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|Compile Error" e2e.log; then
+            echo "Script errors found (see above)."
+            exit 1
+          fi
+      - name: Server log
+        if: always()
+        run: tail -n 100 "$RUNNER_TEMP/server.log" || true

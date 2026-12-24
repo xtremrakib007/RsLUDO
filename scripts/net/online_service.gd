@@ -13,7 +13,14 @@ signal social_sign_in_changed(status: String)
 signal cloud_synced(changed: bool)
 
 const PROFILE_PATH := "user://online_profile.cfg"
-const MAX_RECONNECT_ATTEMPTS := 6
+## Longest wait between reconnect attempts. The app keeps trying while it wants a connection.
+const MAX_RETRY_DELAY_MS := 15000
+## A keep-alive goes out this often; mobile networks and proxies drop silent connections.
+const HEARTBEAT_MS := 20000
+## No message for this long means the connection is dead even if the socket still looks open.
+const SILENCE_LIMIT_MS := 50000
+## Give up on a connection attempt that has not opened after this long and try again.
+const CONNECT_TIMEOUT_MS := 15000
 const SOCIAL_POLL_MS := 3000
 const SOCIAL_TIMEOUT_MS := 10 * 60 * 1000
 ## Saved games are sent to the server at most this often (every turn would be too many requests).
@@ -41,6 +48,9 @@ var _connected_once := false
 var _want_connection := false
 var _retry_attempt := 0
 var _retry_at_ms := -1
+var _connect_started_ms := 0
+var _last_rx_ms := 0
+var _next_ping_ms := 0
 ## Sockets we closed that still need polling to finish the close handshake.
 var _closing_sockets: Array[WebSocketPeer] = []
 ## Shown instead of the generic message when the server closed us on purpose.
@@ -94,6 +104,7 @@ func _notification(what: int) -> void:
 		if is_social_sign_in_pending():
 			_social_next_poll_ms = 0
 			ensure_connected()
+		_check_connection_after_resume()
 
 
 func _process(_delta: float) -> void:
@@ -110,24 +121,42 @@ func _process(_delta: float) -> void:
 		return
 	_socket.poll()
 	var state := _socket.get_ready_state()
+	var now := Time.get_ticks_msec()
+	if state == WebSocketPeer.STATE_CONNECTING and now - _connect_started_ms > CONNECT_TIMEOUT_MS:
+		_drop_socket()
+		state = _socket.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN:
 		if not _hello_sent:
 			_hello_sent = true
+			_last_rx_ms = now
+			_next_ping_ms = now + HEARTBEAT_MS
 			_send({"type": "HELLO", "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
 		while _socket.get_available_packet_count() > 0:
+			_last_rx_ms = Time.get_ticks_msec()
 			var parsed: Variant = JSON.parse_string(_socket.get_packet().get_string_from_utf8())
 			if parsed is Dictionary:
 				_handle(parsed)
-	elif state == WebSocketPeer.STATE_CLOSED:
+		if _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			now = Time.get_ticks_msec()
+			if now - _last_rx_ms > SILENCE_LIMIT_MS:
+				# The network went away without closing the socket (common on phones).
+				_drop_socket()
+			elif now >= _next_ping_ms:
+				_next_ping_ms = now + HEARTBEAT_MS
+				_socket.send_text(JSON.stringify({"type": "PING"}))
+		state = _socket.get_ready_state()
+	if state == WebSocketPeer.STATE_CLOSED:
 		_socket_active = false
 		_hello_sent = false
 		var was_connected := _connected_once
 		_connected_once = false
-		# During an online match keep trying: the server may be restarting and keeps the match.
-		if _want_connection and (_retry_attempt < MAX_RECONNECT_ATTEMPTS or active_match):
+		# Keep trying while the player wants to be online: the network or the server
+		# may be back any moment, and the server keeps rooms and matches meanwhile.
+		if _want_connection:
 			_retry_attempt += 1
-			_retry_at_ms = Time.get_ticks_msec() + mini(1000 * (1 << (_retry_attempt - 1)), 15000)
-			connection_changed.emit(false, "Connection lost. Reconnecting (attempt %d)..." % _retry_attempt)
+			_retry_at_ms = Time.get_ticks_msec() + retry_delay_ms(_retry_attempt)
+			var what := "Connection lost. Reconnecting" if was_connected else "Can't reach the online server yet. Trying again"
+			connection_changed.emit(false, "%s (attempt %d)..." % [what, _retry_attempt])
 		elif was_connected or _want_connection:
 			_want_connection = false
 			var detail := _close_detail if not _close_detail.is_empty() else "Could not reach the online server. Check the address and try again."
@@ -135,8 +164,34 @@ func _process(_delta: float) -> void:
 			connection_changed.emit(false, detail)
 
 
+## Wait before reconnect attempt `attempt` (1, 2, ...): 1 s, 2 s, 4 s ... up to 15 s.
+static func retry_delay_ms(attempt: int) -> int:
+	return mini(1000 * (1 << clampi(attempt - 1, 0, 10)), MAX_RETRY_DELAY_MS)
+
+
+## Closes the current socket without giving up: the next poll sees it closed and retries.
+func _drop_socket() -> void:
+	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		_socket.close()
+		_closing_sockets.append(_socket)
+	_socket = WebSocketPeer.new()
+
+
+## Back from the background: reconnect at once, and make sure an open socket still answers.
+func _check_connection_after_resume() -> void:
+	if not _want_connection:
+		return
+	if _socket_active and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_next_ping_ms = 0
+		_last_rx_ms = mini(_last_rx_ms, Time.get_ticks_msec() - SILENCE_LIMIT_MS + 8000)
+	elif not _socket_active and _retry_at_ms >= 0:
+		_retry_at_ms = Time.get_ticks_msec()
+
+
 func _handle(message: Dictionary) -> void:
 	var kind := str(message.get("type", ""))
+	if kind == "PONG":
+		return
 	if message.get("room") is Dictionary:
 		room_snapshot = message.room
 	match kind:
@@ -155,6 +210,10 @@ func _handle(message: Dictionary) -> void:
 				_social_next_poll_ms = 0
 			_start_cloud_sync()
 			# The server follows WELCOME with RESYNC when this player is still in a room.
+			if message.has("in_room") and not bool(message.in_room):
+				# The seat was given up while offline (for example a search that timed out).
+				room_snapshot = {}
+				active_match = false
 			_set_in_room(false)
 		"AUTH_OK":
 			player_id = str(message.get("player_id", player_id))
@@ -249,8 +308,13 @@ func _open_socket() -> Error:
 	_socket = WebSocketPeer.new()
 	_hello_sent = false
 	_connected_once = false
+	_connect_started_ms = Time.get_ticks_msec()
 	var err := _socket.connect_to_url(_server_url)
 	_socket_active = err == OK
+	if err != OK and _want_connection:
+		# Could not even start (for example no network yet): try again shortly.
+		_retry_attempt += 1
+		_retry_at_ms = Time.get_ticks_msec() + retry_delay_ms(_retry_attempt)
 	return err
 
 
