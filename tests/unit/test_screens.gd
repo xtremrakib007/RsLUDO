@@ -458,3 +458,18 @@ func test_built_in_server_address_is_not_shown() -> void:
 	assert_false(script.shows_server_field(built_in, built_in), "players are not asked for the built-in address")
 	assert_true(script.shows_server_field("", ""), "builds without an address ask for one")
 	assert_true(script.shows_server_field("wss://my.test", built_in), "a typed address stays editable")
+
+
+func test_android_builds_may_use_the_internet() -> void:
+	# Without this permission Android blocks every connection, so online play,
+	# sign-in and cloud saves fail on phones while the web version works.
+	var cfg := ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK, "export presets load")
+	var android := 0
+	for i in range(10):
+		var section := "preset.%d" % i
+		if not cfg.has_section(section) or str(cfg.get_value(section, "platform", "")) != "Android":
+			continue
+		android += 1
+		assert_true(bool(cfg.get_value(section + ".options", "permissions/internet", false)), "%s asks for internet access" % cfg.get_value(section, "name", section))
+	assert_true(android >= 2, "found the Android presets")
