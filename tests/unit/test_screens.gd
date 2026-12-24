@@ -434,3 +434,27 @@ func test_menu_button_pauses_without_a_back_button() -> void:
 func test_online_server_address_is_built_in() -> void:
 	var url := str(ProjectSettings.get_setting("rsludo/online/server_url", ""))
 	assert_true(url.begins_with("wss://"), "the game ships with a secure online server address, got <%s>" % url)
+
+
+func test_online_opens_on_sign_in_until_guest_is_chosen() -> void:
+	var saved_url := str(OnlineService.get("_server_url"))
+	OnlineService.set("_server_url", "wss://example.invalid")
+	OnlineService.guest_chosen = false
+	assert_true(OnlineService.wants_sign_in_first(), "a signed-out visitor starts on sign-in")
+	OnlineService.guest_chosen = true
+	assert_false(OnlineService.wants_sign_in_first(), "choosing guest play skips sign-in")
+	OnlineService.guest_chosen = false
+	OnlineService.account = {"account_id": "a1"}
+	assert_false(OnlineService.wants_sign_in_first(), "signed-in players go straight online")
+	OnlineService.account = {}
+	OnlineService.set("_server_url", "")
+	assert_false(OnlineService.wants_sign_in_first(), "without a server the online screen asks for one")
+	OnlineService.set("_server_url", saved_url)
+
+
+func test_built_in_server_address_is_not_shown() -> void:
+	var script: GDScript = load("res://scripts/ui/screens/online_screen.gd")
+	var built_in := OnlineService.built_in_server_url()
+	assert_false(script.shows_server_field(built_in, built_in), "players are not asked for the built-in address")
+	assert_true(script.shows_server_field("", ""), "builds without an address ask for one")
+	assert_true(script.shows_server_field("wss://my.test", built_in), "a typed address stays editable")
