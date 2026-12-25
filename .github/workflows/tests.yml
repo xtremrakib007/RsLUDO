@@ -29,9 +29,25 @@ jobs:
           mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /tmp/godot/godot
           /tmp/godot/godot --version
       - name: Import project
-        run: timeout 300 /tmp/godot/godot --headless --path . --import 2>&1 | tee import.log
+        run: |
+          set -o pipefail
+          timeout 300 /tmp/godot/godot --headless --path . --import 2>&1 | tee import.log
+      # pipefail keeps Godot's exit code (and timeout's 124) instead of tee's, so a
+      # failed, crashed or stuck run fails the job. stdbuf prints each line as it
+      # happens, so the log shows how far the run got.
       - name: Run tests
-        run: timeout 300 /tmp/godot/godot --headless --path . res://tests/test_runner.tscn 2>&1 | tee test.log
+        run: |
+          set -o pipefail
+          status=0
+          timeout 300 stdbuf -oL -eL /tmp/godot/godot --headless --path . res://tests/test_runner.tscn 2>&1 | tee test.log || status=$?
+          if [ "$status" = 124 ]; then
+            echo "::error::The game tests did not finish within 5 minutes."
+          fi
+          if ! grep -qE "^[0-9]+ passed, 0 failed$" test.log; then
+            echo "::error::The test run did not report every test passing."
+            [ "$status" != 0 ] || status=1
+          fi
+          exit "$status"
       - name: Fail on script errors
         run: |
           if grep -nE "SCRIPT ERROR|Parse Error|Failed to load script|Compile Error" import.log test.log; then
