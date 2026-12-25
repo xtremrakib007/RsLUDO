@@ -2,11 +2,13 @@ extends BaseScreen
 ## Mode details and player-count selection (2, 3 or 4 players).
 
 const COUNT_SUBTITLES := {2: "Red vs Yellow", 3: "Red, Green, Yellow", 4: "Everyone or 2 vs 2"}
+const TEAM_NOTE := "Red and Yellow play against Green and Blue. Partners never capture each other, a partner who finishes first keeps rolling to move the other's pawns, and the team wins when both partners are home."
 
 var _mode: GameMode
 var _count: int = 4
 var _team_mode: bool = false
 var _team_button: Button
+var _team_note: Label
 var _options: Dictionary = {}
 
 
@@ -16,9 +18,14 @@ func build() -> void:
 		_mode = ModeRegistry.get_mode(ClassicMode.ID)
 	add_header(_mode.title)
 	if _mode.id == ClassicMode.ID:
-		_team_button = UIKit.button("TEAM UP: OFF  •  Play individually", UIKit.ButtonKind.SECONDARY, 62)
+		_team_button = UIKit.button("", UIKit.ButtonKind.SECONDARY, 62)
 		_team_button.pressed.connect(_toggle_team_mode)
 		content.add_child(_team_button)
+		_team_note = UIKit.label(TEAM_NOTE, 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+		content.add_child(_team_note)
+		# The home screen's TEAM UP tile opens this screen with Team Up already on.
+		_set_team_mode(AppState.pending_team_mode)
+		AppState.pending_team_mode = false
 
 	content.add_child(_hero())
 
@@ -93,10 +100,15 @@ func _select(count: int) -> void:
 
 
 func _toggle_team_mode() -> void:
-	_team_mode = not _team_mode
+	_set_team_mode(not _team_mode)
+
+
+func _set_team_mode(on: bool) -> void:
+	_team_mode = on
+	_team_note.visible = on
 	if _team_mode:
 		_count = 4
-	_team_button.text = "TEAM UP: ON  •  Cooperative 2 vs 2" if _team_mode else "TEAM UP: OFF  •  Play individually"
+	_team_button.text = "TEAM UP: ON  •  2 vs 2 partners" if _team_mode else "TEAM UP: OFF  •  Everyone for themselves"
 	UIKit.style_button(_team_button, Color("14958a") if _team_mode else Palette.BUTTON_BOTTOM.lightened(0.06), Palette.TEXT)
 	_refresh_options()
 
@@ -123,7 +135,8 @@ func _refresh_options() -> void:
 func _continue() -> void:
 	AppState.match_config = MatchConfig.create(_mode.id, _count)
 	AppState.match_config.team_mode = _team_mode
-	AppState.match_config.friendly_capture = true
+	# Partners never capture each other in Team Up.
+	AppState.match_config.friendly_capture = false
 	SceneRouter.goto("board_select" if _mode.has_board_choice else "lobby")
 
 

@@ -81,7 +81,7 @@ static func restore_config(data: Dictionary) -> MatchConfig:
 	if saved.get("team_by_seat") is Dictionary:
 		for key in saved.team_by_seat:
 			config.set_team(int(key), int(saved.team_by_seat[key]))
-	config.friendly_capture = bool(saved.get("friendly_capture", true))
+	config.friendly_capture = bool(saved.get("friendly_capture", false))
 	var owner := config.player_at_seat(int(saved.get("owner_seat", config.owner_seat)))
 	if owner != null and not owner.is_bot():
 		config.owner_seat = owner.seat

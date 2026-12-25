@@ -22,7 +22,8 @@ static func legal_moves(state: MatchState, rules: LudoRulesConfig, roll: int) ->
 	var moves: Array[LudoMove] = []
 	if state.phase == MatchState.Phase.GAME_OVER:
 		return moves
-	var seat := state.current_seat()
+	# In Team Up a player whose pawns are all home moves their partner's pawns.
+	var seat := state.moving_seat(state.current_seat())
 	for pawn in BoardLayout.PAWNS_PER_PLAYER:
 		var from := state.pawn_progress(seat, pawn)
 		var to := target_progress(rules, from, roll)
@@ -92,7 +93,8 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 			events.append(GameEvent.new(GameEvent.Type.PLAYER_FINISHED, {"seat": seat, "place": state.finish_order.size()}))
 			if _is_game_over(state, rules):
 				state.phase = MatchState.Phase.GAME_OVER
-				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": state.finish_order[0], "ranking": ranking(state)}))
+				var order := ranking(state)
+				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": order[0], "ranking": order}))
 				return events
 			extra_turn = false
 
@@ -105,8 +107,20 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 
 
 ## Finished players first (in finishing order), then the rest by progress.
+## In Team Up the winning team (both partners home) comes first.
 static func ranking(state: MatchState) -> Array[int]:
-	var result: Array[int] = state.finish_order.duplicate()
+	var result: Array[int] = []
+	var winners := winning_team(state)
+	if winners != -9:
+		for seat in state.finish_order:
+			if state.team_of(seat) == winners:
+				result.append(seat)
+		for seat in state.seats:
+			if state.team_of(seat) == winners and not result.has(seat):
+				result.append(seat)
+	for seat in state.finish_order:
+		if not result.has(seat):
+			result.append(seat)
 	var rest: Array[int] = []
 	for seat in state.seats:
 		if not result.has(seat):
@@ -116,17 +130,20 @@ static func ranking(state: MatchState) -> Array[int]:
 	return result
 
 
+## Team Up: the team whose partners both brought all pawns home, or -9 when none has yet.
+static func winning_team(state: MatchState) -> int:
+	if not state.team_mode:
+		return -9
+	for seat in state.finish_order:
+		var partner := state.partner_of(seat)
+		if partner < 0 or state.finish_order.has(partner):
+			return state.team_of(seat)
+	return -9
+
+
 static func _is_game_over(state: MatchState, rules: LudoRulesConfig) -> bool:
 	if state.team_mode:
-		if state.finish_order.is_empty():
-			return false
-		var winning_team := int(state.team_by_seat.get(state.finish_order.back(), -1))
-		if winning_team < 0:
-			return false
-		for seat in state.seats:
-			if int(state.team_by_seat.get(seat, -2)) == winning_team and not state.finish_order.has(seat):
-				return false
-		return true
+		return winning_team(state) != -9
 	if not rules.play_until_one_left:
 		return true
 	return state.seats.size() - state.finish_order.size() <= 1
@@ -158,7 +175,7 @@ static func capture_victims(state: MatchState, rules: LudoRulesConfig, seat: int
 	for occupant in state.pawns_at_track_index(track_index):
 		if occupant.x == seat:
 			continue
-		if state.team_mode and not state.friendly_capture and int(state.team_by_seat.get(occupant.x, -2)) == int(state.team_by_seat.get(seat, -1)):
+		if not state.friendly_capture and state.same_team(seat, occupant.x):
 			continue
 		if not groups.has(occupant.x):
 			groups[occupant.x] = []
@@ -190,7 +207,7 @@ static func _path_blocked(state: MatchState, seat: int, from: int, to: int) -> b
 		var track_index := BoardLayout.progress_to_track_index(seat, p)
 		var counts := {}
 		for occupant in state.pawns_at_track_index(track_index):
-			if occupant.x != seat:
+			if occupant.x != seat and not state.same_team(seat, occupant.x):
 				counts[occupant.x] = int(counts.get(occupant.x, 0)) + 1
 		for rival in counts:
 			if int(counts[rival]) >= 2:
@@ -205,7 +222,6 @@ static func _end_turn(state: MatchState, events: Array[GameEvent]) -> void:
 	var count := state.seats.size()
 	for i in count:
 		state.turn_index = (state.turn_index + 1) % count
-		var seat := state.current_seat()
-		if not state.finish_order.has(seat):
+		if state.takes_turns(state.current_seat()):
 			break
 	events.append(GameEvent.new(GameEvent.Type.TURN_PASSED, {"from": from_seat, "to": state.current_seat()}))
