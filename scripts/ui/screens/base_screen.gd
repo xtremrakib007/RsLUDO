@@ -199,16 +199,13 @@ func _build_background() -> void:
 
 	var cool_glow := _glow_texture(Palette.BG_GLOW, 0.34)
 	var warm_glow := _glow_texture(Palette.BG_GLOW_WARM, 0.10)
-	var decor := Control.new()
-	decor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	decor.draw.connect(func() -> void:
-		var s := decor.size
+	var decor := StillPicture.new(func(canvas: Control) -> void:
+		var s := canvas.size
 		# Soft light from the top, and a faint warm one at the lower corner.
 		var glow := maxf(s.x * 1.5, 700.0)
-		decor.draw_texture_rect(cool_glow, Rect2(Vector2((s.x - glow) * 0.5, -glow * 0.55), Vector2(glow, glow)), false)
+		canvas.draw_texture_rect(cool_glow, Rect2(Vector2((s.x - glow) * 0.5, -glow * 0.55), Vector2(glow, glow)), false)
 		var warm := glow * 0.8
-		decor.draw_texture_rect(warm_glow, Rect2(Vector2(-warm * 0.45, s.y - warm * 0.5), Vector2(warm, warm)), false)
+		canvas.draw_texture_rect(warm_glow, Rect2(Vector2(-warm * 0.45, s.y - warm * 0.5), Vector2(warm, warm)), false)
 		# Very faint dot grid, fading out towards the bottom.
 		var step := 44.0
 		var y := step * 0.5
@@ -216,16 +213,16 @@ func _build_background() -> void:
 			var a := 0.05 * (1.0 - y / s.y)
 			var x := step * (0.5 if int(y / step) % 2 == 0 else 1.0)
 			while x < s.x:
-				decor.draw_circle(Vector2(x, y), 1.6, Color(1, 1, 1, a))
+				canvas.draw_circle(Vector2(x, y), 1.6, Color(1, 1, 1, a))
 				x += step
 			y += step
 		# The four Ludo colours glow very faintly from the corners.
 		var spots := [Vector2(0.0, 0.10), Vector2(1.0, 0.28), Vector2(1.0, 0.94), Vector2(0.0, 0.76)]
 		for seat in 4:
 			var spot: Vector2 = spots[seat]
-			decor.draw_circle(spot * s, s.x * 0.20, Color(Palette.seat_color(seat), 0.03))
+			canvas.draw_circle(spot * s, s.x * 0.20, Color(Palette.seat_color(seat), 0.03))
 	)
-	decor.resized.connect(decor.queue_redraw)
+	decor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(decor)
 
 

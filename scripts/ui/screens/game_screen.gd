@@ -110,7 +110,6 @@ func _fit_board() -> void:
 	board_holder.custom_minimum_size = Vector2(0.0, side)
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_holder.queue_sort()
-	board.queue_redraw()
 
 
 ## BaseScreen applies visual density after build(); restore the board's full
