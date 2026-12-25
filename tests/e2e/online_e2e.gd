@@ -5,6 +5,7 @@ extends Node
 ##   RSLUDO_E2E_URL=ws://127.0.0.1:8787 godot --headless --path . res://tests/e2e/online_e2e.tscn
 ##
 ## Covers random matchmaking (2 and 4 players), a friends' room joined by code,
+## Team Up with a friend (party code, search together against random players),
 ## an invite, a dropped connection that comes back mid-match, and plays matches
 ## to the end. Exits 0 when everything passed, 1 otherwise. Needs a server started
 ## with RSLUDO_RATE_LIMITS=0, since every test player shares one address.
@@ -28,6 +29,7 @@ func _ready() -> void:
 	await _run("random match, 2 players, played to the end", _quick_match.bind(2))
 	await _run("random match, 4 players, played to the end", _quick_match.bind(4))
 	await _run("friends' room by code, with a dropped connection mid-match", _friends_room)
+	await _run("Team Up: a partner joins by code, then the pair plays random players", _team_party)
 	await _run("invite a player who is online", _invite)
 	await _run("keep-alive gets an answer", _keep_alive)
 	print("\n%s" % ("ALL PASSED" if _failures.is_empty() else "FAILED:\n  " + "\n  ".join(_failures)))
@@ -101,6 +103,16 @@ func _connected(clients: Array) -> bool:
 static func legal_pawns(state: Dictionary) -> Array[int]:
 	var out: Array[int] = []
 	var seat := int(state.seats[int(state.turn_index)])
+	# Team Up: a player whose pawns are all home moves their partner's pawns.
+	# (JSON numbers arrive as floats, so compare as ints.)
+	var finished: Array = (state.finish_order as Array).map(func(v: Variant) -> int: return int(v))
+	var forfeited: Array = (state.get("forfeited", []) as Array).map(func(v: Variant) -> int: return int(v))
+	if bool(state.get("team", false)) and finished.has(seat) and not forfeited.has(seat):
+		var own := seat
+		for other in state.seats:
+			if int(other) != own and int(state.teams[str(int(other))]) == int(state.teams[str(own)]):
+				seat = int(other)
+				break
 	var progress: Array = state.progress[str(seat)]
 	var roll := int(state.last_roll)
 	for pawn in 4:
@@ -214,6 +226,50 @@ func _friends_room() -> void:
 	_check(await _play([host, friend]), "the friends' match finishes after the reconnect")
 	await _all_received([host, friend], "MATCH_COMPLETED")
 	_check_result([host, friend], 2)
+
+
+func _team_party() -> void:
+	var leader := _client("Party Lead")
+	var friend := _client("Party Friend")
+	var solos := [_client("Solo A"), _client("Solo B")]
+	if not await _connected([leader, friend] + solos):
+		return
+	leader.create_party()
+	if not await _wait(func() -> bool: return not _last(leader, "ROOM_CREATED").is_empty(), "the team code"):
+		return
+	friend.join_room(str(_last(leader, "ROOM_CREATED").room.code))
+	var pair_here := func() -> bool: return (leader.room_snapshot.get("players", []) as Array).filter(func(p: Variant) -> bool: return p != null).size() == 2
+	if not await _wait(pair_here, "the partner to join by code"):
+		return
+	_check(bool(friend.room_snapshot.get("party_lobby", false)), "the partner sees the party")
+	# Search, stop, and search again.
+	friend.party_search()
+	if not await _wait(func() -> bool: return bool(leader.room_snapshot.get("quick", false)), "the pair's search to start"):
+		return
+	leader.party_cancel()
+	if not await _wait(func() -> bool: return not _last(friend, "PARTY_UPDATE").is_empty(), "the search to stop for both"):
+		return
+	leader.party_search()
+	if not await _wait(func() -> bool: return bool(friend.room_snapshot.get("quick", false)), "the pair to search again"):
+		return
+	for c in solos:
+		c.quick_match(4, true)
+		await get_tree().process_frame
+	var everyone: Array = [leader, friend] + solos
+	if not await _all_received(everyone, "MATCH_STARTED"):
+		return
+	_check(leader.local_seat % 2 == friend.local_seat % 2, "the friends are partners (seats %d and %d)" % [leader.local_seat, friend.local_seat])
+	_check(solos[0].local_seat % 2 == solos[1].local_seat % 2 and solos[0].local_seat % 2 != leader.local_seat % 2, "the random players are the other team")
+	_check(await _play(everyone), "the Team Up match finishes")
+	await _all_received(everyone, "MATCH_COMPLETED")
+	var result: Dictionary = _last(leader, "MATCH_COMPLETED").get("result", {})
+	var won := func(c: Node) -> bool:
+		for p in result.get("players", []):
+			if str(p.player_id) == str(c.player_id):
+				return bool(p.get("won", false))
+		return false
+	_check(bool(result.get("team", false)), "the result is a team result")
+	_check(won.call(leader) == won.call(friend) and won.call(leader) != won.call(solos[0]), "the friends win or lose together")
 
 
 func _invite() -> void:

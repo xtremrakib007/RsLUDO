@@ -34,6 +34,8 @@ const ERROR_TEXT := {
 	"ACCOUNT_REQUIRED": "Sign in or create an account to join tournaments.",
 	"IN_TOURNAMENT": "You are registered in a tournament. Withdraw or finish it first.",
 	"RATE_LIMITED": "Too many requests. Please wait a moment.",
+	"NOT_IN_PARTY": "Team up with a friend first: create a team code or join one.",
+	"PARTNER_NOT_HERE": "Wait for your partner to join with your team code.",
 }
 
 var _socket := WebSocketPeer.new()
@@ -270,7 +272,7 @@ func _handle(message: Dictionary) -> void:
 			if str(room_snapshot.get("status", "")) == "PLAYING" and not active_match:
 				enter_match(room_snapshot)
 			_set_in_room(str(room_snapshot.get("status", "")) in ["LOBBY", "PLAYING"])
-		"ROOM_CREATED", "ROOM_SNAPSHOT":
+		"ROOM_CREATED", "ROOM_SNAPSHOT", "PARTY_UPDATE":
 			_set_in_room(str(room_snapshot.get("status", "")) in ["LOBBY", "PLAYING"])
 		"MATCH_COMPLETED":
 			active_match = false
@@ -442,6 +444,12 @@ func decline_invite() -> void:
 func create_room(player_count: int, team: bool = false) -> void: _send({"type": "CREATE_ROOM", "player_count": player_count, "team": team and player_count == 4})
 func join_room(room_code: String) -> void: _send({"type": "JOIN_ROOM", "code": room_code.strip_edges().to_upper()})
 func quick_match(player_count: int, team: bool = false) -> void: _send({"type": "QUICK_MATCH", "player_count": player_count, "team": team and player_count == 4})
+## Team Up with a friend: a private two-player party; the partner joins with its code.
+func create_party() -> void: _send({"type": "CREATE_PARTY"})
+## Both partners are here: search for two opponents together.
+func party_search() -> void: _send({"type": "PARTY_SEARCH"})
+## Stops the pair's search; both go back to waiting together.
+func party_cancel() -> void: _send({"type": "PARTY_CANCEL"})
 func set_ready(ready: bool) -> void: _send({"type": "SET_READY", "ready": ready})
 func start_match() -> void: _send({"type": "START_MATCH"})
 func request_resync() -> void: _send({"type": "RESYNC_REQUEST"})
