@@ -34,6 +34,7 @@ func _run_all() -> int:
 			var method_name: String = method["name"]
 			if not method_name.begins_with("test_"):
 				continue
+			print("  RUN   %s" % method_name)
 			suite.call("begin")
 			await suite.call(method_name)
 			var errors: Array = suite.call("end")
