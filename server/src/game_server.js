@@ -18,6 +18,7 @@ const RATE_WINDOWS = {
   HELLO: [60, 60_000], CREATE_ROOM: [10, 10 * 60_000], JOIN_ROOM: [20, 60_000], QUICK_MATCH: [20, 60_000],
   REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
   PING: [20, 60_000],
+  CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
   INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
   DEFAULT: [40, 10_000],
 };
@@ -48,6 +49,8 @@ const ERROR_TEXT = {
   PLAYER_OFFLINE: "That player is no longer online.",
   PLAYER_BUSY: "That player is already in a room.",
   ROOM_FULL: "Your room has no free seats.",
+  NOT_IN_PARTY: "Team up with a friend first: create a team code or join one.",
+  PARTNER_NOT_HERE: "Wait for your partner to join with your team code.",
   REGISTRATION_CLOSED: "Registration for this tournament is closed.",
   ALREADY_REGISTERED: "You are already registered.",
   TOURNAMENT_FULL: "This tournament is full.",
@@ -259,13 +262,15 @@ function createGameServer(options = {}) {
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    return { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !!(p && p.connected && p.room_id === room.id), forfeited: !!seatOut, signed_in: !!(p && p.account_id) };
+    return { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !!(p && p.connected && p.room_id === room.id), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party };
   }
   function snapshot(room) {
     const now = clock();
     return {
       room_id: room.id, code: room.code, status: room.status, player_count: room.player_count, host_id: room.host_id, quick: !!room.quick,
       team: !!room.team,
+      // Team Up with a friend: two partners waiting together before they search for opponents.
+      party_lobby: !!room.party_lobby,
       players: room.seats.map((m) => (m ? memberView(room, m) : null)),
       match_id: room.match_id, state: room.state ? structuredClone(room.state) : null,
       turn_ms_left: room.status === "PLAYING" && room.turn_deadline ? Math.max(0, room.turn_deadline - now) : null,
@@ -314,13 +319,96 @@ function createGameServer(options = {}) {
   }
   function removeFromRoom(session, room) {
     const slot = room.seats.findIndex((m) => m && m.id === session.id);
+    const member = slot >= 0 ? room.seats[slot] : null;
     if (slot >= 0 && room.status !== "PLAYING") room.seats[slot] = null;
     session.room_id = null;
     session.seat = null;
     if (room.status === "PLAYING") return;
     if (room.seats.every((m) => !m)) { rooms.delete(room.id); return; }
     if (room.host_id === session.id) room.host_id = room.seats.find(Boolean).id;
+    // Team Up: when one of two friends searching together leaves, the other one stops
+    // searching and waits for a partner again (the search is for the pair, not one player).
+    if (member && member.party && room.quick && room.status === "LOBBY") {
+      const left = partyMembers(room, member.party);
+      if (left.length) { backToParty(room, left, "PARTNER_LEFT", left[0].id); return; }
+    }
     sendRoom(room);
+  }
+
+  // --- Team Up with a friend ---------------------------------------------
+  // Two friends make a party (a private Team Up room for two, joined by code), then search
+  // together. They always sit on the same team (opposite seats) and the other team is
+  // filled by random players, or by another pair searching the same way.
+  const TEAM_SEATS = [[0, 2], [1, 3]];
+  function occupants(room) { return room.seats.filter(Boolean); }
+  function partyMembers(room, partyId) { return partyId ? room.seats.filter((m) => m && m.party === partyId) : []; }
+  /** True while every seated player is connected and in this room. */
+  function everyoneHere(room) {
+    return room.seats.every((m) => { if (!m) return true; const p = players.get(m.id); return !!(p && p.connected && p.room_id === room.id); });
+  }
+  /** Seats a Team Up lobby so each pair of friends shares a team; solo players take the other seats. */
+  function arrangeTeamSeats(room) {
+    const members = occupants(room);
+    const groups = new Map();
+    for (const m of members) if (m.party) groups.set(m.party, [...(groups.get(m.party) || []), m]);
+    const together = (pair) => pair[0].seat % 2 === pair[1].seat % 2;
+    // A pair that already sits together keeps its team.
+    const pairs = [...groups.values()].filter((g) => g.length === 2).sort((a, b) => together(b) - together(a));
+    const taken = new Set();
+    const seatOf = new Map();
+    for (const pair of pairs) {
+      let team = together(pair) && !taken.has(TEAM_SEATS[pair[0].seat % 2][0]) ? pair[0].seat % 2 : -1;
+      if (team < 0) team = TEAM_SEATS.findIndex((seats) => seats.every((s) => !taken.has(s)));
+      if (team < 0) throw Error("ROOM_UNAVAILABLE");
+      const seats = TEAM_SEATS[team];
+      const first = pair.find((m) => seats.includes(m.seat)) || pair[0];
+      const second = pair.find((m) => m !== first);
+      const firstSeat = seats.includes(first.seat) ? first.seat : seats[0];
+      seatOf.set(first, firstSeat);
+      seatOf.set(second, seats.find((s) => s !== firstSeat));
+      for (const s of seats) taken.add(s);
+    }
+    for (const m of members.filter((x) => !seatOf.has(x)).sort((a, b) => a.seat - b.seat)) {
+      const seat = taken.has(m.seat) ? rules.seatsFor(room.player_count).find((s) => !taken.has(s)) : m.seat;
+      seatOf.set(m, seat);
+      taken.add(seat);
+    }
+    room.seats = rules.seatsFor(room.player_count).map((seat) => {
+      const m = members.find((x) => seatOf.get(x) === seat) || null;
+      if (m) {
+        m.seat = seat;
+        const p = players.get(m.id);
+        if (p && p.room_id === room.id) p.seat = seat;
+      }
+      return m;
+    });
+  }
+  /** Moves seated players from one lobby to another, keeping their party. */
+  function moveMembers(members, from, to) {
+    for (const m of members) {
+      const slot = from.seats.indexOf(m);
+      if (slot >= 0) from.seats[slot] = null;
+      const p = players.get(m.id);
+      if (!p) continue;
+      seatPlayer(to, p, true);
+      findMember(to, p.id).party = m.party;
+    }
+    if (from.seats.every((m) => !m)) rooms.delete(from.id);
+    else if (!findMember(from, from.host_id)) from.host_id = from.seats.find(Boolean).id;
+    if (to.team) arrangeTeamSeats(to);
+  }
+  /** Stops a pair's search: they wait together (or the one left waits for a partner) in a party room. */
+  function backToParty(room, members, reason, hostId) {
+    let lobby = room;
+    if (occupants(room).length === members.length) Object.assign(room, { quick: false, party_lobby: true, created_at: clock() });
+    else { lobby = makeRoom(4, { team: true, party_lobby: true }); moveMembers(members, room, lobby); }
+    lobby.host_id = findMember(lobby, hostId) ? hostId : occupants(lobby)[0].id;
+    arrangeTeamSeats(lobby);
+    sendRoom(lobby);
+    // Random players who were searching with them keep searching.
+    if (lobby !== room && rooms.has(room.id)) sendRoom(room);
+    for (const m of members) sendTo(players.get(m.id), { type: "PARTY_UPDATE", reason, room: snapshot(lobby) });
+    return lobby;
   }
   /** A finished room no longer blocks joining something new. */
   function releaseFinishedRoom(session) {
@@ -725,7 +813,14 @@ function createGameServer(options = {}) {
       if (!/^[A-F0-9]{8}$/.test(joinCode)) throw Error("INVALID_ROOM_CODE");
       const room = [...rooms.values()].find((r) => r.code === joinCode);
       if (!room || room.status !== "LOBBY" || room.tournament_id || room.seats.every(Boolean)) throw Error("ROOM_UNAVAILABLE");
-      seatPlayer(room, session, false);
+      if (room.party_lobby) {
+        // A Team Up party takes one partner, who sits opposite on the same team.
+        const host = occupants(room);
+        if (host.length !== 1) throw Error("ROOM_UNAVAILABLE");
+        seatPlayer(room, session, true);
+        findMember(room, session.id).party = host[0].party || room.id;
+        arrangeTeamSeats(room);
+      } else seatPlayer(room, session, false);
       sendRoom(room);
     },
     QUICK_MATCH(ws, session, msg) {
@@ -733,9 +828,8 @@ function createGameServer(options = {}) {
       const count = Number(msg.player_count || 2);
       if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
       // Only join a search whose players are all still connected, so nobody is matched with someone who left.
-      const allHere = (r) => r.seats.every((m) => { if (!m) return true; const p = players.get(m.id); return !!(p && p.connected && p.room_id === r.id); });
       const team = !!msg.team && count === 4;
-      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && r.seats.some(Boolean) && r.seats.some((m) => !m) && allHere(r));
+      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r));
       if (!room) { room = makeRoom(count, team ? { quick: true, team: true } : { quick: true }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.
@@ -747,6 +841,43 @@ function createGameServer(options = {}) {
       }
       sendRoom(room);
       send(ws, { type: "MATCHMAKING_STATUS", status: "SEARCHING", room: snapshot(room) });
+    },
+    /** Team Up with a friend: a private party; the partner joins with its code. */
+    CREATE_PARTY(ws, session) {
+      requireCasualFree(session);
+      const room = makeRoom(4, { team: true, party_lobby: true });
+      seatPlayer(room, session, true);
+      findMember(room, session.id).party = room.id;
+      sendRoom(room);
+      send(ws, { type: "ROOM_CREATED", room: snapshot(room) });
+    },
+    /** Both partners are here: find two opponents (random players, or another pair). */
+    PARTY_SEARCH(ws, session) {
+      const room = rooms.get(session.room_id);
+      const me = room && findMember(room, session.id);
+      if (!room || room.status !== "LOBBY" || !room.party_lobby || !me || !me.party) throw Error("NOT_IN_PARTY");
+      const pair = partyMembers(room, me.party);
+      if (pair.length !== 2 || !everyoneHere(room)) throw Error("PARTNER_NOT_HERE");
+      // Join a Team Up search that still has a whole team free (two solo players, or another pair).
+      const target = [...rooms.values()].find((r) => r !== room && r.status === "LOBBY" && r.quick && r.team && r.player_count === 4 && !r.tournament_id && occupants(r).length > 0 && occupants(r).length <= 2 && everyoneHere(r));
+      let live = room;
+      if (target) { moveMembers(pair, room, target); live = target; }
+      else { Object.assign(room, { party_lobby: false, quick: true }); arrangeTeamSeats(room); }
+      if (live.seats.every(Boolean)) {
+        for (const m of live.seats) m.ready = true;
+        for (const m of pair) sendTo(players.get(m.id), { type: "MATCHMAKING_STATUS", status: "MATCH_FOUND", room: snapshot(live) });
+        startMatch(live);
+        return;
+      }
+      sendRoom(live);
+      for (const m of pair) sendTo(players.get(m.id), { type: "MATCHMAKING_STATUS", status: "SEARCHING", room: snapshot(live), party: true });
+    },
+    /** Stops the pair's search; both go back to waiting together. */
+    PARTY_CANCEL(ws, session) {
+      const room = rooms.get(session.room_id);
+      const me = room && findMember(room, session.id);
+      if (!room || room.status !== "LOBBY" || !room.quick || !me || !me.party) throw Error("NOT_IN_PARTY");
+      backToParty(room, partyMembers(room, me.party), "SEARCH_STOPPED", session.id);
     },
     SET_READY(ws, session, msg) {
       const room = rooms.get(session.room_id);
@@ -766,12 +897,12 @@ function createGameServer(options = {}) {
     INVITE_PLAYER(ws, session, msg) {
       const room = rooms.get(session.room_id);
       if (!room || room.status !== "LOBBY" || room.tournament_id) throw Error("ROOM_NOT_FOUND");
-      if (room.seats.every(Boolean)) throw Error("ROOM_FULL");
+      if (room.seats.every(Boolean) || (room.party_lobby && occupants(room).length >= 2)) throw Error("ROOM_FULL");
       const target = players.get(String(msg.player_id || ""));
       if (!target || !target.connected || target === session) throw Error("PLAYER_OFFLINE");
       const targetRoom = rooms.get(target.room_id);
       if (targetRoom && targetRoom.status !== "COMPLETED") throw Error("PLAYER_BUSY");
-      sendTo(target, { type: "INVITE", from_player_id: session.id, from_name: session.name, room_code: room.code, player_count: room.player_count });
+      sendTo(target, { type: "INVITE", from_player_id: session.id, from_name: session.name, room_code: room.code, player_count: room.player_count, party: !!room.party_lobby });
       send(ws, { type: "INVITE_SENT", player_id: target.id, display_name: target.name });
     },
     DECLINE_INVITE(ws, session, msg) {

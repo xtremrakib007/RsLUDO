@@ -24,6 +24,10 @@ var _ready_button: Button
 var _start_button: Button
 var _copy_code_button: Button
 var _leave_button: Button
+var _team_friend_button: Button
+var _team_friend_hint: Label
+## Where this player's Team Up party stands (see party_state).
+var _party := ""
 var _players_box: VBoxContainer
 var _active_room_code := ""
 var _room_status := ""
@@ -69,6 +73,61 @@ static func searching_text(room: Dictionary) -> String:
 	var seats: Array = room.get("players", [])
 	var found := seats.filter(func(p: Variant) -> bool: return p != null).size()
 	return "Searching for players: %d of %d found. The match starts when everyone is here." % [found, int(room.get("player_count", seats.size()))]
+
+
+## Where a Team Up party stands for this player: "" (not in a party), "waiting" (the
+## partner has not joined yet), "ready" (both here, they can search) or "searching".
+static func party_state(room: Dictionary, my_id: String) -> String:
+	if str(room.get("status", "")) != "LOBBY":
+		return ""
+	var me := member_of(room, my_id)
+	if me.is_empty() or not bool(me.get("party", false)):
+		return ""
+	if bool(room.get("quick", false)):
+		return "searching"
+	if not bool(room.get("party_lobby", false)):
+		return ""
+	var partner := partner_of(room, my_id)
+	return "ready" if not partner.is_empty() and bool(partner.get("connected", true)) else "waiting"
+
+
+static func member_of(room: Dictionary, player_id: String) -> Dictionary:
+	for p in room.get("players", []):
+		if p is Dictionary and str(p.get("player_id", "")) == player_id:
+			return p
+	return {}
+
+
+## The friend you teamed up with: the other party player on your team (partners sit opposite).
+static func partner_of(room: Dictionary, my_id: String) -> Dictionary:
+	var me := member_of(room, my_id)
+	if me.is_empty():
+		return {}
+	for p in room.get("players", []):
+		if p is Dictionary and str(p.get("player_id", "")) != my_id and bool(p.get("party", false)) and int(p.get("seat", -1)) % 2 == int(me.get("seat", 0)) % 2:
+			return p
+	return {}
+
+
+## Team colours for a seat: partners sit opposite, so Red+Yellow or Green+Blue.
+static func team_colours(seat: int) -> String:
+	return "Red and Yellow" if seat % 2 == 0 else "Green and Blue"
+
+
+## The room card text for a Team Up party, or "" when the room is not one.
+static func party_text(room: Dictionary, my_id: String) -> String:
+	var state := party_state(room, my_id)
+	if state.is_empty():
+		return ""
+	var partner_name := str(partner_of(room, my_id).get("display_name", "your partner"))
+	var colours := team_colours(int(member_of(room, my_id).get("seat", 0)))
+	match state:
+		"waiting":
+			return "Your team code: %s\nSend it to your friend. They type it under JOIN A FRIEND (or tap JOIN on your invite). Then you search for opponents together." % str(room.get("code", ""))
+		"ready":
+			return "%s is your partner. You play %s.\nTap FIND OPPONENTS to play 2 vs 2 against random players." % [partner_name, colours]
+	var found := (room.get("players", []) as Array).filter(func(p: Variant) -> bool: return p != null).size()
+	return "You and %s are searching for opponents: %d of 4 players found. You play %s." % [partner_name, found, colours]
 
 
 ## Players type the server address only when this build has none built in,
@@ -177,6 +236,7 @@ func _play_section() -> Control:
 	_count.add_item("4 Players", 4)
 	_count.add_item("4 Players • Team Up 2 vs 2", TEAM_UP_ID)
 	_count.custom_minimum_size.y = 54
+	_count.item_selected.connect(func(_index: int) -> void: _refresh_team_friend())
 	box.add_child(_count)
 	var actions := GridContainer.new()
 	actions.columns = 2
@@ -193,10 +253,16 @@ func _play_section() -> Control:
 	create.pressed.connect(func() -> void: OnlineService.create_room(_player_count(), _team_up()))
 	actions.add_child(create)
 	box.add_child(actions)
+	# Team Up only: team up with a friend by code, then find two opponents together.
+	_team_friend_button = UIKit.button("TEAM UP WITH A FRIEND", UIKit.ButtonKind.SECONDARY, 58)
+	_team_friend_button.pressed.connect(OnlineService.create_party)
+	box.add_child(_team_friend_button)
+	_team_friend_hint = UIKit.label("Get a team code for your friend. When they join, you both search and play 2 vs 2 against random players.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+	box.add_child(_team_friend_hint)
 	box.add_child(UIKit.label("JOIN A FRIEND", 13, Palette.TEXT_MUTED))
 	var join_row := HBoxContainer.new()
 	join_row.add_theme_constant_override("separation", 10)
-	_code = _line_edit("Room code")
+	_code = _line_edit("Room or team code")
 	_code.max_length = 8
 	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code.text_submitted.connect(func(_text: String) -> void: _join_by_code())
@@ -208,6 +274,7 @@ func _play_section() -> Control:
 	box.add_child(join_row)
 	card.add_child(box)
 	_play_card = card
+	_refresh_team_friend()
 	return card
 
 
@@ -225,7 +292,7 @@ func _room_section() -> Control:
 	_ready_button = UIKit.button("I'M READY", UIKit.ButtonKind.SECONDARY, 56)
 	_ready_button.pressed.connect(func() -> void: OnlineService.set_ready(not _my_ready))
 	_start_button = UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 56)
-	_start_button.pressed.connect(OnlineService.start_match)
+	_start_button.pressed.connect(_on_start_pressed)
 	_copy_code_button = UIKit.button("COPY CODE", UIKit.ButtonKind.SECONDARY, 56)
 	_copy_code_button.pressed.connect(_copy_room_code)
 	_leave_button = UIKit.button("LEAVE ROOM", UIKit.ButtonKind.GHOST, 56)
@@ -271,6 +338,22 @@ static func player_count_for_choice(choice_id: int) -> int:
 
 func _team_up() -> bool:
 	return _count.get_selected_id() == TEAM_UP_ID
+
+
+func _refresh_team_friend() -> void:
+	_team_friend_button.visible = _team_up()
+	_team_friend_hint.visible = _team_up()
+
+
+## The room card's main button: start a friends' match, or for a Team Up party find or stop finding opponents.
+func _on_start_pressed() -> void:
+	match _party:
+		"ready":
+			OnlineService.party_search()
+		"searching":
+			OnlineService.party_cancel()
+		_:
+			OnlineService.start_match()
 
 
 func _join_by_code() -> void:
@@ -373,7 +456,10 @@ func _show_invite() -> void:
 	var invite := OnlineService.pending_invite
 	_invite_card.visible = not invite.is_empty()
 	if not invite.is_empty():
-		_invite_label.text = "%s invited you to a %d-player game." % [str(invite.get("from_name", "A player")), int(invite.get("player_count", 2))]
+		if bool(invite.get("party", false)):
+			_invite_label.text = "%s wants you as their Team Up partner (2 vs 2 against random players)." % str(invite.get("from_name", "A player"))
+		else:
+			_invite_label.text = "%s invited you to a %d-player game." % [str(invite.get("from_name", "A player")), int(invite.get("player_count", 2))]
 
 
 func _on_message(message: Dictionary) -> void:
@@ -389,15 +475,20 @@ func _on_message(message: Dictionary) -> void:
 			show_toast("Invite sent to %s." % str(message.get("display_name", "player")))
 		"INVITE_DECLINED":
 			show_toast("%s can't play right now." % str(message.get("display_name", "The player")))
-		"ROOM_CREATED", "ROOM_SNAPSHOT", "MATCHMAKING_STATUS", "RESYNC":
+		"ROOM_CREATED", "ROOM_SNAPSHOT", "MATCHMAKING_STATUS", "RESYNC", "PARTY_UPDATE":
 			var room: Dictionary = message.get("room", {})
 			if not room.is_empty() and room.get("tournament_id") == null:
 				_show_room(room)
-			if bool(room.get("quick", false)) and str(room.get("status", "")) == "LOBBY":
+			if kind == "PARTY_UPDATE":
+				_status.text = "Your partner left. Share your team code to team up again." if str(message.get("reason", "")) == "PARTNER_LEFT" else "Search stopped. Tap FIND OPPONENTS when you are both ready."
+			elif not _party.is_empty():
+				pass # _show_party already says where the team stands.
+			elif bool(room.get("quick", false)) and str(room.get("status", "")) == "LOBBY":
 				_status.text = searching_text(room)
 			elif kind == "MATCHMAKING_STATUS" and str(message.get("status", "")) == "SEARCHING":
 				_status.text = "Searching for players... The match starts when the room is full."
 		"LEFT_ROOM", "ROOM_CLOSED":
+			_party = ""
 			_room_card.visible = false
 			_room_status = ""
 			_active_room_code = ""
@@ -409,6 +500,7 @@ func _on_message(message: Dictionary) -> void:
 
 func _show_room(room: Dictionary) -> void:
 	_room_status = str(room.get("status", ""))
+	_party = party_state(room, OnlineService.player_id)
 	if _room_status == "PLAYING":
 		return
 	_room_card.visible = true
@@ -416,6 +508,12 @@ func _show_room(room: Dictionary) -> void:
 	_active_room_code = str(room.get("code", ""))
 	var seats: Array = room.get("players", [])
 	_room_has_space = seats.any(func(p: Variant) -> bool: return p == null)
+	_party = party_state(room, OnlineService.player_id)
+	if not _party.is_empty():
+		_show_party(room)
+		return
+	_ready_button.visible = true
+	_leave_button.text = "LEAVE ROOM"
 	var lines := ["Room code: %s" % _active_room_code]
 	if bool(room.get("team", false)):
 		lines.append("Team Up 2 vs 2: Red and Yellow against Green and Blue")
@@ -448,11 +546,34 @@ func _show_room(room: Dictionary) -> void:
 	_render_players(OnlineService.online_players)
 
 
+## Room card for Team Up with a friend: team code, partner and the search.
+func _show_party(room: Dictionary) -> void:
+	var partner := partner_of(room, OnlineService.player_id)
+	_room_has_space = _party == "waiting"
+	var lines := [party_text(room, OnlineService.player_id)]
+	if _party == "ready" and not bool(partner.get("connected", true)):
+		lines.append("%s is offline." % str(partner.get("display_name", "Your partner")))
+	_room_info.text = "\n".join(lines)
+	_ready_button.visible = false
+	_start_button.text = "STOP SEARCH" if _party == "searching" else "FIND OPPONENTS"
+	_start_button.disabled = _party == "waiting"
+	_copy_code_button.disabled = _party != "waiting"
+	_leave_button.text = "LEAVE TEAM"
+	match _party:
+		"waiting":
+			_status.text = "Waiting for your partner. Share the team code or invite a player below."
+		"ready":
+			_status.text = "Your partner is here. Find opponents when you are both ready."
+		"searching":
+			_status.text = searching_text(room)
+	_render_players(OnlineService.online_players)
+
+
 func _copy_room_code() -> void:
 	if _active_room_code.is_empty():
 		return
 	DisplayServer.clipboard_set(_active_room_code)
-	show_toast("Room code copied. Send it to your friend.")
+	show_toast("Team code copied. Send it to your partner." if _party == "waiting" else "Room code copied. Send it to your friend.")
 
 
 func handle_back() -> void:
