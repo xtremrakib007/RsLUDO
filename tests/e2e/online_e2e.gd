@@ -105,9 +105,11 @@ static func legal_pawns(state: Dictionary) -> Array[int]:
 	var seat := int(state.seats[int(state.turn_index)])
 	# Team Up: a player whose pawns are all home moves their partner's pawns.
 	if bool(state.get("team", false)) and (state.finish_order as Array).has(seat) and not (state.get("forfeited", []) as Array).has(seat):
+		var own := seat
 		for other in state.seats:
-			if int(other) != seat and int(state.teams[str(int(other))]) == int(state.teams[str(seat)]):
+			if int(other) != own and int(state.teams[str(int(other))]) == int(state.teams[str(own)]):
 				seat = int(other)
+				break
 	var progress: Array = state.progress[str(seat)]
 	var roll := int(state.last_roll)
 	for pawn in 4:
