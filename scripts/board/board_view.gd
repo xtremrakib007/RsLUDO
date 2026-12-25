@@ -34,6 +34,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(_on_resized)
 	_rebuild_pawns()
+	_on_resized()
 
 
 ## Choose which seats are playing. Unused bases are drawn faded and stay empty.
