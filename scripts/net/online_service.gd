@@ -68,6 +68,12 @@ var guest_chosen := false
 var account: Dictionary = {}
 var online_count := 0
 var online_players: Array = []
+## Live player counts per game mode from the server, e.g. {"classic": 12, "team_up": 4}.
+## Empty until the server sends them (older servers never do).
+var mode_counts: Dictionary = {}
+## The last choices on the online picker ("2", "3", "4" or "friends"; "classic" or "team_up").
+var picked_players := "4"
+var picked_game := "classic"
 ## Most recent room invitation not yet answered.
 var pending_invite: Dictionary = {}
 ## Tournament of the match being played (empty for casual matches).
@@ -260,6 +266,7 @@ func _handle(message: Dictionary) -> void:
 		"PRESENCE":
 			online_count = int(message.get("online_count", 0))
 			online_players = message.get("players", []) if message.get("players") is Array else []
+			mode_counts = message.get("modes", {}) if message.get("modes") is Dictionary else {}
 			presence_changed.emit(online_count, online_players)
 		"INVITE":
 			pending_invite = message

@@ -59,18 +59,16 @@ func test_online_screen_party_buttons() -> void:
 	var screen := scene.instantiate()
 	tree.root.add_child(screen)
 	await tree.process_frame
-	var team_button: Button = screen.get("_team_friend_button")
-	var count: OptionButton = screen.get("_count")
-	assert_false(team_button.visible, "only for Team Up")
-	count.select(count.get_item_index(OnlineScreenScript.TEAM_UP_ID))
-	count.item_selected.emit(count.selected)
-	assert_true(team_button.visible, "Team Up shows TEAM UP WITH A FRIEND")
+	screen.call("hide_login")
+	(screen.get("_player_tiles")["friends"] as Button).pressed.emit()
+	assert_eq(OnlineService.picked_game, "team_up", "2 FRIENDS, 2 ONLINE plays Team Up")
 	var start: Button = screen.get("_start_button")
 	var ready_button: Button = screen.get("_ready_button")
 	var copy: Button = screen.get("_copy_code_button")
 	var leave: Button = screen.get("_leave_button")
 	screen.call("_on_message", {"type": "ROOM_CREATED", "room": _party_room([_player("me", 0), null, null, null])})
 	assert_true((screen.get("_room_card") as Control).visible)
+	assert_false((screen.get("_picker") as Control).visible, "the room card takes the picker's place")
 	assert_eq(start.text, "FIND OPPONENTS")
 	assert_true(start.disabled, "waits for the partner")
 	assert_false(copy.disabled, "the team code can be copied")
@@ -87,6 +85,7 @@ func test_online_screen_party_buttons() -> void:
 	assert_true((screen.get("_status") as Label).text.contains("partner left"))
 	screen.call("_on_message", {"type": "LEFT_ROOM"})
 	assert_eq(screen.get("_party"), "")
+	assert_true((screen.get("_picker") as Control).visible, "the picker comes back after leaving")
 	# A normal friends' room still has the usual buttons.
 	screen.call("_on_message", {"type": "ROOM_SNAPSHOT", "room": {"code": "ABCD1234", "status": "LOBBY", "host_id": "me", "player_count": 2, "players": [_player("me", 0, false), null]}})
 	assert_true(ready_button.visible)
@@ -95,6 +94,8 @@ func test_online_screen_party_buttons() -> void:
 	screen.queue_free()
 	await tree.process_frame
 	OnlineService.player_id = old_id
+	OnlineService.picked_players = "4"
+	OnlineService.picked_game = "classic"
 
 
 func test_party_invite_says_team_up_partner() -> void:
@@ -117,7 +118,7 @@ func test_how_to_play_explains_team_up_with_a_friend() -> void:
 	await tree.process_frame
 	var found := false
 	for label in screen.find_children("*", "Label", true, false):
-		if (label as Label).text.contains("TEAM UP WITH A FRIEND"):
+		if (label as Label).text.contains("2 FRIENDS, 2 ONLINE"):
 			found = true
 	assert_true(found, "How to Play tells you how to team up with a friend online")
 	screen.queue_free()

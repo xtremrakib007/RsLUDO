@@ -53,6 +53,11 @@ func _ready() -> void:
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 2)
 	AppState.last_ranking = [2, 0] as Array[int]
 	await _shot("result", out_dir, func() -> void: pass)
+	# Online picker and sign-in popup, without connecting to the live server.
+	OnlineService.set("_server_url", "")
+	await _shot("online", out_dir, _setup_online_picker, "online_picker")
+	await _shot("online", out_dir, _setup_online_friends, "online_picker_friends")
+	await _shot("online", out_dir, func() -> void: _current.call("show_login"), "online_sign_in")
 	get_tree().quit()
 
 
@@ -80,6 +85,19 @@ func _shot(screen_id: String, out_dir: String, setup: Callable, file_name: Strin
 
 var _current: Node
 var _capture_style: int = 0
+
+
+## The picker as a connected player sees it, with example counts in place of the server's.
+func _setup_online_picker() -> void:
+	OnlineService.mode_counts = {"classic": 128, "team_up": 36}
+	_current.call("_on_presence", 164, [])
+	(_current.get("_picker") as Control).modulate.a = 1.0
+	(_current.get("_status") as Label).text = "Connected. Pick players and a game, then tap NEXT."
+
+
+func _setup_online_friends() -> void:
+	_setup_online_picker()
+	(_current.get("_player_tiles")["friends"] as Button).pressed.emit()
 
 
 ## Pawns spread around the board, two sharing a square, one in a home column.

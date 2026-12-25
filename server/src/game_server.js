@@ -241,10 +241,25 @@ function createGameServer(options = {}) {
     if (room && room.status === "LOBBY") return "in_room";
     return "online";
   }
+  /**
+   * Live player counts for the online game picker: connected players who sit in a
+   * casual room of each mode right now (waiting, searching or playing). Tournament
+   * rooms are left out. Real numbers only; apps show a "be the first" line at zero.
+   */
+  function modeCounts(online) {
+    const counts = { classic: 0, team_up: 0 };
+    for (const p of online) {
+      const room = rooms.get(p.room_id);
+      if (!room || room.tournament_id || !["LOBBY", "PLAYING"].includes(room.status) || !findMember(room, p.id)) continue;
+      counts[room.team ? "team_up" : "classic"] += 1;
+    }
+    return counts;
+  }
   function presenceList() {
     const online = [...players.values()].filter((p) => p.connected);
     return {
       online_count: online.length,
+      modes: modeCounts(online),
       players: online.slice(0, 100).map((p) => ({ player_id: p.id, display_name: p.name, signed_in: !!p.account_id, status: playerStatus(p) })),
     };
   }
