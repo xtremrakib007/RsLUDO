@@ -966,6 +966,7 @@ func _refresh_login() -> void:
 		_login_note.text = "Google sign-in is not set up on this server yet. Sign in with email or play as a guest."
 	else:
 		_login_note.text = ""
+	_login_note.visible = not _login_note.text.is_empty()
 	_login_google.disabled = OnlineService.is_connected_to_server() and not OnlineService.has_social_sign_in()
 
 
@@ -973,11 +974,13 @@ func _start_google() -> void:
 	if not OnlineService.is_connected_to_server():
 		OnlineService.ensure_connected(_name.text)
 		_login_note.text = "Connecting... tap CONTINUE WITH GOOGLE again in a moment."
+		_login_note.visible = true
 		return
 	if not OnlineService.has_social_sign_in():
 		_refresh_login()
 		return
 	_login_note.text = "Opening sign-in..."
+	_login_note.visible = true
 	OnlineService.social_sign_in(false)
 
 
@@ -987,6 +990,7 @@ func _on_social_changed(status: String) -> void:
 	_refresh_login()
 	if status == "failed":
 		_login_note.text = "Sign-in was not completed. Try again, or play as a guest."
+		_login_note.visible = true
 
 
 func _play_as_guest() -> void:

@@ -92,6 +92,7 @@ func _setup_online_picker() -> void:
 	OnlineService.mode_counts = {"classic": 128, "team_up": 36}
 	_current.call("_on_presence", 164, [])
 	(_current.get("_picker") as Control).modulate.a = 1.0
+	(_current.get("_friends_card") as Control).modulate.a = 1.0
 	(_current.get("_status") as Label).text = "Connected. Pick players and a game, then tap NEXT."
 
 
