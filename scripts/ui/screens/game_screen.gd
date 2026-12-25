@@ -16,6 +16,9 @@ var last_capture_style: int = -1
 var _rng := RandomNumberGenerator.new()
 var _bot_rng := RandomNumberGenerator.new()
 var _online := false
+## Online: the dice was tapped while the last move was still animating on your
+## turn. The roll is sent as soon as the animation ends, instead of being lost.
+var _roll_wanted := false
 ## Server messages waiting to be animated, in order.
 var _online_queue: Array[Dictionary] = []
 var _draining := false
@@ -51,17 +54,22 @@ func build() -> void:
 	_rng.randomize()
 
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(_corner_row(0, 1))
+	if _online and OnlineService.local_seat >= 0:
+		# Like other Ludo apps: your colour at the bottom left, so your dice and
+		# card are on your side of the screen. The board turns; colours stay.
+		_view_turns = BoardView.turns_to_bottom_left(OnlineService.local_seat)
+	content.add_child(_corner_row_for(0, 1))
 	board_holder = CenterContainer.new()
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board_holder.clip_contents = false
 	board = BoardView.new()
 	board.setup(_config.seats())
+	board.set_view_turns(_view_turns)
 	board.pawn_tapped.connect(_on_pawn_tapped)
 	board_holder.add_child(board)
 	content.add_child(board_holder)
-	content.add_child(_corner_row(3, 2))
+	content.add_child(_corner_row_for(3, 2))
 	content.add_child(_dice_panel())
 	if _online:
 		_timer_label = UIKit.label("", 17, Palette.ACCENT, HORIZONTAL_ALIGNMENT_LEFT, true)
@@ -127,6 +135,10 @@ func handle_back() -> void:
 func _on_dice_pressed() -> void:
 	if _online and local_match.state.current_seat() != OnlineService.local_seat:
 		return
+	if _online and _busy and local_match.state.phase == MatchState.Phase.AWAITING_ROLL:
+		# The countdown already runs while the last move finishes animating.
+		_roll_wanted = true
+		return
 	if _is_bot(local_match.state.current_seat()):
 		return
 	_roll_turn()
@@ -184,9 +196,15 @@ func _after_events() -> void:
 	if state.phase == MatchState.Phase.GAME_OVER:
 		_finish_match(_online_ranking if _online and not _online_ranking.is_empty() else local_match.ranking())
 		return
+	if state.phase != MatchState.Phase.AWAITING_ROLL or (_online and state.current_seat() != OnlineService.local_seat):
+		_roll_wanted = false
 	if state.phase == MatchState.Phase.AWAITING_ROLL:
 		if _online and state.current_seat() != OnlineService.local_seat:
 			_hint_label.text = _waiting_text("roll", state.current_seat())
+			return
+		if _roll_wanted:
+			_roll_wanted = false
+			_roll_turn()
 			return
 		if _is_bot(state.current_seat()):
 			_bot_roll()
