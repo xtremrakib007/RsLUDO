@@ -116,7 +116,9 @@ func make_button_row() -> HBoxContainer:
 	_mic_button = _round_button(Glyph.MIC_OFF, "Microphone")
 	_mic_button.pressed.connect(func() -> void: voice.set_mic(not voice.mic))
 	_speaker_button = _round_button(Glyph.SPEAKER_OFF, "Hear voice chat")
-	_speaker_button.pressed.connect(func() -> void: voice.set_listening(not voice.listening))
+	_speaker_button.pressed.connect(func() -> void:
+		voice.set_listening(not voice.listening)
+		save_listen_preference(voice.listening))
 	row.add_child(_chat_button)
 	row.add_child(_speaker_button)
 	row.add_child(_mic_button)
@@ -164,6 +166,26 @@ func _toast(text: String) -> void:
 	var screen := get_parent()
 	if screen != null and screen.has_method("show_toast"):
 		screen.show_toast(text)
+
+
+# --- Voice preference ------------------------------------------------------
+
+const PREFS_PATH := "user://voice_chat.cfg"
+
+
+## True unless the player turned voice chat off last time (then it stays off).
+static func listen_preference() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(PREFS_PATH) != OK:
+		return true
+	return bool(cfg.get_value("voice", "listen", true))
+
+
+static func save_listen_preference(value: bool) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(PREFS_PATH)
+	cfg.set_value("voice", "listen", value)
+	cfg.save(PREFS_PATH)
 
 
 # --- Chat panel ------------------------------------------------------------
@@ -376,7 +398,11 @@ func _on_message(message: Dictionary) -> void:
 		"CHAT_HISTORY":
 			_probe_pending = false
 			_probe_deadline_ms = -1
-			_confirmed = true
+			if not _confirmed:
+				_confirmed = true
+				# Voices are heard by default (no microphone needed); the speaker button turns it off.
+				if listen_preference() and not voice.listening:
+					voice.set_listening(true)
 			for item in message.get("messages", []):
 				if item is Dictionary:
 					_add_chat(item, false)

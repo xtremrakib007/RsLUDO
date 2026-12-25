@@ -16,8 +16,12 @@ signal speaking_changed(player_id: String, speaking: bool)
 
 const MIC_BUS := "RsVoiceMic"
 const FRAME_SAMPLES := 4000 # 0.25 s at 16 kHz
-## Below this loudness a piece counts as silence and is not sent.
-const VOICE_THRESHOLD := 0.012
+## Below this loudness a piece counts as silence and is not sent. Phone microphones
+## pick up a voice at arm's length quite quietly, so this is kept low.
+const VOICE_THRESHOLD := 0.007
+## Quiet voices are made louder before sending, up to this many times.
+const MAX_GAIN := 4.0
+const TARGET_RMS := 0.12
 ## Pieces still sent after the voice drops below the threshold, so words are not cut.
 const HANGOVER_FRAMES := 3
 ## Silence put in front of each new burst of someone's voice, to absorb network jitter.
@@ -40,12 +44,32 @@ var _hangover := 0
 var _seq := 0
 var _local_speaking := false
 var _waiting_permission := false
+var _gain := 1.0
+## Ticks (ms) after which to check that the microphone really started; -1 when not waiting.
+var _mic_check_ms := -1
 ## player id -> { "player": AudioStreamPlayer, "playback": AudioStreamGeneratorPlayback, "until_ms": int }
 var _speakers: Dictionary = {}
 ## Phones play voices through the loudspeaker without echo cancellation, so while
 ## someone else is heard the microphone is not sent (no echo loop). Browsers
 ## cancel echo themselves.
 var half_duplex := not OS.has_feature("web")
+
+
+## Android: the microphone, once opened, stays open for the rest of the app session.
+## Godot 4.4 cannot reopen a phone's microphone after closing it: its OpenSL driver
+## keeps the old recorder on input_stop(), so the next input_start() fails with
+## ERR_ALREADY_IN_USE and the microphone is silent until the app restarts. That made
+## voice chat go quiet after the first time a player turned their mic off or left a
+## match. So on Android turning the mic off only stops sending.
+static var _shared_mic: AudioStreamPlayer
+## Tests: 1 or 0 overrides whether the microphone is kept open (-1: Android only).
+static var keep_mic_open_override := -1
+
+
+static func keeps_mic_open() -> bool:
+	if keep_mic_open_override >= 0:
+		return keep_mic_open_override == 1
+	return OS.get_name() == "Android"
 
 
 ## Voice streams of players that just stopped, kept for a moment (see _retire_player).
@@ -169,19 +193,33 @@ func _open_microphone() -> void:
 	_pending = PackedFloat32Array()
 	_previous = PackedFloat32Array()
 	_hangover = 0
+	_gain = 1.0
+	_mic_check_ms = Time.get_ticks_msec() + 1500
+	if keeps_mic_open() and is_instance_valid(_shared_mic) and not _shared_mic.is_queued_for_deletion():
+		_mic_player = _shared_mic
+		if not _mic_player.playing:
+			_mic_player.play()
+		return
 	_mic_player = AudioStreamPlayer.new()
+	_mic_player.name = "VoiceMicrophone"
 	_mic_player.stream = AudioStreamMicrophone.new()
 	_mic_player.bus = MIC_BUS
-	add_child(_mic_player)
+	if keeps_mic_open():
+		# Outside the board, so leaving a match does not close it.
+		_shared_mic = _mic_player
+		get_tree().root.add_child(_mic_player)
+	else:
+		add_child(_mic_player)
 	_mic_player.play()
 
 
 func _stop_mic() -> void:
 	_waiting_permission = false
-	if _mic_player != null:
+	_mic_check_ms = -1
+	if _mic_player != null and _mic_player != _shared_mic:
 		_mic_player.stop()
 		_mic_player.queue_free()
-		_mic_player = null
+	_mic_player = null
 	_capture = null
 	_set_local_speaking(false)
 
@@ -201,6 +239,11 @@ static func _ensure_mic_bus() -> int:
 
 
 func _process(_delta: float) -> void:
+	if _mic_check_ms >= 0 and Time.get_ticks_msec() >= _mic_check_ms:
+		_mic_check_ms = -1
+		# The microphone stream stops at once when the system would not open the microphone.
+		if mic and _mic_player != null and not _mic_player.playing:
+			mic_unavailable.emit("The microphone could not start. Close RS Ludo fully and open it again to talk.")
 	if _capture != null and mic:
 		var available := _capture.get_frames_available()
 		if available > 0:
@@ -236,6 +279,7 @@ func _handle_piece(piece: PackedFloat32Array) -> void:
 		if _hangover == 0 and not _previous.is_empty():
 			_send_piece(_previous)
 		_hangover = HANGOVER_FRAMES
+		_update_gain(piece)
 		_send_piece(piece)
 	elif _hangover > 0:
 		_hangover -= 1
@@ -244,9 +288,20 @@ func _handle_piece(piece: PackedFloat32Array) -> void:
 	_previous = piece if _hangover == 0 else PackedFloat32Array()
 
 
+## Follows the voice's loudness so quiet speakers come through clearly.
+func _update_gain(piece: PackedFloat32Array) -> void:
+	var level := VoiceCodec.rms(piece)
+	var wanted := clampf(TARGET_RMS / maxf(level, 0.0001), 1.0, MAX_GAIN)
+	_gain = lerpf(_gain, wanted, 0.5)
+
+
 func _send_piece(piece: PackedFloat32Array) -> void:
 	if not send_request.is_valid():
 		return
+	if _gain > 1.001:
+		piece = piece.duplicate()
+		for i in piece.size():
+			piece[i] = clampf(piece[i] * _gain, -1.0, 1.0)
 	_seq += 1
 	send_request.call({"type": "VOICE_DATA", "seq": _seq, "data": Marshalls.raw_to_base64(VoiceCodec.encode(piece))})
 

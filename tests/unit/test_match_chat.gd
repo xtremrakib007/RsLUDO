@@ -231,3 +231,109 @@ func test_chat_hides_itself_on_an_older_server() -> void:
 	OnlineService.local_seat = -1
 	OnlineService.player_id = saved_player
 	AppState.match_config = null
+
+
+func test_android_keeps_the_microphone_open_between_matches() -> void:
+	# Godot 4.4 cannot reopen a phone's microphone once closed, so on Android the
+	# microphone opened for voice chat must survive turning the mic off and leaving the board.
+	VoiceChat.keep_mic_open_override = 1
+	var first := VoiceChat.new()
+	tree.root.add_child(first)
+	first.mic = true
+	first.call("_open_microphone")
+	var mic: AudioStreamPlayer = first.get("_mic_player")
+	assert_not_null(mic, "the microphone stream is created")
+	if mic != null:
+		assert_true(mic.get_parent() == tree.root, "it lives outside the board")
+	first.set_mic(false)
+	first.queue_free()
+	await tree.process_frame
+	assert_true(is_instance_valid(mic) and not mic.is_queued_for_deletion(), "turning the mic off and leaving does not close it")
+	var second := VoiceChat.new()
+	tree.root.add_child(second)
+	second.mic = true
+	second.call("_open_microphone")
+	assert_true(second.get("_mic_player") == mic, "the next match reuses the same microphone")
+	second.queue_free()
+	await tree.process_frame
+	if is_instance_valid(mic):
+		mic.queue_free()
+	VoiceChat._shared_mic = null
+	VoiceChat.keep_mic_open_override = 0
+	# Elsewhere (web, desktop) the microphone is closed when the mic is turned off.
+	var other := VoiceChat.new()
+	tree.root.add_child(other)
+	other.mic = true
+	other.call("_open_microphone")
+	var own: AudioStreamPlayer = other.get("_mic_player")
+	assert_true(own != null and own.get_parent() == other, "the microphone belongs to this board")
+	other.set_mic(false)
+	await tree.process_frame
+	assert_false(is_instance_valid(own), "and closes when the mic is turned off")
+	other.queue_free()
+	await tree.process_frame
+	VoiceChat.keep_mic_open_override = -1
+
+
+func test_quiet_voices_are_sent_and_made_louder() -> void:
+	var voice := VoiceChat.new()
+	var sent: Array[Dictionary] = []
+	voice.send_request = func(message: Dictionary) -> void: sent.append(message)
+	voice.half_duplex = false
+	tree.root.add_child(voice)
+	voice.mic = true
+	voice.listening = true
+	# A voice at arm's length from a phone: about -38 dB.
+	voice.feed_microphone(_tone(1.0, AudioServer.get_mix_rate(), 0.014))
+	assert_true(sent.size() >= 3, "a quiet voice is still sent (%d pieces)" % sent.size())
+	if not sent.is_empty():
+		var last := VoiceCodec.decode(Marshalls.base64_to_raw(str(sent.back().data)))
+		assert_true(VoiceCodec.rms(last) > 0.02, "and arrives louder than it was spoken (%f)" % VoiceCodec.rms(last))
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_voices_are_heard_by_default_unless_turned_off() -> void:
+	var saved := FileAccess.get_file_as_string(MatchChat.PREFS_PATH) if FileAccess.file_exists(MatchChat.PREFS_PATH) else ""
+	DirAccess.remove_absolute(MatchChat.PREFS_PATH)
+	assert_true(MatchChat.listen_preference(), "voice chat is on for new players")
+	var saved_player := OnlineService.player_id
+	OnlineService.player_id = "me"
+	var config := MatchConfig.create(ClassicMode.ID, 2)
+	config.owner_seat = 0
+	AppState.match_config = config
+	OnlineService.room_snapshot = _online_room()
+	OnlineService.local_seat = 0
+	OnlineService.active_match = true
+	var screen: Node = (load(SceneRouterScript.SCREENS["game"]) as PackedScene).instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	var chat: MatchChat = screen.get("chat")
+	assert_not_null(chat, "online matches have chat")
+	if chat != null:
+		assert_false(chat.voice.listening, "nothing is turned on before the server answers")
+		OnlineService.call("_handle", {"type": "CHAT_HISTORY", "messages": []})
+		assert_true(chat.voice.listening, "other players are heard without pressing anything")
+		assert_false(chat.voice.mic, "the microphone stays off until the player turns it on")
+	screen.queue_free()
+	await tree.process_frame
+	MatchChat.save_listen_preference(false)
+	assert_false(MatchChat.listen_preference(), "turning voice off is remembered")
+	screen = (load(SceneRouterScript.SCREENS["game"]) as PackedScene).instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	chat = screen.get("chat")
+	if chat != null:
+		OnlineService.call("_handle", {"type": "CHAT_HISTORY", "messages": []})
+		assert_false(chat.voice.listening, "a player who turned voice off is not switched back on")
+	screen.queue_free()
+	await tree.process_frame
+	DirAccess.remove_absolute(MatchChat.PREFS_PATH)
+	if not saved.is_empty():
+		var f := FileAccess.open(MatchChat.PREFS_PATH, FileAccess.WRITE)
+		f.store_string(saved)
+	OnlineService.active_match = false
+	OnlineService.room_snapshot = {}
+	OnlineService.local_seat = -1
+	OnlineService.player_id = saved_player
+	AppState.match_config = null
