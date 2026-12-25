@@ -15,6 +15,9 @@ var active_seats: Array[int] = [0, 1, 2, 3]
 var _pawns: Dictionary = {}
 var _state: MatchState = null
 var _selectable: Array[Vector2i] = []
+## Quarter turns (clockwise) the board is shown with. Online, the board turns so
+## your own colour sits at the bottom left; the rules never see this.
+var view_turns: int = 0
 
 
 func _ready() -> void:
@@ -28,6 +31,18 @@ func setup(seats: Array[int]) -> void:
 	active_seats = seats.duplicate()
 	if is_inside_tree():
 		_rebuild_pawns()
+	queue_redraw()
+
+
+## Turns the board so the colour in `seat` is drawn at the bottom-left corner.
+static func turns_to_bottom_left(seat: int) -> int:
+	return posmod(3 - seat, 4)
+
+
+## Shows the board turned by `turns` quarter turns clockwise.
+func set_view_turns(turns: int) -> void:
+	view_turns = posmod(turns, 4)
+	_layout_pawns()
 	queue_redraw()
 
 
@@ -53,13 +68,30 @@ func board_origin() -> Vector2:
 	return (size - Vector2(side, side)) * 0.5
 
 
-## Converts a grid point (BoardLayout units) to this control's local position.
+## Converts a grid point (BoardLayout units) to this control's local position,
+## turned by view_turns around the board's centre.
 func grid_to_local(point: Vector2) -> Vector2:
-	return board_origin() + point * cell_size()
+	return board_origin() + turned_point(point, view_turns) * cell_size()
+
+
+## A grid point turned `turns` quarter turns clockwise around the board's centre.
+static func turned_point(point: Vector2, turns: int) -> Vector2:
+	var half := BoardLayout.GRID_SIZE * 0.5
+	var v := point - Vector2(half, half)
+	for i in posmod(turns, 4):
+		v = Vector2(-v.y, v.x)
+	return v + Vector2(half, half)
+
+
+## A grid rectangle (BoardLayout units) in this control's coordinates.
+func grid_rect_to_local(rect: Rect2) -> Rect2:
+	var a := grid_to_local(rect.position)
+	var b := grid_to_local(rect.end)
+	return Rect2(a.min(b), (a - b).abs())
 
 
 func cell_rect(cell: Vector2i) -> Rect2:
-	return Rect2(grid_to_local(Vector2(cell)), Vector2.ONE * cell_size())
+	return grid_rect_to_local(Rect2(Vector2(cell), Vector2.ONE))
 
 
 # --- Pawns --------------------------------------------------------------
@@ -259,7 +291,7 @@ func _draw_luxury_cell(rect: Rect2, fill: Color, cs: float, radius_scale: float 
 
 func _draw_base(seat: int, cs: float) -> void:
 	var base := BoardLayout.base_rect(seat)
-	var rect := Rect2(grid_to_local(Vector2(base.position)), Vector2(base.size) * cs)
+	var rect := grid_rect_to_local(Rect2(Vector2(base.position), Vector2(base.size)))
 	var color := _seat_color(seat)
 	var dark := color.darkened(0.34)
 	# Saturated jewel-tone enamel with a gold keyline.
@@ -295,7 +327,7 @@ func _draw_track(cs: float) -> void:
 	for seat in BoardLayout.SEAT_COUNT:
 		var entry := BoardLayout.track_cell(BoardLayout.home_entry_index(seat))
 		var first: Vector2i = BoardLayout.home_column_cells(seat)[0]
-		var direction := Vector2(first - entry)
+		var direction := cell_rect(first).get_center() - cell_rect(entry).get_center()
 		_draw_arrow(cell_rect(entry).get_center(), direction, cs * 0.3, _seat_color(seat))
 
 
@@ -307,7 +339,7 @@ func _draw_home_columns(cs: float) -> void:
 
 
 func _draw_centre(cs: float) -> void:
-	var centre := Rect2(grid_to_local(Vector2(BoardLayout.CENTRE_RECT.position)), Vector2(BoardLayout.CENTRE_RECT.size) * cs)
+	var centre := grid_rect_to_local(Rect2(Vector2(BoardLayout.CENTRE_RECT.position), Vector2(BoardLayout.CENTRE_RECT.size)))
 	var medallion := UIKit.flat_style(Color("14243b"), int(cs * 0.16), Color("e3c27a"), maxf(1.0, cs * 0.045), int(cs * 0.025))
 	draw_style_box(medallion, centre.grow(-cs * 0.025))
 	for seat in BoardLayout.SEAT_COUNT:

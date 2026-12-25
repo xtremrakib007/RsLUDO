@@ -14,6 +14,9 @@ var _dice_pulse: Tween
 var _dice_slots: Dictionary = {}
 var _dice_seat: int = -1
 var _dice_moving := false
+## Quarter turns the board is shown with (online: your colour at the bottom left).
+## Corner 0 is top left, 1 top right, 2 bottom right, 3 bottom left.
+var _view_turns: int = 0
 var _hint_label: Label
 var _panels: Dictionary = {}
 var _status_labels: Dictionary = {}
@@ -146,6 +149,17 @@ func _subtitle() -> String:
 
 # --- Player panels ------------------------------------------------------
 
+## The colour shown in a screen corner (0 top left, 1 top right, 2 bottom right,
+## 3 bottom left) once the board is turned by _view_turns.
+func _seat_at_corner(corner: int) -> int:
+	return posmod(corner - _view_turns, 4)
+
+
+## The row of player cards above (corners 0 and 1) or below (3 and 2) the board.
+func _corner_row_for(left_corner: int, right_corner: int) -> Control:
+	return _corner_row(_seat_at_corner(left_corner), _seat_at_corner(right_corner))
+
+
 func _corner_row(left_seat: int, right_seat: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
@@ -165,6 +179,13 @@ func _dice_slot(seat: int) -> Control:
 		return slot
 	slot.custom_minimum_size = Vector2(108, 108)
 	slot.item_rect_changed.connect(_snap_dice)
+	# A tap on the spot counts as a tap on the dice when the dice belongs there,
+	# so a tap still lands while the dice is flying in.
+	slot.mouse_filter = Control.MOUSE_FILTER_STOP
+	slot.gui_input.connect(func(event: InputEvent) -> void:
+		if _dice_tap_event(event) and seat == _dice_seat:
+			slot.accept_event()
+			_on_dice_pressed())
 	_dice_slots[seat] = slot
 	return slot
 
@@ -320,6 +341,13 @@ func _snap_dice() -> void:
 		_dice_button.position = target
 		_dice_button.size = slot.size
 		_dice_button.pivot_offset = slot.size * 0.5
+
+
+## True for the press of a mouse click or a touch.
+static func _dice_tap_event(event: InputEvent) -> bool:
+	if event is InputEventMouseButton:
+		return (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT
+	return event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed
 
 
 ## Override: what happens when the dice is tapped.
