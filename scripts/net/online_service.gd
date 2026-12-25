@@ -439,9 +439,9 @@ func decline_invite() -> void:
 	_send({"type": "DECLINE_INVITE", "player_id": str(pending_invite.get("from_player_id", ""))})
 	pending_invite = {}
 
-func create_room(player_count: int) -> void: _send({"type": "CREATE_ROOM", "player_count": player_count})
+func create_room(player_count: int, team: bool = false) -> void: _send({"type": "CREATE_ROOM", "player_count": player_count, "team": team and player_count == 4})
 func join_room(room_code: String) -> void: _send({"type": "JOIN_ROOM", "code": room_code.strip_edges().to_upper()})
-func quick_match(player_count: int) -> void: _send({"type": "QUICK_MATCH", "player_count": player_count})
+func quick_match(player_count: int, team: bool = false) -> void: _send({"type": "QUICK_MATCH", "player_count": player_count, "team": team and player_count == 4})
 func set_ready(ready: bool) -> void: _send({"type": "SET_READY", "ready": ready})
 func start_match() -> void: _send({"type": "START_MATCH"})
 func request_resync() -> void: _send({"type": "RESYNC_REQUEST"})
@@ -589,6 +589,9 @@ func enter_match(room: Dictionary) -> bool:
 	if local_seat < 0:
 		return false
 	config.owner_seat = local_seat
+	# Team Up rooms: partners sit opposite (Red and Yellow against Green and Blue).
+	config.team_mode = bool(room.get("team", false)) and count == 4
+	config.friendly_capture = false
 	AppState.match_config = config
 	AppState.resume_match = {}
 	room_snapshot = room

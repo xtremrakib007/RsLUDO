@@ -72,7 +72,8 @@ static func danger(state: MatchState, rules: LudoRulesConfig, seat: int, track_i
 		return 0.0
 	var survival := 1.0
 	for other in state.seats:
-		if other == seat or state.finish_order.has(other):
+		# Partners never capture each other in Team Up, so they are no threat.
+		if other == seat or state.finish_order.has(other) or (state.same_team(seat, other) and not state.friendly_capture):
 			continue
 		for pawn in BoardLayout.PAWNS_PER_PLAYER:
 			var progress := state.pawn_progress(other, pawn)

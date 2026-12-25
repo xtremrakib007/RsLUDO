@@ -23,7 +23,7 @@ func build() -> void:
 	social.add_theme_constant_override("h_separation", 10)
 	social.add_theme_constant_override("v_separation", 10)
 	social.add_child(_feature_tile(GameIcon.Kind.GLOBE, "ONLINE", "Play worldwide", Color("2586e8")))
-	social.add_child(_feature_tile("⚔", "TEAM UP", "Play with a team", Color("17a7a0")))
+	social.add_child(_feature_tile("⚔", "TEAM UP", "Classic 2 vs 2", Color("17a7a0")))
 	social.add_child(_feature_tile("❤", "FRIENDS", "Invite by room code", Color("d94d70")))
 	content.add_child(social)
 
@@ -250,13 +250,14 @@ func _game_tile(emoji: Variant, title_text: String, subtitle: String, tint: Colo
 	return button
 
 
-## Team Up is a Classic offline option (2 vs 2) chosen on the player-count screen.
+## Team Up is Classic Ludo played 2 vs 2: opens Classic with Team Up already on.
 func _open_team_up() -> void:
-	_open_mode(ClassicMode.ID)
+	_open_mode(ClassicMode.ID, true)
 
 
-func _open_mode(mode_id: String) -> void:
+func _open_mode(mode_id: String, team_up: bool = false) -> void:
 	AppState.pending_mode_id = mode_id
+	AppState.pending_team_mode = team_up
 	SceneRouter.goto("player_select")
 
 

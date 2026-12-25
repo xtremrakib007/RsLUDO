@@ -12,12 +12,12 @@ var rules: LudoRulesConfig
 ## Snakes & Ladders rules and the chosen board.
 var snl_rules: SnlRules = SnlRules.new()
 var board_id: String = ""
-## Cooperative offline 2-vs-2 Classic mode.
+## Team Up: Classic Ludo played 2 vs 2 (offline, with bots, or online).
 var team_mode: bool = false
 ## Seat (0..3) -> team id (0 or 1); default partners are opposite seats.
 var team_by_seat: Dictionary = {0: 0, 1: 1, 2: 0, 3: 1}
-## When false, a player cannot capture their teammate.
-var friendly_capture: bool = true
+## When false, a player cannot capture their teammate (the Team Up default).
+var friendly_capture: bool = false
 ## Seat of the person who owns this device ("you"): their wins count in the
 ## profile stats. The first human seat offline; the player's own seat online.
 var owner_seat: int = -1

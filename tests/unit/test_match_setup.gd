@@ -37,7 +37,7 @@ func test_team_classic_defaults_to_opposite_seat_partners() -> void:
 	assert_true(config.team_for_seat(0) != config.team_for_seat(1), "opposing teams differ")
 	config.set_team(1, 0)
 	assert_eq(config.team_for_seat(1), 0, "custom team assignment is accepted")
-	assert_true(config.friendly_capture, "friendly capture defaults on")
+	assert_false(config.friendly_capture, "partners cannot capture each other by default")
 
 
 func test_three_player_setup() -> void:

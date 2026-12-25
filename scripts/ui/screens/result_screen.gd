@@ -26,6 +26,9 @@ func build() -> void:
 	var winning_title := ("TEAM %s WINS!" % ("A" if config.team_for_seat(winner.seat) == 0 else "B")) if config.team_mode else ("%s wins!" % winner.display_name)
 	content.add_child(UIKit.title(winning_title, 60, winner.color().lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
 	var your_place := _your_place(config, ranking)
+	var team_line := team_result_text(config, ranking, _owner_is_clear(config))
+	if team_line != "":
+		content.add_child(UIKit.title(team_line, 34, Palette.ACCENT, HORIZONTAL_ALIGNMENT_CENTER))
 	if your_place > 1:
 		content.add_child(UIKit.title("You finished %s" % PLACES[your_place - 1], 34, MEDAL_COLORS[your_place - 1] if your_place <= 3 else Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var mode := ModeRegistry.get_mode(config.mode_id)
@@ -38,8 +41,16 @@ func build() -> void:
 		var player := config.player_at_seat(ranking[i])
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 16)
-		var place := UIKit.title(PLACES[i], 30, MEDAL_COLORS[i] if i < MEDAL_COLORS.size() and not config.team_mode else (Palette.ACCENT if i == 0 else Palette.TEXT_MUTED))
-		place.custom_minimum_size = Vector2(80, 0)
+		var place: Label
+		if config.team_mode:
+			# Team Up has no places: both partners of the winning team win.
+			var team := config.team_for_seat(player.seat)
+			var won := team == config.team_for_seat(winner.seat)
+			place = UIKit.title("TEAM %s" % ("A" if team == 0 else "B"), 24, Palette.GOLD_TOP if won else Palette.TEXT_MUTED)
+			place.custom_minimum_size = Vector2(120, 0)
+		else:
+			place = UIKit.title(PLACES[i], 30, MEDAL_COLORS[i] if i < MEDAL_COLORS.size() else Palette.TEXT_MUTED)
+			place.custom_minimum_size = Vector2(80, 0)
 		row.add_child(place)
 		row.add_child(UIKit.color_dot(player.color(), 34))
 		var name_label := UIKit.title(player.display_name, 30)
@@ -56,11 +67,26 @@ func build() -> void:
 ## Your place (1 for 1st) when the result is clearly yours: online, or offline
 ## with one person against bots. 0 in pass and play and Team Up.
 static func _your_place(config: MatchConfig, ranking: Array[int]) -> int:
-	if config.team_mode or config.owner_seat < 0:
-		return 0
-	if not AppState.last_match_online and config.human_count() != 1:
+	if config.team_mode or not _owner_is_clear(config):
 		return 0
 	return ranking.find(config.owner_seat) + 1
+
+
+## True when "you" is one known seat: online, or offline with one person against bots.
+static func _owner_is_clear(config: MatchConfig) -> bool:
+	if config.owner_seat < 0:
+		return false
+	return AppState.last_match_online or config.human_count() == 1
+
+
+## Team Up line under the winning team: whether your team won, or "" outside Team Up
+## (or when it is not clear which seat is yours).
+static func team_result_text(config: MatchConfig, ranking: Array[int], owner_clear: bool) -> String:
+	if not config.team_mode or not owner_clear or ranking.is_empty():
+		return ""
+	if config.team_for_seat(config.owner_seat) == config.team_for_seat(ranking[0]):
+		return "You and your partner won!"
+	return "Your team lost this time"
 
 
 func _add_buttons(can_replay: bool) -> void:

@@ -8,13 +8,39 @@ const HOME = 56;
 const seatsFor = (n) => (n === 2 ? [0, 2] : n === 3 ? [0, 1, 2] : [0, 1, 2, 3]);
 const phaseName = (n) => ["AWAITING_ROLL", "AWAITING_MOVE", "GAME_OVER"][n] || "AWAITING_ROLL";
 
-function freshState(seats) {
+/**
+ * A new match. `options.team` (4 players only) plays Team Up: partners sit opposite
+ * (seats 0+2 against 1+3), never capture each other, a partner whose pawns are all home
+ * keeps rolling to move the other partner's pawns, and the team wins when both are home.
+ */
+function freshState(seats, options = {}) {
   const progress = {};
   for (const seat of seats) progress[seat] = [-1, -1, -1, -1];
-  return {
+  const state = {
     schema_version: 2, seats: [...seats], progress, turn_index: 0, phase: 0, last_roll: 0,
     consecutive_sixes: 0, finish_order: [], forfeited: [], sequence: 0,
   };
+  if (options.team && seats.length === 4) {
+    state.team = true;
+    state.teams = {};
+    for (const seat of seats) state.teams[seat] = seat % 2;
+  }
+  return state;
+}
+function teamOf(s, seat) { return s.team ? s.teams[seat] : -1 - seat; }
+function sameTeam(s, a, b) { return !!s.team && a !== b && teamOf(s, a) === teamOf(s, b); }
+function partnerOf(s, seat) {
+  if (!s.team) return -1;
+  const partner = s.seats.find((other) => sameTeam(s, seat, other));
+  return partner === undefined ? -1 : partner;
+}
+/** Whose pawns `seat` moves on its turn: its own, or in Team Up its partner's once its own are all home. */
+function movingSeat(s, seat) {
+  if (s.team && s.finish_order.includes(seat) && !(s.forfeited || []).includes(seat)) {
+    const partner = partnerOf(s, seat);
+    if (partner >= 0 && !s.finish_order.includes(partner) && !(s.forfeited || []).includes(partner)) return partner;
+  }
+  return seat;
 }
 function currentSeat(s) { return s.seats[s.turn_index]; }
 function trackIndex(seat, p) { return p < 0 || p > 50 ? -1 : (seat * 13 + p) % 52; }
@@ -25,12 +51,15 @@ function target(from, roll) {
   const to = from + roll;
   return to > HOME ? -2 : to;
 }
+/** True once a seat takes no more turns: forfeited, or finished with no partner left to help. */
 function isOut(s, seat) {
-  return s.finish_order.includes(seat) || (s.forfeited || []).includes(seat);
+  if ((s.forfeited || []).includes(seat)) return true;
+  if (!s.finish_order.includes(seat)) return false;
+  return movingSeat(s, seat) === seat;
 }
 function activeSeats(s) { return s.seats.filter((seat) => !isOut(s, seat)); }
 function legalMoves(s, roll) {
-  const seat = currentSeat(s), out = [];
+  const seat = movingSeat(s, currentSeat(s)), out = [];
   for (let pawn = 0; pawn < 4; pawn++) {
     const from = s.progress[seat][pawn], to = target(from, roll);
     if (to >= 0) out.push({ seat, pawn, from, to });
@@ -47,16 +76,46 @@ function nextTurn(s) {
 }
 function finished(s, seat) { return s.progress[seat].filter((p) => p === HOME).length === 4; }
 function score(s, seat) { return s.progress[seat].reduce((x, p) => x + p + 1, 0); }
-/** Finishers first, then players still racing (by progress), then forfeits (latest forfeit ranks higher). */
+/**
+ * Team Up: the team whose partners both brought all pawns home; or, when a partner who
+ * had not finished left the match, the other team. -9 while undecided (or not Team Up).
+ */
+function winningTeam(s) {
+  if (!s.team) return -9;
+  for (const seat of s.finish_order) {
+    const partner = partnerOf(s, seat);
+    if (partner < 0 || s.finish_order.includes(partner)) return teamOf(s, seat);
+  }
+  for (const seat of s.forfeited || []) {
+    if (!s.finish_order.includes(seat)) return 1 - teamOf(s, seat);
+  }
+  return -9;
+}
+/**
+ * Finishers first, then players still racing (by progress), then forfeits (latest forfeit
+ * ranks higher). In Team Up both partners of the winning team come first.
+ */
 function ranking(s) {
   const forfeited = s.forfeited || [];
+  const winners = winningTeam(s);
+  if (winners !== -9) {
+    const team = (t) => s.seats.filter((seat) => teamOf(s, seat) === t)
+      .sort((a, b) => rankKey(s, a) - rankKey(s, b) || score(s, b) - score(s, a));
+    return team(winners).concat(team(1 - winners));
+  }
   const result = [...s.finish_order];
   const racing = s.seats.filter((seat) => !result.includes(seat) && !forfeited.includes(seat))
     .sort((a, b) => score(s, b) - score(s, a));
   return result.concat(racing, [...forfeited].reverse());
 }
+/** Sort key inside a team: finishers in finishing order, then racers, then forfeits. */
+function rankKey(s, seat) {
+  const done = s.finish_order.indexOf(seat);
+  if (done >= 0) return done;
+  return (s.forfeited || []).includes(seat) ? 100 : 50;
+}
 function gameOverIfDecided(s, events) {
-  if (activeSeats(s).length > 1) return false;
+  if (s.team ? winningTeam(s) === -9 : activeSeats(s).length > 1) return false;
   s.phase = 2;
   const order = ranking(s);
   events.push({ type: "GAME_OVER", winner: order[0], ranking: order });
@@ -90,7 +149,8 @@ function captureVictims(s, seat, track, attackers) {
   const count = Array.isArray(attackers) ? attackers.length : attackers;
   const victims = [];
   if (track < 0 || isSafe(track)) return victims;
-  for (const other of s.seats) if (other !== seat) {
+  // Team Up partners never capture each other.
+  for (const other of s.seats) if (other !== seat && !sameTeam(s, seat, other)) {
     const group = pawnsAt(s, other, track);
     if (group.length > 0 && group.length <= count) for (const p of group) victims.push({ seat: other, pawn: p });
   }
@@ -120,14 +180,19 @@ function applyMove(s, pawn) {
   if (extra) s.phase = 0; else nextTurn(s);
   return events;
 }
-/** Removes a seat from the race (left, disconnected too long, or idle). */
+/**
+ * Removes a seat from the race (left, disconnected too long, or idle). In Team Up a partner
+ * who had not finished leaving loses the match for their team; a finished partner who was
+ * only helping just stops helping (their pawns stay home).
+ */
 function forfeit(s, seat) {
   if (s.phase === 2) throw Error("MATCH_OVER");
   if (!s.seats.includes(seat) || isOut(s, seat)) throw Error("CANNOT_FORFEIT");
   if (!s.forfeited) s.forfeited = [];
   const wasCurrent = currentSeat(s) === seat;
+  const helper = s.finish_order.includes(seat);
   s.forfeited.push(seat);
-  s.progress[seat] = [-1, -1, -1, -1];
+  if (!helper) s.progress[seat] = [-1, -1, -1, -1];
   const events = [{ type: "PLAYER_FORFEITED", seat }];
   if (gameOverIfDecided(s, events)) return events;
   if (wasCurrent) nextTurn(s);
@@ -141,11 +206,10 @@ function forfeit(s, seat) {
  * same rules as a real move.
  */
 function autoMovePawn(s) {
-  const seat = currentSeat(s);
   const scored = legalMoves(s, s.last_roll).map((m) => {
     const trial = structuredClone(s);
     const events = applyMove(trial, m.pawn);
-    const track = trackIndex(seat, m.to);
+    const track = trackIndex(m.seat, m.to);
     let rank = 0;
     if (events.some((e) => e.type === "PAWN_CAPTURED")) rank = 5;
     else if (m.to === HOME) rank = 4;
@@ -166,4 +230,5 @@ function autoAction(s, rollDie) {
 module.exports = {
   seatsFor, phaseName, freshState, currentSeat, legalMoves, applyRoll, applyMove, forfeit,
   autoAction, autoMovePawn, ranking, activeSeats, trackIndex, isSafe, captureVictims, pawnsAt,
+  isOut, movingSeat, partnerOf, sameTeam, winningTeam,
 };

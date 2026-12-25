@@ -3,6 +3,8 @@ extends BaseScreen
 ## private rooms, players online (with invites) and links to tournaments.
 
 const STATUS_TEXT := {"online": "Online", "in_room": "In a room", "playing": "Playing", "in_tournament": "In a tournament"}
+## The match-size choice for Team Up (4 players, 2 vs 2).
+const TEAM_UP_ID := 104
 
 var _url: LineEdit
 var _name: LineEdit
@@ -173,6 +175,7 @@ func _play_section() -> Control:
 	_count.add_item("2 Players", 2)
 	_count.add_item("3 Players", 3)
 	_count.add_item("4 Players", 4)
+	_count.add_item("4 Players • Team Up 2 vs 2", TEAM_UP_ID)
 	_count.custom_minimum_size.y = 54
 	box.add_child(_count)
 	var actions := GridContainer.new()
@@ -182,12 +185,12 @@ func _play_section() -> Control:
 	var quick := UIKit.button("QUICK MATCH", UIKit.ButtonKind.PRIMARY, 58)
 	quick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quick.pressed.connect(func() -> void:
-		OnlineService.quick_match(_player_count())
+		OnlineService.quick_match(_player_count(), _team_up())
 		_status.text = "Looking for players...")
 	actions.add_child(quick)
 	var create := UIKit.button("CREATE ROOM", UIKit.ButtonKind.SECONDARY, 58)
 	create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	create.pressed.connect(func() -> void: OnlineService.create_room(_player_count()))
+	create.pressed.connect(func() -> void: OnlineService.create_room(_player_count(), _team_up()))
 	actions.add_child(create)
 	box.add_child(actions)
 	box.add_child(UIKit.label("JOIN A FRIEND", 13, Palette.TEXT_MUTED))
@@ -259,7 +262,15 @@ func _players_section() -> Control:
 
 
 func _player_count() -> int:
-	return int(_count.get_selected_id())
+	return player_count_for_choice(_count.get_selected_id())
+
+
+static func player_count_for_choice(choice_id: int) -> int:
+	return 4 if choice_id == TEAM_UP_ID else choice_id
+
+
+func _team_up() -> bool:
+	return _count.get_selected_id() == TEAM_UP_ID
 
 
 func _join_by_code() -> void:
@@ -406,6 +417,8 @@ func _show_room(room: Dictionary) -> void:
 	var seats: Array = room.get("players", [])
 	_room_has_space = seats.any(func(p: Variant) -> bool: return p == null)
 	var lines := ["Room code: %s" % _active_room_code]
+	if bool(room.get("team", false)):
+		lines.append("Team Up 2 vs 2: Red and Yellow against Green and Blue")
 	_my_ready = false
 	for player in seats:
 		if player == null:

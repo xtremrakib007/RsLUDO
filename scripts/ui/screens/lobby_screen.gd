@@ -44,11 +44,11 @@ func build() -> void:
 		_rules_body.add_child(UIKit.label("•  " + line, 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	if _config.team_mode:
 		var friendly := CheckButton.new()
-		friendly.text = "Allow friendly capture"
+		friendly.text = "Partners can capture each other"
 		friendly.button_pressed = _config.friendly_capture
 		friendly.toggled.connect(func(enabled: bool) -> void: _config.friendly_capture = enabled)
 		rules_column.add_child(friendly)
-		rules_column.add_child(UIKit.label("Both teammates must bring all eight pawns home to win together.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+		rules_column.add_child(UIKit.label("Both partners must bring all eight pawns home to win together. A partner who finishes first keeps rolling and moves the other partner's pawns.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	rules_column.add_child(_rules_body)
 	rules_card.add_child(rules_column)
 	content.add_child(rules_card)

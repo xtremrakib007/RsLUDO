@@ -265,6 +265,7 @@ function createGameServer(options = {}) {
     const now = clock();
     return {
       room_id: room.id, code: room.code, status: room.status, player_count: room.player_count, host_id: room.host_id, quick: !!room.quick,
+      team: !!room.team,
       players: room.seats.map((m) => (m ? memberView(room, m) : null)),
       match_id: room.match_id, state: room.state ? structuredClone(room.state) : null,
       turn_ms_left: room.status === "PLAYING" && room.turn_deadline ? Math.max(0, room.turn_deadline - now) : null,
@@ -337,7 +338,7 @@ function createGameServer(options = {}) {
     room.status = "PLAYING";
     room.match_id = id();
     room.started_at = clock();
-    room.state = rules.freshState(rules.seatsFor(room.player_count));
+    room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team });
     // A little extra for the apps to open the board.
     setTurnDeadline(room, [{ type: "ROLLED" }]);
     for (const m of room.seats) if (m) {
@@ -377,11 +378,18 @@ function createGameServer(options = {}) {
       tournament_round: room.tournament_round ?? null,
       final_state: state,
     };
+    // Team Up: both partners of the winning team win.
+    if (state.team) {
+      const winners = rules.winningTeam(state);
+      result.team = true;
+      result.winning_team = winners;
+      for (const row of result.players) { row.team = state.teams[row.seat]; row.won = row.team === winners; }
+    }
     history.push(result);
     if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
     store.save("history", history);
     for (const row of result.players) if (row.account_id) {
-      accounts.addStats(row.account_id, { games_played: 1, wins: row.place === 1 ? 1 : 0 });
+      accounts.addStats(row.account_id, { games_played: 1, wins: (state.team ? row.won : row.place === 1) ? 1 : 0 });
     }
     accounts.saveAccounts();
     room.status = "COMPLETED";
@@ -403,7 +411,9 @@ function createGameServer(options = {}) {
 
   function forfeitSeat(room, member, reason) {
     if (room.status !== "PLAYING" || room.state.phase === 2) return;
-    if ((room.state.forfeited || []).includes(member.seat) || room.state.finish_order.includes(member.seat)) return;
+    // A finished player keeps their place; in Team Up a finished partner who is still
+    // helping can leave too (they just stop helping).
+    if (rules.isOut(room.state, member.seat)) return;
     const events = rules.forfeit(room.state, member.seat);
     events[0].reason = reason;
     applyEvents(room, events);
@@ -702,7 +712,9 @@ function createGameServer(options = {}) {
 
     CREATE_ROOM(ws, session, msg) {
       requireCasualFree(session);
-      const room = makeRoom(Number(msg.player_count || 2));
+      const count = Number(msg.player_count || 2);
+      // Team Up (2 vs 2) needs four players.
+      const room = makeRoom(count, msg.team && count === 4 ? { team: true } : {});
       seatPlayer(room, session, true);
       sendRoom(room);
       send(ws, { type: "ROOM_CREATED", room: snapshot(room) });
@@ -722,8 +734,9 @@ function createGameServer(options = {}) {
       if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
       // Only join a search whose players are all still connected, so nobody is matched with someone who left.
       const allHere = (r) => r.seats.every((m) => { if (!m) return true; const p = players.get(m.id); return !!(p && p.connected && p.room_id === r.id); });
-      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && r.seats.some(Boolean) && r.seats.some((m) => !m) && allHere(r));
-      if (!room) { room = makeRoom(count, { quick: true }); seatPlayer(room, session, true); }
+      const team = !!msg.team && count === 4;
+      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && r.seats.some(Boolean) && r.seats.some((m) => !m) && allHere(r));
+      if (!room) { room = makeRoom(count, team ? { quick: true, team: true } : { quick: true }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.
       if (room.seats.every(Boolean)) {

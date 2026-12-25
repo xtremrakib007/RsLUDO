@@ -151,9 +151,12 @@ func _roll_turn() -> void:
 
 
 func _on_pawn_tapped(seat: int, pawn: int) -> void:
-	if _busy or is_paused() or _is_bot(seat):
+	# Whose turn it is decides, not whose pawn it is: in Team Up a finished
+	# player moves their partner's pawns.
+	var turn_seat := local_match.state.current_seat()
+	if _busy or is_paused() or _is_bot(turn_seat):
 		return
-	if _online and seat != OnlineService.local_seat:
+	if _online and turn_seat != OnlineService.local_seat:
 		return
 	for candidate in local_match.legal_moves():
 		if candidate.seat == seat and candidate.pawn == pawn:
@@ -267,7 +270,7 @@ func _play_events(events: Array[GameEvent]) -> void:
 				await _wait(0.4)
 			GameEvent.Type.PLAYER_FINISHED:
 				AudioManager.play_win()
-				_show_banner("%s brought all pawns home - %s place!" % [_name(d["seat"]), place_name(int(d.get("place", 1)))], Palette.seat_color(d["seat"]))
+				_show_banner(finished_banner_text(d), Palette.seat_color(d["seat"]))
 				for pawn in BoardLayout.PAWNS_PER_PLAYER:
 					CaptureAnimator.celebrate(board, board.pawn_node(d["seat"], pawn), board.cell_size())
 				await _wait(1.0)
@@ -332,7 +335,12 @@ func _apply_online_snapshot(snapshot: Dictionary) -> void:
 	if snapshot.is_empty(): return
 	var seats: Array[int] = []
 	for value in snapshot.get("seats",[]): seats.append(int(value))
-	var state := MatchState.create(seats)
+	var teams := {}
+	var team_data: Variant = snapshot.get("teams", {})
+	if bool(snapshot.get("team", false)) and team_data is Dictionary:
+		for key in team_data:
+			teams[int(key)] = int(team_data[key])
+	var state := MatchState.create(seats, not teams.is_empty(), teams, false)
 	var progress: Dictionary = snapshot.get("progress",{})
 	for seat in seats:
 		var values: Array = progress.get(str(seat),progress.get(seat,[-1,-1,-1,-1]))
@@ -503,7 +511,12 @@ func _refresh_ui() -> void:
 		MatchState.Phase.AWAITING_ROLL:
 			_hint_label.text = "Bot is thinking..." if _is_bot(state.current_seat()) else "Tap the dice to roll"
 		MatchState.Phase.AWAITING_MOVE:
-			_hint_label.text = "Bot is choosing a pawn..." if _is_bot(state.current_seat()) else "Tap a glowing pawn to move it %d" % state.last_roll
+			if _is_bot(state.current_seat()):
+				_hint_label.text = "Bot is choosing a pawn..."
+			elif state.moving_seat(state.current_seat()) != state.current_seat():
+				_hint_label.text = helping_text(_name(state.moving_seat(state.current_seat())), state.last_roll)
+			else:
+				_hint_label.text = "Tap a glowing pawn to move it %d" % state.last_roll
 		_:
 			_hint_label.text = "Match over"
 
@@ -517,7 +530,26 @@ func _waiting_text(action: String, seat: int) -> String:
 	return "Waiting for %s to %s..." % [_name(seat), action]
 
 
+## Banner when a player brings their last pawn home.
+func finished_banner_text(d: Dictionary) -> String:
+	var seat := int(d["seat"])
+	if _config.team_mode:
+		var partner := local_match.state.partner_of(seat)
+		if partner >= 0 and not local_match.state.finish_order.has(partner):
+			return "%s brought all pawns home! Now they help %s." % [_name(seat), _name(partner)]
+		return "%s brought all pawns home!" % _name(seat)
+	return "%s brought all pawns home - %s place!" % [_name(seat), place_name(int(d.get("place", 1)))]
+
+
+## Team Up hint for a finished player moving their partner's pawns.
+static func helping_text(partner_name: String, roll: int) -> String:
+	return "Help your partner: tap one of %s's glowing pawns to move it %d" % [partner_name, roll]
+
+
+## Team Up has no places: the team wins together and a finished partner keeps helping.
 func _finish_place(seat: int) -> int:
+	if _config.team_mode:
+		return 0
 	return local_match.state.finish_order.find(seat) + 1
 
 
@@ -530,5 +562,8 @@ func _panel_status(seat: int) -> String:
 		return "Left the match"
 	var home := "Home %d/4" % local_match.state.pawns_finished(seat)
 	if _config.team_mode:
-		return "TEAM %s • %s" % ["A" if _config.team_for_seat(seat) == 0 else "B", home]
+		var team := "A" if _config.team_for_seat(seat) == 0 else "B"
+		if local_match.state.finish_order.has(seat) and local_match.state.moving_seat(seat) != seat:
+			return "TEAM %s • All home, helping" % team
+		return "TEAM %s • %s" % [team, home]
 	return home

@@ -20,6 +20,8 @@ var games_won: int = 0
 var match_history: Array[Dictionary] = []
 ## Mode chosen on the home screen, used by the player-count screen.
 var pending_mode_id: String = ClassicMode.ID
+## True when the player-count screen should open with Team Up (2 vs 2) already on.
+var pending_team_mode: bool = false
 ## Match being set up or played.
 var match_config: MatchConfig = null
 ## Seats in finishing order for the last finished match (result screen).
