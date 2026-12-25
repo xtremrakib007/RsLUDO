@@ -1,8 +1,8 @@
 class_name VoiceChat
 extends Node
-## Voice chat for an online match. Microphone audio is captured on a muted bus,
-## turned into 16 kHz ADPCM (VoiceCodec) and sent to the game server in quarter
-## second pieces, only while the player is actually talking. Other players'
+## Voice chat for an online match, live like a phone call. Microphone audio
+## (VoiceMic) is turned into 16 kHz ADPCM (VoiceCodec) and sent to the game server
+## in short pieces, only while the player is actually talking. Other players'
 ## voices play through one AudioStreamGenerator each.
 ##
 ## The microphone is opened only when the player turns their mic on; on Android
@@ -14,14 +14,32 @@ signal mic_unavailable(reason: String)
 ## Someone started or stopped talking (player id; the local player is "me").
 signal speaking_changed(player_id: String, speaking: bool)
 
-const MIC_BUS := "RsVoiceMic"
-const FRAME_SAMPLES := 4000 # 0.25 s at 16 kHz
-## Below this loudness a piece counts as silence and is not sent.
-const VOICE_THRESHOLD := 0.012
-## Pieces still sent after the voice drops below the threshold, so words are not cut.
-const HANGOVER_FRAMES := 3
+## Length of one piece. Short pieces keep the delay low.
+const PIECE_MS := 80
+## Servers from before live voice accept only a few pieces a second.
+const OLD_SERVER_PIECE_MS := 250
+## Loudness a piece needs to count as talking: this much above the room's own noise,
+## and never below the minimum. Phones differ a lot in how loud they record.
+const MIN_VOICE := 0.004
+const VOICE_OVER_NOISE := 2.5
+const MAX_NOISE := 0.02
+## Sound still sent after the voice drops below the threshold, so words are not cut.
+const HANGOVER_MS := 600
+## Sound sent from just before the voice was noticed, so the first word is whole.
+const LEAD_IN_MS := 160
+## Quiet voices are made louder, up to this much, toward this loudness.
+const MAX_GAIN := 6.0
+const TARGET_VOICE := 0.12
 ## Silence put in front of each new burst of someone's voice, to absorb network jitter.
-const JITTER_PAD_SEC := 0.15
+const JITTER_PAD_SEC := 0.12
+## A voice further behind than this (after a network hiccup) catches up: first by
+## leaving out its pauses, then by leaving out anything.
+const BEHIND_MS := 300
+const MAX_BEHIND_MS := 550
+## How much louder than the expected echo of the loudspeaker the player must be.
+const VOICE_OVER_ECHO := 2.5
+## The echo of a voice can still be heard this long after it was played.
+const ECHO_TAIL_MS := 400
 const ANDROID_MIC := "android.permission.RECORD_AUDIO"
 
 ## Sends one request to the server (a Dictionary). Set by the owner.
@@ -31,26 +49,43 @@ var mic := false
 ## player id -> true for players this player muted.
 var muted: Dictionary = {}
 
-var _mic_player: AudioStreamPlayer
-var _capture: AudioEffectCapture
+var _mic_input: VoiceMic
 var _downsampler: VoiceCodec.Downsampler
+var _piece_ms := OLD_SERVER_PIECE_MS
 var _pending := PackedFloat32Array()
-var _previous := PackedFloat32Array()
+var _lead_in: Array[PackedFloat32Array] = []
 var _hangover := 0
+var _noise := MIN_VOICE / VOICE_OVER_NOISE
+var _gain := 1.0
+## Loudness of the echo in the microphone compared with the voices played (learned).
+var _echo_ratio := 1.0
 var _seq := 0
 var _local_speaking := false
 var _waiting_permission := false
-## player id -> { "player": AudioStreamPlayer, "playback": AudioStreamGeneratorPlayback, "until_ms": int }
+## player id -> { "player": AudioStreamPlayer, "playback": AudioStreamGeneratorPlayback, "until_ms": int, "levels": Array of [until ms, loudness] }
 var _speakers: Dictionary = {}
 ## Phones play voices through the loudspeaker without echo cancellation, so while
-## someone else is heard the microphone is not sent (no echo loop). Browsers
-## cancel echo themselves.
-var half_duplex := not OS.has_feature("web")
+## someone else is heard the microphone is only sent when the player is clearly
+## louder than that echo. Everybody can talk at once and nobody hears themselves.
+## Browsers cancel echo themselves.
+var echo_guard := not OS.has_feature("web")
+
+
+func _init() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 ## Voice streams of players that just stopped, kept for a moment (see _retire_player).
 static var _retired_streams: Array[Dictionary] = []
 const RETIRE_MS := 1000
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED:
+		# Sound from before the app went to the background is no longer live.
+		_pending = PackedFloat32Array()
+		if _mic_input != null:
+			_mic_input.skip_recorded()
 
 
 func _exit_tree() -> void:
@@ -79,6 +114,15 @@ static func _retire_player(player: Variant) -> void:
 
 
 # --- Controls --------------------------------------------------------------
+
+## The shortest piece the server takes, in milliseconds (0: a server that does not say).
+func set_server_piece_ms(value: int) -> void:
+	_piece_ms = clampi(value, PIECE_MS, OLD_SERVER_PIECE_MS) if value > 0 else OLD_SERVER_PIECE_MS
+
+
+func piece_samples() -> int:
+	return VoiceCodec.RATE * _piece_ms / 1000
+
 
 ## Hear other players (no microphone needed).
 func set_listening(value: bool) -> void:
@@ -113,6 +157,7 @@ func set_muted(player_id: String, value: bool) -> void:
 			var entry: Dictionary = _speakers[player_id]
 			entry.player.stop()
 			entry.until_ms = 0
+			entry.levels.clear()
 			speaking_changed.emit(player_id, false)
 	else:
 		muted.erase(player_id)
@@ -157,54 +202,35 @@ func _on_permission_result(permission: String, granted: bool) -> void:
 
 
 func _open_microphone() -> void:
-	if _mic_player != null:
-		return
-	if not ProjectSettings.get_setting("audio/driver/enable_input", false):
-		mic_unavailable.emit("Voice input is not available in this build.")
-		return
-	var bus := _ensure_mic_bus()
-	_capture = AudioServer.get_bus_effect(bus, 0) as AudioEffectCapture
-	_capture.clear_buffer()
-	_downsampler = VoiceCodec.Downsampler.new(AudioServer.get_mix_rate(), VoiceCodec.RATE)
+	_downsampler = null
 	_pending = PackedFloat32Array()
-	_previous = PackedFloat32Array()
+	_lead_in.clear()
 	_hangover = 0
-	_mic_player = AudioStreamPlayer.new()
-	_mic_player.stream = AudioStreamMicrophone.new()
-	_mic_player.bus = MIC_BUS
-	add_child(_mic_player)
-	_mic_player.play()
+	if _mic_input == null:
+		_mic_input = VoiceMic.shared(get_tree())
+		_mic_input.failed.connect(_on_mic_failed)
+	_mic_input.open()
+
+
+func _on_mic_failed(reason: String) -> void:
+	set_mic(false)
+	mic_unavailable.emit(reason)
 
 
 func _stop_mic() -> void:
 	_waiting_permission = false
-	if _mic_player != null:
-		_mic_player.stop()
-		_mic_player.queue_free()
-		_mic_player = null
-	_capture = null
+	if _mic_input != null:
+		_mic_input.failed.disconnect(_on_mic_failed)
+		_mic_input.close()
+		_mic_input = null
 	_set_local_speaking(false)
 
 
-## A muted bus with a capture effect: the microphone is recorded, never played back.
-static func _ensure_mic_bus() -> int:
-	var bus := AudioServer.get_bus_index(MIC_BUS)
-	if bus < 0:
-		AudioServer.add_bus()
-		bus = AudioServer.bus_count - 1
-		AudioServer.set_bus_name(bus, MIC_BUS)
-		var capture := AudioEffectCapture.new()
-		capture.buffer_length = 0.5
-		AudioServer.add_bus_effect(bus, capture, 0)
-	AudioServer.set_bus_mute(bus, true)
-	return bus
-
-
 func _process(_delta: float) -> void:
-	if _capture != null and mic:
-		var available := _capture.get_frames_available()
-		if available > 0:
-			feed_microphone(_capture.get_buffer(available))
+	if _mic_input != null and mic:
+		var recorded := _mic_input.read()
+		if not recorded.is_empty():
+			feed_microphone(recorded)
 	for id in _speakers:
 		var entry: Dictionary = _speakers[id]
 		var speaking := Time.get_ticks_msec() < int(entry.until_ms)
@@ -218,30 +244,64 @@ func feed_microphone(frames: PackedVector2Array) -> void:
 	if _downsampler == null:
 		_downsampler = VoiceCodec.Downsampler.new(AudioServer.get_mix_rate(), VoiceCodec.RATE)
 	_pending.append_array(_downsampler.push(frames))
-	while _pending.size() >= FRAME_SAMPLES:
-		var piece := _pending.slice(0, FRAME_SAMPLES)
-		_pending = _pending.slice(FRAME_SAMPLES)
+	var size := piece_samples()
+	while _pending.size() >= size:
+		var piece := _pending.slice(0, size)
+		_pending = _pending.slice(size)
 		_handle_piece(piece)
 
 
 func _handle_piece(piece: PackedFloat32Array) -> void:
-	if half_duplex and _anyone_speaking():
-		_hangover = 0
-		_previous = PackedFloat32Array()
-		_set_local_speaking(false)
-		return
-	var loud := VoiceCodec.rms(piece) >= VOICE_THRESHOLD
-	if loud:
-		# Start of a burst: send the quiet piece before it too, so the first word is whole.
-		if _hangover == 0 and not _previous.is_empty():
-			_send_piece(_previous)
-		_hangover = HANGOVER_FRAMES
-		_send_piece(piece)
+	var level := VoiceCodec.rms(piece)
+	var talking := level >= maxf(MIN_VOICE, _noise * VOICE_OVER_NOISE)
+	# The noise level follows quiet moments at once and loud ones very slowly.
+	_noise = clampf(minf(level, _noise * 1.01), MIN_VOICE / VOICE_OVER_NOISE, MAX_NOISE)
+	if echo_guard:
+		var played := _played_level()
+		if played > 0.0 and _is_echo(level, played):
+			_hangover = 0
+			_lead_in.clear()
+			_set_local_speaking(false)
+			return
+	if talking:
+		# Start of a burst: send the quiet moment before it too, so the first word is whole.
+		if _hangover == 0:
+			for earlier in _lead_in:
+				_send_piece(earlier)
+			_lead_in.clear()
+		_hangover = ceili(float(HANGOVER_MS) / _piece_ms)
+		_send_piece(_amplify(piece, level))
 	elif _hangover > 0:
 		_hangover -= 1
-		_send_piece(piece)
+		_send_piece(_amplify(piece, 0.0))
+	else:
+		_lead_in.append(piece)
+		if _lead_in.size() > ceili(float(LEAD_IN_MS) / _piece_ms):
+			_lead_in.pop_front()
 	_set_local_speaking(_hangover > 0)
-	_previous = piece if _hangover == 0 else PackedFloat32Array()
+
+
+## True when the microphone most likely hears only the loudspeaker. Learns how loud
+## the echo is: with headphones it soon expects none, and never blocks the player.
+func _is_echo(level: float, played: float) -> bool:
+	var ratio := level / played
+	var echo := ratio < _echo_ratio * VOICE_OVER_ECHO
+	_echo_ratio = clampf(lerpf(_echo_ratio, ratio, 0.15 if echo else 0.01), 0.005, 4.0)
+	return echo
+
+
+## Makes a quiet voice louder. `level` 0 keeps the current gain (pauses).
+func _amplify(piece: PackedFloat32Array, level: float) -> PackedFloat32Array:
+	var from := _gain
+	if level > 0.0:
+		_gain = lerpf(_gain, clampf(TARGET_VOICE / level, 1.0, MAX_GAIN), 0.25)
+	if is_equal_approx(from, 1.0) and is_equal_approx(_gain, 1.0):
+		return piece
+	var out := PackedFloat32Array()
+	out.resize(piece.size())
+	for i in piece.size():
+		out[i] = clampf(piece[i] * lerpf(from, _gain, float(i) / piece.size()), -1.0, 1.0)
+	return out
 
 
 func _send_piece(piece: PackedFloat32Array) -> void:
@@ -257,12 +317,17 @@ func _set_local_speaking(value: bool) -> void:
 		speaking_changed.emit("me", value)
 
 
-func _anyone_speaking() -> bool:
+## Loudest voice played just now (0: nobody was heard).
+func _played_level() -> float:
 	var now := Time.get_ticks_msec()
+	var loudest := 0.0
 	for id in _speakers:
-		if now < int(_speakers[id].until_ms) + 200:
-			return true
-	return false
+		var levels: Array = _speakers[id].levels
+		while not levels.is_empty() and now > int(levels[0][0]) + ECHO_TAIL_MS:
+			levels.pop_front()
+		for item in levels:
+			loudest = maxf(loudest, item[1])
+	return loudest
 
 
 # --- Other players ---------------------------------------------------------
@@ -278,6 +343,10 @@ func receive(message: Dictionary) -> void:
 	var entry := _speaker(id)
 	var playback: AudioStreamGeneratorPlayback = entry.playback
 	var now := Time.get_ticks_msec()
+	var level := VoiceCodec.rms(samples)
+	var behind := int(entry.until_ms) - now
+	if behind > MAX_BEHIND_MS or (behind > BEHIND_MS and level < MIN_VOICE):
+		return
 	var frames := PackedVector2Array()
 	if now >= int(entry.until_ms):
 		# A new burst: a little silence first, so late pieces do not cause gaps.
@@ -294,6 +363,7 @@ func receive(message: Dictionary) -> void:
 			frames = frames.slice(frames.size() - room) # Far behind: drop the oldest audio.
 		playback.push_buffer(frames)
 	entry.until_ms = int(entry.until_ms) + int(samples.size() * 1000.0 / VoiceCodec.RATE)
+	entry.levels.append([int(entry.until_ms), level])
 
 
 func _speaker(id: String) -> Dictionary:
@@ -308,9 +378,10 @@ func _speaker(id: String) -> Dictionary:
 	generator.buffer_length = 1.5
 	var player := AudioStreamPlayer.new()
 	player.stream = generator
+	player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(player)
 	player.play()
-	var entry := {"player": player, "playback": player.get_stream_playback(), "until_ms": 0, "speaking": false}
+	var entry := {"player": player, "playback": player.get_stream_playback(), "until_ms": 0, "speaking": false, "levels": []}
 	_speakers[id] = entry
 	return entry
 

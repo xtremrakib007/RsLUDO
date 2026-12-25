@@ -13,12 +13,14 @@ const MAX_TEXT = 120;
 const HISTORY_LIMIT = 30;
 /** Largest voice frame accepted, in base64 characters (about 0.3 s of 16 kHz ADPCM). */
 const MAX_VOICE_FRAME = 6000;
-/** Per-player limits: [count, window ms]. */
+/** Shortest voice piece the app may send. Told to the app in CHAT_HISTORY; short pieces keep voice live. */
+const VOICE_PIECE_MS = 80;
+/** Per-player limits: [count, window ms]. VOICE_DATA leaves room for bursts after a network hiccup. */
 const LIMITS = {
   CHAT_SEND: [6, 15_000],
   EMOTE: [8, 10_000],
   VOICE_STATE: [20, 10_000],
-  VOICE_DATA: [14, 2_000],
+  VOICE_DATA: [40, 2_000],
 };
 
 // Common English swear words and slurs. Matched as whole words (with simple
@@ -140,11 +142,13 @@ function createMatchChat(hooks) {
     },
     CHAT_HISTORY(ws, session) {
       const { room } = seated(session);
-      send(ws, { type: "CHAT_HISTORY", messages: history.get(room.id) || [] });
+      send(ws, { type: "CHAT_HISTORY", messages: history.get(room.id) || [], voice: { piece_ms: VOICE_PIECE_MS } });
       send(ws, { type: "VOICE_STATE", players: voicePlayers(room) });
     },
     /** { listening: hear others, mic: send my voice } */
     VOICE_STATE(ws, session, msg) {
+      // Leaving a match turns voice off; the room may be gone by then, which is fine.
+      if (!msg.listening && !msg.mic && !rooms.get(session.room_id)) return;
       const { room } = seated(session);
       if (!allowed(session, "VOICE_STATE")) throw Error("CHAT_TOO_FAST");
       prune();

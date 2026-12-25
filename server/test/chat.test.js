@@ -133,17 +133,31 @@ test("voice is rate limited per player, not per network", async () => {
   await b.send({ type: "QUICK_MATCH", player_count: 2 });
   await a.send({ type: "VOICE_STATE", listening: true, mic: true });
   await b.send({ type: "VOICE_STATE", listening: true, mic: true });
-  for (let i = 1; i <= 8; i++) {
+  // The app sends the short pieces the server asks for, about 12 a second.
+  await a.send({ type: "CHAT_HISTORY" });
+  const pieceMs = a.ws.last("CHAT_HISTORY").voice.piece_ms;
+  assert.equal(pieceMs, 80);
+  const pieces = Math.ceil(10_000 / pieceMs);
+  for (let i = 1; i <= pieces; i++) {
     await a.send({ type: "VOICE_DATA", seq: i, data: frame() });
     await b.send({ type: "VOICE_DATA", seq: i, data: frame() });
-    env.advance(250);
+    env.advance(pieceMs);
   }
-  assert.equal(b.ws.all("VOICE_DATA").length, 8);
-  assert.equal(a.ws.all("VOICE_DATA").length, 8);
+  assert.equal(b.ws.all("VOICE_DATA").length, pieces);
+  assert.equal(a.ws.all("VOICE_DATA").length, pieces);
   // Flooding is cut off without error messages.
-  for (let i = 0; i < 40; i++) await a.send({ type: "VOICE_DATA", seq: 100 + i, data: frame(100) });
-  assert.ok(b.ws.all("VOICE_DATA").length < 8 + 40);
+  for (let i = 0; i < 100; i++) await a.send({ type: "VOICE_DATA", seq: 100 + i, data: frame(100) });
+  assert.ok(b.ws.all("VOICE_DATA").length <= pieces + 40);
   assert.equal(a.ws.last("ERROR"), null);
+});
+
+test("turning voice off after the room is gone is not an error", async () => {
+  const env = setup();
+  const lone = await env.client("Solo");
+  await lone.send({ type: "VOICE_STATE", listening: false, mic: false });
+  assert.equal(lone.ws.last("ERROR"), null);
+  await lone.send({ type: "VOICE_STATE", listening: true, mic: true });
+  assert.equal(lone.ws.last("ERROR").reason, "ROOM_NOT_FOUND");
 });
 
 test("a player who disconnects is shown with voice off", async () => {
