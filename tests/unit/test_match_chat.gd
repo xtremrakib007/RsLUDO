@@ -49,31 +49,110 @@ func test_downsampler_gives_16khz_whatever_the_piece_size() -> void:
 
 
 func test_voice_is_sent_only_while_talking() -> void:
+	var rate := AudioServer.get_mix_rate()
+	# The short pieces of a current server, and the long ones of an older one.
+	for server_piece_ms in [80, 0]:
+		var voice := VoiceChat.new()
+		var sent: Array[Dictionary] = []
+		voice.send_request = func(message: Dictionary) -> void: sent.append(message)
+		voice.set_server_piece_ms(server_piece_ms)
+		var piece_ms: int = server_piece_ms if server_piece_ms > 0 else VoiceChat.OLD_SERVER_PIECE_MS
+		tree.root.add_child(voice)
+		voice.mic = true
+		voice.listening = true
+		var piece := piece_ms / 1000.0
+		voice.feed_microphone(_tone(piece * 8, rate, 0.0))
+		assert_eq(sent.size(), 0, "silence is not sent")
+		voice.feed_microphone(_tone(piece * 4, rate, 0.3))
+		var talking := sent.size()
+		var lead_in := ceili(float(VoiceChat.LEAD_IN_MS) / piece_ms)
+		assert_true(absi(talking - 4 - lead_in) <= 1, "speech is sent with the moment before it (%d pieces)" % talking)
+		assert_true(voice.is_speaking("me"), "the player shows as talking")
+		for message in sent:
+			assert_eq(str(message.type), "VOICE_DATA", "voice frames")
+			assert_eq(VoiceCodec.decode(Marshalls.base64_to_raw(str(message.data))).size(), VoiceCodec.RATE * piece_ms / 1000, "piece length")
+		voice.feed_microphone(_tone(2.0, rate, 0.0))
+		var tail := (sent.size() - talking) * piece_ms
+		assert_true(tail >= VoiceChat.HANGOVER_MS and tail <= VoiceChat.HANGOVER_MS + piece_ms * 2, "a short tail after the voice stops, then nothing (%d ms)" % tail)
+		assert_false(voice.is_speaking("me"), "no longer talking")
+		var seqs := sent.map(func(m: Dictionary) -> int: return int(m.seq))
+		for k in range(1, seqs.size()):
+			assert_eq(seqs[k], seqs[k - 1] + 1, "frames are numbered in order")
+		voice.queue_free()
+		await tree.process_frame
+
+
+func test_quiet_voices_are_sent_and_made_louder_but_room_noise_is_not() -> void:
+	var rate := AudioServer.get_mix_rate()
 	var voice := VoiceChat.new()
 	var sent: Array[Dictionary] = []
 	voice.send_request = func(message: Dictionary) -> void: sent.append(message)
-	voice.half_duplex = false
+	voice.set_server_piece_ms(80)
+	tree.root.add_child(voice)
+	voice.mic = true
+	voice.feed_microphone(_tone(3.0, rate, 0.004))
+	assert_eq(sent.size(), 0, "a quiet hum is not sent")
+	voice.feed_microphone(_tone(1.0, rate, 0.015))
+	assert_true(sent.size() > 8, "a phone that records quietly is still heard")
+	var last := VoiceCodec.decode(Marshalls.base64_to_raw(str(sent.back().data)))
+	assert_true(VoiceCodec.rms(last) > 0.015 / sqrt(2.0) * 3.0, "and is made louder (%f)" % VoiceCodec.rms(last))
+	voice.queue_free()
+	await tree.process_frame
+
+
+func _voice_message(seconds: float, amplitude: float, seq: int = 1) -> Dictionary:
+	var samples := PackedFloat32Array()
+	for f in _tone(seconds, 16000.0, amplitude):
+		samples.append(f.x)
+	return {"type": "VOICE_DATA", "player_id": "p2", "seat": 1, "seq": seq, "data": Marshalls.raw_to_base64(VoiceCodec.encode(samples))}
+
+
+func test_both_players_can_talk_at_once_without_echo() -> void:
+	var rate := AudioServer.get_mix_rate()
+	var voice := VoiceChat.new()
+	var sent: Array[Dictionary] = []
+	voice.send_request = func(message: Dictionary) -> void: sent.append(message)
+	voice.set_server_piece_ms(80)
+	voice.echo_guard = true
 	tree.root.add_child(voice)
 	voice.mic = true
 	voice.listening = true
-	var rate := AudioServer.get_mix_rate()
-	voice.feed_microphone(_tone(1.0, rate, 0.0))
-	assert_eq(sent.size(), 0, "silence is not sent")
-	voice.feed_microphone(_tone(0.5, rate, 0.3))
-	var talking := sent.size()
-	# Two loud pieces, plus the quiet piece just before them so the first word is whole.
-	assert_eq(talking, 3, "speech is sent with one piece before it")
-	assert_true(voice.is_speaking("me"), "the player shows as talking")
-	for message in sent:
-		assert_eq(str(message.type), "VOICE_DATA", "voice frames")
-	voice.feed_microphone(_tone(2.0, rate, 0.0))
-	assert_eq(sent.size(), talking + VoiceChat.HANGOVER_FRAMES, "a short tail after the voice stops, then nothing")
-	assert_false(voice.is_speaking("me"), "no longer talking")
-	var seqs := sent.map(func(m: Dictionary) -> int: return int(m.seq))
-	for k in range(1, seqs.size()):
-		assert_eq(seqs[k], seqs[k - 1] + 1, "frames are numbered in order")
+	voice.receive(_voice_message(0.25, 0.3))
+	voice.feed_microphone(_tone(2.0, rate, 0.06))
+	assert_eq(sent.size(), 0, "the loudspeaker's echo is not sent back")
+	voice.feed_microphone(_tone(0.5, rate, 0.4))
+	assert_true(sent.size() >= 4, "talking over someone is sent (%d pieces)" % sent.size())
 	voice.queue_free()
 	await tree.process_frame
+
+
+func test_a_late_voice_catches_up() -> void:
+	var voice := VoiceChat.new()
+	tree.root.add_child(voice)
+	voice.listening = true
+	# A network hiccup delivers three seconds of talking at once.
+	for i in 38:
+		voice.receive(_voice_message(0.08, 0.3, i + 1))
+	var entry: Dictionary = voice.get("_speakers")["p2"]
+	var behind := int(entry.until_ms) - Time.get_ticks_msec()
+	assert_true(behind > 0 and behind <= VoiceChat.MAX_BEHIND_MS + 80, "the voice stays live (%d ms behind)" % behind)
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_the_android_microphone_is_not_closed_where_it_cannot_reopen() -> void:
+	assert_true(VoiceMic.must_stay_open("Android", {"major": 4, "minor": 4}), "Godot 4.4 cannot start it twice")
+	assert_true(VoiceMic.must_stay_open("Android", {"major": 4, "minor": 5}), "nor can 4.5")
+	assert_false(VoiceMic.must_stay_open("Android", {"major": 4, "minor": 6}), "4.6 can")
+	assert_false(VoiceMic.must_stay_open("Web", {"major": 4, "minor": 4}), "browsers can")
+	assert_true(VoiceMic.shared(tree) == VoiceMic.shared(tree), "one microphone for every match")
+
+
+func test_a_refused_browser_microphone_is_explained() -> void:
+	for fine in ["", "idle", "asking", "on", "AbortError"]:
+		assert_eq(VoiceMic.web_problem(fine), "", "%s is no problem" % fine)
+	for bad in ["NotAllowedError", "NotFoundError", "NotReadableError", "unsupported", "Other"]:
+		assert_false(VoiceMic.web_problem(bad).is_empty(), "%s is explained" % bad)
 
 
 func test_voice_from_others_plays_and_can_be_muted() -> void:
@@ -92,13 +171,6 @@ func test_voice_from_others_plays_and_can_be_muted() -> void:
 	voice.receive(frame)
 	assert_true(voice.is_speaking("p2"), "a received voice plays")
 	assert_true(voice.speaker_ids().has("p2"), "one player per speaker")
-	# While someone is heard the phone does not send its microphone (no echo loop).
-	voice.mic = true
-	voice.half_duplex = true
-	var before := sent.size()
-	voice.feed_microphone(_tone(0.5, AudioServer.get_mix_rate(), 0.3))
-	assert_eq(sent.size(), before, "half duplex while others talk")
-	voice.mic = false
 	voice.set_muted("p2", true)
 	assert_false(voice.is_speaking("p2"), "muting stops their voice at once")
 	voice.receive(frame)
@@ -192,6 +264,17 @@ func test_online_board_has_chat_reactions_and_mute() -> void:
 	assert_true(chat.handles_error({"type": "ERROR", "reason": "CHAT_TOO_FAST", "request": "CHAT_SEND"}), "chat errors stay with the chat")
 	assert_false(chat.handles_error({"type": "ERROR", "reason": "NOT_YOUR_TURN", "request": "ROLL_REQUEST"}), "game errors go to the board")
 	assert_true(chat.available, "chat is available on a current server")
+
+	# Voices are heard without tapping anything, as soon as the server is known to have chat.
+	assert_true(chat.voice.listening, "voice chat is heard from the start")
+	assert_false(chat.voice.mic, "the microphone stays off until the player turns it on")
+	assert_eq(chat.voice.piece_samples(), 4000, "long pieces for a server that does not say")
+	OnlineService.call("_handle", {"type": "CHAT_HISTORY", "messages": [], "voice": {"piece_ms": 80}})
+	assert_eq(chat.voice.piece_samples(), 1280, "short, live pieces for a current server")
+	chat.call("_toggle_listening")
+	OnlineService.call("_handle", {"type": "CHAT_HISTORY", "messages": [], "voice": {"piece_ms": 80}})
+	assert_false(chat.voice.listening, "turned off stays off")
+	MatchChat.hear_voices = true
 
 	screen.queue_free()
 	await tree.process_frame

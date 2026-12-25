@@ -24,6 +24,9 @@ var panel_open := false
 var unread := 0
 ## False when the server is older and has no chat: the buttons are hidden.
 var available := true
+## Voices of other players are heard from the start, like text chat. Remembers for
+## this launch when the player turned them off.
+static var hear_voices := true
 var _button_row: HBoxContainer
 ## The first CHAT_HISTORY also tells whether the server has chat: an older server
 ## gives no answer (or UNKNOWN_COMMAND) and the chat hides itself.
@@ -42,7 +45,7 @@ var _log: VBoxContainer
 var _log_scroll: ScrollContainer
 var _input: LineEdit
 var _players_box: VBoxContainer
-## player id -> true when that player has voice on (from the server).
+## player id -> whether their microphone is on, for players with voice on (from the server).
 var _voice_on: Dictionary = {}
 var _talking_badges: Dictionary = {}
 var _seen_ids: Dictionary = {}
@@ -70,7 +73,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	# Leaving the board turns voice off for the others too.
-	if voice.listening or voice.mic:
+	if (voice.listening or voice.mic) and not OnlineService.room_snapshot.is_empty():
 		_send({"type": "VOICE_STATE", "listening": false, "mic": false})
 
 
@@ -114,9 +117,11 @@ func make_button_row() -> HBoxContainer:
 	_badge.visible = false
 	_chat_button.add_child(_badge)
 	_mic_button = _round_button(Glyph.MIC_OFF, "Microphone")
-	_mic_button.pressed.connect(func() -> void: voice.set_mic(not voice.mic))
+	_mic_button.pressed.connect(func() -> void:
+		voice.set_mic(not voice.mic)
+		hear_voices = voice.listening)
 	_speaker_button = _round_button(Glyph.SPEAKER_OFF, "Hear voice chat")
-	_speaker_button.pressed.connect(func() -> void: voice.set_listening(not voice.listening))
+	_speaker_button.pressed.connect(func() -> void: _toggle_listening())
 	row.add_child(_chat_button)
 	row.add_child(_speaker_button)
 	row.add_child(_mic_button)
@@ -135,6 +140,11 @@ func _round_button(kind: int, tip: String) -> Button:
 	b.add_child(icon)
 	UIKit.add_press_feedback(b)
 	return b
+
+
+func _toggle_listening() -> void:
+	hear_voices = not voice.listening
+	voice.set_listening(hear_voices)
 
 
 func _refresh_buttons() -> void:
@@ -376,6 +386,10 @@ func _on_message(message: Dictionary) -> void:
 		"CHAT_HISTORY":
 			_probe_pending = false
 			_probe_deadline_ms = -1
+			var limits: Variant = message.get("voice")
+			voice.set_server_piece_ms(int(limits.get("piece_ms", 0)) if limits is Dictionary else 0)
+			if not _confirmed and hear_voices:
+				voice.set_listening(true)
 			_confirmed = true
 			for item in message.get("messages", []):
 				if item is Dictionary:
@@ -466,7 +480,7 @@ func _refresh_players() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(0, 46)
-		var status := "muted" if is_muted else ("talking" if voice.is_speaking(id) else ("voice on" if _voice_on.has(id) else ""))
+		var status := "muted" if is_muted else ("talking" if voice.is_speaking(id) else ("mic on" if bool(_voice_on.get(id, false)) else ""))
 		b.text = "  %s%s" % [str(data.get("display_name", "Player")), ("  •  " + status) if not status.is_empty() else ""]
 		UIKit.style_button(b, Palette.PANEL if not is_muted else Color("3a2030"), Palette.TEXT if not is_muted else Palette.TEXT_MUTED, 1, 14)
 		b.add_theme_font_size_override("font_size", 17)
