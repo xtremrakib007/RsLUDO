@@ -103,8 +103,11 @@ func test_voice_from_others_plays_and_can_be_muted() -> void:
 	assert_false(voice.is_speaking("p2"), "muting stops their voice at once")
 	voice.receive(frame)
 	assert_false(voice.is_speaking("p2"), "a muted player is not played")
+	var stream_held := VoiceChat._retired_streams.size()
 	voice.set_listening(false)
 	assert_true(voice.speaker_ids().is_empty(), "turning voice off frees the players")
+	# Freeing a voice's stream while the audio thread still plays it can freeze the sound.
+	assert_eq(VoiceChat._retired_streams.size(), stream_held + 1, "the stopped voice's stream is held a moment longer")
 	voice.queue_free()
 	await tree.process_frame
 

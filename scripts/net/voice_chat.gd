@@ -48,13 +48,34 @@ var _speakers: Dictionary = {}
 var half_duplex := not OS.has_feature("web")
 
 
+## Voice streams of players that just stopped, kept for a moment (see _retire_player).
+static var _retired_streams: Array[Dictionary] = []
+const RETIRE_MS := 1000
+
+
 func _exit_tree() -> void:
 	_stop_mic()
 	for id in _speakers:
 		var entry: Dictionary = _speakers[id]
-		if is_instance_valid(entry.player):
-			entry.player.queue_free()
+		_retire_player(entry.player)
 	_speakers.clear()
+
+
+## Stops and frees a voice player without freeing its generator under the audio thread.
+## Godot 4.4 frees an AudioStreamGenerator as soon as its player goes, while the audio
+## thread may still mix the playback for a moment; the playback then reads freed memory
+## and can spin forever, which freezes sound and stops the game from closing. Stopping
+## first and holding the stream a little longer lets the audio thread let go of it.
+static func _retire_player(player: Variant) -> void:
+	var now := Time.get_ticks_msec()
+	_retired_streams = _retired_streams.filter(func(r: Dictionary) -> bool: return now < int(r.until_ms))
+	if not is_instance_valid(player):
+		return
+	var audio := player as AudioStreamPlayer
+	if audio.stream != null:
+		_retired_streams.append({"stream": audio.stream, "until_ms": now + RETIRE_MS})
+	audio.stop()
+	audio.queue_free()
 
 
 # --- Controls --------------------------------------------------------------
@@ -304,7 +325,7 @@ func forget_speaker(id: String) -> void:
 	if not _speakers.has(id):
 		return
 	var entry: Dictionary = _speakers[id]
-	entry.player.queue_free()
+	_retire_player(entry.player)
 	_speakers.erase(id)
 	speaking_changed.emit(id, false)
 
