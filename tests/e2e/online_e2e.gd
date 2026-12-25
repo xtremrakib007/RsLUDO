@@ -104,7 +104,10 @@ static func legal_pawns(state: Dictionary) -> Array[int]:
 	var out: Array[int] = []
 	var seat := int(state.seats[int(state.turn_index)])
 	# Team Up: a player whose pawns are all home moves their partner's pawns.
-	if bool(state.get("team", false)) and (state.finish_order as Array).has(seat) and not (state.get("forfeited", []) as Array).has(seat):
+	# (JSON numbers arrive as floats, so compare as ints.)
+	var finished: Array = (state.finish_order as Array).map(func(v: Variant) -> int: return int(v))
+	var forfeited: Array = (state.get("forfeited", []) as Array).map(func(v: Variant) -> int: return int(v))
+	if bool(state.get("team", false)) and finished.has(seat) and not forfeited.has(seat):
 		var own := seat
 		for other in state.seats:
 			if int(other) != own and int(state.teams[str(int(other))]) == int(state.teams[str(own)]):
