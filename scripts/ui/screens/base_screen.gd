@@ -10,6 +10,7 @@ const MAX_SIDE_MARGIN := 32
 var content: VBoxContainer
 var _margin: MarginContainer
 var _scroll: ScrollContainer
+var _touch_scroller: TouchScroller
 var _content_center: VBoxContainer
 var _toast: Control
 var _screen_density: float = UIKit.DENSITY
@@ -29,6 +30,9 @@ func _ready() -> void:
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_scroll.follow_focus = true
 	_margin.add_child(_scroll)
+	# Phone-style scrolling: drag anywhere on the page, and it glides when let go.
+	_touch_scroller = TouchScroller.new(_scroll)
+	add_child(_touch_scroller)
 
 	# Content starts at the top of tall phones (no empty band above the title);
 	# a few screens such as the splash and results stay centred.
