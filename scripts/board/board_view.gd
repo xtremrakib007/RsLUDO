@@ -152,7 +152,20 @@ func animate_move(seat: int, pawn: int, from: int, to: int) -> void:
 		tween.parallel().tween_method(node.set_hop, 0.0, 1.0, HOP_TIME)
 		await tween.finished
 		AudioManager.play_pawn_land()
+		_landing_puff(node.position, seat, p == steps[steps.size() - 1], from == MatchState.IN_BASE)
 	node.set_hop(0.0)
+
+
+## A soft dust ring under the pawn's feet on each hop; a brighter one, with sparks
+## in the pawn's colour, where it stops or when it comes out of its base.
+func _landing_puff(at: Vector2, seat: int, last: bool, from_base: bool) -> void:
+	var cs := cell_size()
+	var color := Palette.seat_color(seat)
+	var puff := Fx.ring(self, at, Color(1, 1, 1, 0.55) if not last else color.lightened(0.35), cs * (0.42 if not last else 0.6), 0.32 if not last else 0.45, maxf(1.5, cs * 0.06))
+	if puff != null:
+		puff.scale = Vector2(1.0, 0.45)
+	if last or from_base:
+		Fx.burst(self, at + Vector2(0, -cs * 0.2), color.lightened(0.2), 8 if not from_base else 14, cs * 0.55, from_base)
 
 
 ## Sends a pawn back to its base slot after a capture.

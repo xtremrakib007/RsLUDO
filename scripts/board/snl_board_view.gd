@@ -79,6 +79,10 @@ func animate_walk(seat: int, from: int, to: int) -> void:
 		tween.parallel().tween_method(node.set_hop, 0.0, 1.0, HOP_TIME)
 		await tween.finished
 		AudioManager.play_pawn_land()
+		# A soft dust ring under the feet on each hop.
+		var puff := Fx.ring(self, node.position, Color(1, 1, 1, 0.5) if square < to else Palette.seat_color(seat).lightened(0.35), _pawn_radius(1) * (0.8 if square < to else 1.2), 0.32, 2.0)
+		if puff != null:
+			puff.scale = Vector2(1.0, 0.45)
 	node.set_hop(0.0)
 
 

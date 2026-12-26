@@ -8,6 +8,12 @@ var _dice: DiceFace
 func build() -> void:
 	content.alignment = BoxContainer.ALIGNMENT_CENTER
 	var holder := CenterContainer.new()
+	# Rays of light and twinkles around the logo dice.
+	var glow := Fx.rays(Color(1.0, 0.88, 0.5, 0.22), 14)
+	glow.custom_minimum_size = Vector2(340, 300)
+	glow.reach_factor = 0.75
+	holder.add_child(glow)
+	Fx.add_sparkles(glow, 10)
 	_dice = DiceFace.new()
 	_dice.custom_minimum_size = Vector2(170, 170)
 	holder.add_child(_dice)
@@ -22,6 +28,9 @@ func _play_intro() -> void:
 	var tween := create_tween()
 	tween.tween_property(content, "modulate:a", 1.0, 0.4)
 	tween.parallel().tween_method(_spin_dice, 0.0, 1.0, 1.1).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(func() -> void:
+		Fx.pop(_dice, 1.18, 0.3)
+		Fx.burst(self, _dice.global_position - global_position + _dice.size * 0.5, Palette.GOLD_TOP, 16, 110.0, true))
 	tween.tween_interval(0.5)
 	tween.tween_callback(_finish)
 

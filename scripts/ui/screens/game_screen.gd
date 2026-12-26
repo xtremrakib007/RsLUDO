@@ -292,11 +292,13 @@ func _play_events(events: Array[GameEvent]) -> void:
 				await _play_capture(d["seat"], d["pawn"], d["victim_seat"], d["victim_pawn"])
 			GameEvent.Type.PAWN_FINISHED:
 				AudioManager.play_pawn_home()
+				_pawn_home_sparkle(d["seat"], d["pawn"])
 				_show_banner("Pawn home!", Palette.seat_color(d["seat"]))
 				await _wait(0.4)
 			GameEvent.Type.PLAYER_FINISHED:
 				AudioManager.play_win()
 				_show_banner(finished_banner_text(d), Palette.seat_color(d["seat"]))
+				Fx.confetti(self, 2.2, 50)
 				for pawn in local_match.state.pawns_in_play:
 					CaptureAnimator.celebrate(board, board.pawn_node(d["seat"], pawn), board.cell_size())
 				await _wait(1.0)
@@ -310,6 +312,17 @@ func _play_events(events: Array[GameEvent]) -> void:
 				_show_banner("Three sixes - turn over", Palette.TEXT_MUTED)
 				await _wait(0.9)
 	board.sync(local_match.state)
+
+
+## Gold stars and a ring of the pawn's colour where it reaches home.
+func _pawn_home_sparkle(seat: int, pawn: int) -> void:
+	var node := board.pawn_node(seat, pawn)
+	if node == null:
+		return
+	var cs := board.cell_size()
+	var at := node.position + Vector2(0, -cs * 0.4)
+	Fx.ring(board, at, Palette.seat_color(seat).lightened(0.3), cs * 1.6, 0.55, maxf(2.0, cs * 0.12))
+	Fx.burst(board, at, Palette.GOLD_TOP, 16, cs * 1.1, true)
 
 
 ## Random cartoon attack, opponent back to base, attacker celebrates.

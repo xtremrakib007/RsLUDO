@@ -89,6 +89,17 @@ static func title(text: String, font_size: int = 48, color: Color = Palette.TEXT
 static func section_label(text: String) -> Label:
 	var l := label(text.to_upper(), 20, Palette.GOLD_SOFT)
 	l.add_theme_font_override("font", section_font())
+	# A thin gold line after the words that fades out towards the right.
+	l.draw.connect(func() -> void:
+		var font := l.get_theme_font("font")
+		var text_width := font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
+		var start := text_width + 14.0
+		if l.horizontal_alignment != HORIZONTAL_ALIGNMENT_LEFT or start > l.size.x - 24.0:
+			return
+		var y := roundf(l.size.y * 0.5) + 1.0
+		var line := PackedVector2Array([Vector2(start, y - 1.0), Vector2(l.size.x, y - 1.0), Vector2(l.size.x, y + 1.0), Vector2(start, y + 1.0)])
+		l.draw_polygon(line, PackedColorArray([Color(Palette.GOLD_SOFT, 0.55), Color(Palette.GOLD_SOFT, 0.0), Color(Palette.GOLD_SOFT, 0.0), Color(Palette.GOLD_SOFT, 0.55)]))
+	)
 	return l
 
 
@@ -174,6 +185,8 @@ static func button(text: String, kind: int = ButtonKind.PRIMARY, min_height: int
 		ButtonKind.PRIMARY:
 			style_raised_button(b, gold_style(), gold_style(30, true))
 			_button_text_colors(b, Palette.TEXT_DARK)
+			# Main buttons catch the light now and then.
+			Fx.add_shine(b, 30)
 		ButtonKind.SECONDARY:
 			var normal := GlossStyle.make(Palette.BUTTON_TOP, Palette.BUTTON_BOTTOM, 30, 20)
 			normal.lip_color = Palette.BUTTON_LIP
@@ -224,18 +237,33 @@ static func _button_text_colors(b: Button, fg: Color) -> void:
 		b.add_theme_constant_override("shadow_offset_x", 0)
 
 
-## Slight shrink while a button is held down.
+## Slight shrink while a button is held down, and a small lift under the mouse
+## pointer on computers.
 static func add_press_feedback(b: BaseButton) -> void:
 	b.resized.connect(func() -> void: b.pivot_offset = b.size * 0.5)
-	b.button_down.connect(func() -> void: _scale_to(b, 0.95))
-	b.button_up.connect(func() -> void: _scale_to(b, 1.0))
+	b.button_down.connect(func() -> void: _scale_to(b, 0.94))
+	b.button_up.connect(func() -> void: _scale_to(b, 1.04 if _hover_lift() and b.is_hovered() else 1.0, true))
+	if _hover_lift():
+		b.mouse_entered.connect(func() -> void:
+			if not b.disabled and not b.button_pressed:
+				_scale_to(b, 1.04))
+		b.mouse_exited.connect(func() -> void: _scale_to(b, 1.0))
 
 
-static func _scale_to(control: Control, target: float) -> void:
+## True where there is a mouse pointer (computers), not on touch screens.
+static func _hover_lift() -> bool:
+	return not OS.has_feature("mobile") and not OS.has_feature("web_android") and not OS.has_feature("web_ios")
+
+
+static func _scale_to(control: Control, target: float, spring: bool = false) -> void:
 	if not control.is_inside_tree():
 		return
 	var tween := control.create_tween()
-	tween.tween_property(control, "scale", Vector2(target, target), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if spring:
+		# Springs back a little past its size when let go, which feels bouncy.
+		tween.tween_property(control, "scale", Vector2(target, target), 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		tween.tween_property(control, "scale", Vector2(target, target), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 static func card(bg: Color = Palette.PANEL, radius: int = 28, padding: int = 24) -> PanelContainer:
