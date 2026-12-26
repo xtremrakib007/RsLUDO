@@ -69,6 +69,8 @@ func _ready() -> void:
 	await _shot("tournaments", out_dir, _setup_cups, "cups_player")
 	await _shot("tournaments", out_dir, _setup_cup_messages, "cups_messages")
 	await _shot("admin", out_dir, _setup_admin, "cups_admin")
+	await _shot("shop", out_dir, func() -> void: pass, "shop_web")
+	await _shot("shop", out_dir, _setup_shop_android, "shop_android")
 	get_tree().quit()
 
 
@@ -165,6 +167,15 @@ func _setup_choice() -> void:
 	m.state.set_pawn_progress(0, 1, 20)
 	m.dice.queue_rolls([3] as Array[int])
 	_current.call("_on_dice_pressed")
+
+
+## The shop as a signed-in player sees it in the Play Store app, with example prices.
+func _setup_shop_android() -> void:
+	OnlineService.account = {"account_id": "you", "display_name": "Guest 0427", "stats": {}}
+	AppState.coins = 1250
+	AppState.apply_wallet({"bought": 2500, "owned": {"dice": ["classic", "gold"], "pawn": ["classic", "crown"]}, "equipped": {"dice": "gold", "pawn": "crown"}})
+	_current.set("preview_prices", {"coins_500": "RM 4.90", "coins_1200": "RM 9.90", "coins_2500": "RM 19.90", "coins_6500": "RM 44.90"})
+	_current.call("_refresh")
 
 
 ## The leaderboard as a signed-in player sees it, with example players in place of the server's.

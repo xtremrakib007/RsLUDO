@@ -13,6 +13,8 @@ signal social_sign_in_changed(status: String)
 signal cloud_synced(changed: bool)
 ## A cup match of yours just opened: press READY before the time runs out (TOURNAMENT_CALL).
 signal cup_called(call: Dictionary)
+## The signed-in account's wallet arrived or changed (bought coins, designs).
+signal wallet_updated
 
 const PROFILE_PATH := "user://online_profile.cfg"
 ## Longest wait between reconnect attempts. The app keeps trying while it wants a connection.
@@ -109,6 +111,12 @@ var _cloud_dirty: Dictionary = {}
 var _cloud_next_ms := 0
 ## Last known: this device was in an online room (reconnect at launch to continue).
 var _was_in_room := false
+## Shop: the account's wallet has been loaded from the server.
+var wallet_ready := false
+## The server can check Google Play purchases (coin packs are on sale).
+var purchases_enabled := false
+## Given to Google Play with a purchase so the server knows it is for this account.
+var play_account_ref := ""
 ## How long the server keeps a seat for a player who lost their connection mid-match.
 var rejoin_grace_ms := 90000
 ## Ticks (ms) when this device lost its connection during a match; -1 while connected.
@@ -282,10 +290,22 @@ func _handle(message: Dictionary) -> void:
 		"LOGGED_OUT":
 			_session_token = ""
 			cloud_ready = false
+			wallet_ready = false
+			play_account_ref = ""
+			AppState.clear_wallet()
 			_set_account(null)
 			_save_profile()
 		"CLOUD_DATA":
 			_merge_cloud(message.get("save"))
+			# After the account's saved designs are merged, so they come along to the wallet.
+			request_wallet()
+		"WALLET":
+			_apply_wallet(message)
+		"SHOP_BOUGHT":
+			AppState.spend_earned(int(message.get("earned_spent", 0)))
+			_apply_wallet(message)
+		"COIN_PURCHASE_DONE":
+			_apply_wallet(message)
 		"ACCOUNT", "PROFILE_UPDATED":
 			if message.get("account") is Dictionary:
 				_set_account(message.account)
@@ -521,6 +541,43 @@ func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
 ## scope: "all" for everyone, "friends" for you and the players you have played online with.
 func request_leaderboard(scope: String = "all") -> void: _send({"type": "LEADERBOARD", "scope": scope})
 func request_history() -> void: _send({"type": "MY_HISTORY"})
+
+
+# --- Shop --------------------------------------------------------------------
+
+## Loads the account's wallet. Designs this device already owns are added to the account.
+func request_wallet() -> void:
+	if not is_signed_in():
+		return
+	_send({"type": "WALLET", "import": {
+		"owned": {"dice": AppState.owned_dice.duplicate(), "pawn": AppState.owned_pawns.duplicate()},
+		"equipped": {"dice": AppState.dice_style, "pawn": AppState.pawn_style},
+	}})
+
+
+## Buys a design for the account: earned coins first, then bought coins (the server decides).
+func shop_buy(kind: String, design_id: String) -> void:
+	_send({"type": "SHOP_BUY", "kind": kind, "design_id": design_id, "earned": AppState.coins})
+
+
+func shop_equip(kind: String, design_id: String) -> void:
+	_send({"type": "SHOP_EQUIP", "kind": kind, "design_id": design_id})
+
+
+## Asks the server to check a Google Play coin pack purchase and add its coins.
+func send_coin_purchase(product_id: String, purchase_token: String) -> void:
+	_send({"type": "COIN_PURCHASE", "product_id": product_id, "purchase_token": purchase_token})
+
+
+func _apply_wallet(message: Dictionary) -> void:
+	if message.has("purchases_enabled"):
+		purchases_enabled = bool(message.purchases_enabled)
+	if message.has("play_account_ref"):
+		play_account_ref = str(message.play_account_ref)
+	if message.get("wallet") is Dictionary:
+		wallet_ready = true
+		AppState.apply_wallet(message.wallet)
+	wallet_updated.emit()
 func invite_player(target_id: String) -> void: _send({"type": "INVITE_PLAYER", "player_id": target_id})
 func accept_invite() -> void:
 	if pending_invite.is_empty():

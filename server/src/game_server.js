@@ -9,6 +9,7 @@ const { AccountService } = require("./accounts");
 const { providerName } = require("./firebase");
 const { createMatchChat, cleanText } = require("./chat");
 const coins = require("./coins");
+const { WalletService, COIN_PACKS, obfuscatedAccountId } = require("./wallet");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
@@ -21,6 +22,7 @@ const RATE_WINDOWS = {
   PING: [20, 60_000],
   CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
   INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000], SPECTATE: [30, 60_000], TOURNAMENT_READY: [20, 60_000], CUP_MESSAGE_SEND: [12, 60_000],
+  WALLET: [30, 60_000], SHOP_BUY: [20, 60_000], SHOP_EQUIP: [30, 60_000], COIN_PURCHASE: [20, 60_000],
   DEFAULT: [40, 10_000],
 };
 const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN"]);
@@ -85,6 +87,20 @@ const ERROR_TEXT = {
   SIGN_IN_TOKEN_INVALID: "Sign-in could not be verified. Please try again.",
   SIGN_IN_TOKEN_EXPIRED: "Sign-in could not be verified. Please try again.",
   SIGN_IN_UNAVAILABLE: "Sign-in is not reachable right now. Please try again.",
+  SIGN_IN_TO_SHOP: "Sign in to keep your coins and designs with your account.",
+  UNKNOWN_DESIGN: "That design is not in the shop.",
+  ALREADY_OWNED: "You already own that design.",
+  NOT_OWNED: "Buy that design first.",
+  NOT_ENOUGH_COINS: "You do not have enough coins for that.",
+  UNKNOWN_PRODUCT: "That coin pack is not sold here.",
+  PURCHASES_NOT_SET_UP: "Coin packs are not on sale yet.",
+  INVALID_PURCHASE: "That purchase could not be read. Please try again.",
+  PURCHASE_NOT_FOUND: "Google Play could not find that purchase.",
+  PURCHASE_PENDING: "Your payment is still being processed. Your coins arrive when Google Play confirms it.",
+  PURCHASE_NOT_COMPLETED: "That purchase was cancelled, so no coins were added.",
+  PURCHASE_ALREADY_USED: "Those coins were already added to another account.",
+  PURCHASE_WRONG_ACCOUNT: "That purchase was made while signed in to a different account.",
+  PLAY_UNREACHABLE: "Google Play could not be reached to check your purchase. It will be checked again.",
 };
 const SOCIAL_PENDING_TTL_MS = 10 * 60_000;
 const DEFAULT_ROLL_MS = 10_000;
@@ -175,6 +191,9 @@ function createGameServer(options = {}) {
   const rateLimits = options.rateLimits ?? true;
 
   const accounts = new AccountService(store, clock, { passwordHash: options.passwordHash });
+  // Bought coins and designs per account (wallet.js). Coin packs are checked with Google Play first.
+  const wallets = new WalletService(store, clock);
+  const playVerifier = options.playVerifier || null;
   const HISTORY_LIMIT = options.historyLimit ?? 20_000;
   const social = options.social || null;
   // Browser sign-ins (Firebase) waiting to finish: state -> { session_id, poll_hash, link_account_id, created_at, result }
@@ -338,10 +357,20 @@ function createGameServer(options = {}) {
   }
 
   // --- rooms -------------------------------------------------------------
+  /** The dice and pawn designs a signed-in player uses, so everyone in the room sees them. */
+  function designsOf(p) {
+    const eq = p && p.account_id ? wallets.equipped(p.account_id) : null;
+    return eq ? { dice_style: eq.dice, pawn_style: eq.pawn } : {};
+  }
+  /** After a design change, shows it to the player's room. */
+  function refreshRoomOf(session) {
+    const room = rooms.get(session.room_id);
+    if (room) sendRoom(room);
+  }
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party, bot: !!(p && p.bot) };
+    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party, bot: !!(p && p.bot), ...designsOf(p) };
     // Mid-match: how long a player who lost their connection still has to come back.
     if (room.status === "PLAYING" && !view.connected && !seatOut && m.absent_since != null) {
       view.away_ms_left = Math.max(0, RECONNECT_MS - (clock() - m.absent_since));
@@ -1096,6 +1125,61 @@ function createGameServer(options = {}) {
       const board = coins.buildLeaderboard(pool, meId, 20);
       send(ws, { type: "LEADERBOARD", scope, entries: board.entries, me: board.me, total: board.total, signed_in: !!meId });
     },
+    /**
+     * The signed-in player's wallet: bought coins and designs. With `import`, designs
+     * this device bought before (with earned coins) are added to the account first.
+     */
+    WALLET(ws, session, msg) {
+      if (!session.account_id) throw Error("SIGN_IN_TO_SHOP");
+      const wallet = msg && msg.import ? wallets.importOwned(session.account_id, msg.import.owned, msg.import.equipped) : wallets.view(session.account_id);
+      send(ws, walletMessage(session, wallet));
+      if (msg && msg.import) refreshRoomOf(session);
+    },
+    /** Buys a dice or pawn design: earned coins (the app's purse) first, then bought coins. */
+    SHOP_BUY(ws, session, msg) {
+      if (!session.account_id) throw Error("SIGN_IN_TO_SHOP");
+      const kind = String(msg.kind || ""), designId = String(msg.design_id || "");
+      const out = wallets.buyDesign(session.account_id, kind, designId, msg.earned);
+      send(ws, { type: "SHOP_BOUGHT", kind, design_id: designId, earned_spent: out.earned_spent, bought_spent: out.bought_spent, wallet: out.wallet });
+      refreshRoomOf(session);
+    },
+    SHOP_EQUIP(ws, session, msg) {
+      if (!session.account_id) throw Error("SIGN_IN_TO_SHOP");
+      const wallet = wallets.equip(session.account_id, String(msg.kind || ""), String(msg.design_id || ""));
+      send(ws, walletMessage(session, wallet));
+      refreshRoomOf(session);
+    },
+    /**
+     * A Google Play coin pack: checked with Google, then credited once per purchase
+     * token. The app consumes the purchase in Google Play only after this succeeds,
+     * so a dropped connection never loses coins: the app sends it again later.
+     */
+    async COIN_PURCHASE(ws, session, msg) {
+      const productId = String(msg.product_id || "");
+      const token = String(msg.purchase_token || "");
+      const failPurchase = (reason) => fail(ws, reason, { request: "COIN_PURCHASE", product_id: productId, purchase_token: token });
+      if (!session.account_id) return failPurchase("SIGN_IN_TO_SHOP");
+      if (!COIN_PACKS[productId]) return failPurchase("UNKNOWN_PRODUCT");
+      if (token.length < 10 || token.length > 1024) return failPurchase("INVALID_PURCHASE");
+      const accountId = session.account_id;
+      const known = wallets.purchaseRecord(token);
+      if (known) {
+        if (known.account_id !== accountId) return failPurchase("PURCHASE_ALREADY_USED");
+        send(ws, { type: "COIN_PURCHASE_DONE", product_id: productId, purchase_token: token, coins: 0, duplicate: true, wallet: wallets.view(accountId) });
+        return;
+      }
+      if (!playVerifier) return failPurchase("PURCHASES_NOT_SET_UP");
+      const check = await playVerifier.verify(productId, token);
+      if (!check.ok) return failPurchase(check.reason);
+      if (check.account_ref && check.account_ref !== obfuscatedAccountId(accountId)) return failPurchase("PURCHASE_WRONG_ACCOUNT");
+      let out;
+      try {
+        out = wallets.creditPurchase(accountId, { productId, purchaseToken: token, orderId: check.order_id, test: check.test });
+      } catch (e) {
+        return failPurchase(String(e.message || "INVALID_PURCHASE"));
+      }
+      send(ws, { type: "COIN_PURCHASE_DONE", product_id: productId, purchase_token: token, coins: out.coins, duplicate: out.duplicate, wallet: out.wallet });
+    },
     MY_HISTORY(ws, session) {
       const mine = (p) => p.player_id === session.id || (session.account_id && p.account_id === session.account_id);
       const rows = history.filter((row) => row.players.some(mine)).slice(-20).reverse().map((row) => {
@@ -1766,6 +1850,14 @@ function createGameServer(options = {}) {
     },
   };
 
+  function walletMessage(session, wallet) {
+    return {
+      type: "WALLET", wallet, purchases_enabled: !!playVerifier, coin_packs: { ...COIN_PACKS },
+      // Given to Google Play with each purchase, so the server can tell the purchase was made for this account.
+      play_account_ref: obfuscatedAccountId(session.account_id),
+    };
+  }
+
   function health() {
     return {
       ok: true, service: "rsludo-online", protocol: PROTOCOL_VERSION, rooms: rooms.size,
@@ -1796,11 +1888,12 @@ function createGameServer(options = {}) {
     persistLive(true);
     persistTournaments();
     persistCloud();
+    wallets.save();
     store.save("history", history);
     accounts.saveAccounts();
   }
 
-  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, _internals: { players, rooms, tournaments, accounts, history: () => history } };
+  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, wallets, _internals: { players, rooms, tournaments, accounts, wallets, history: () => history } };
 }
 
 module.exports = { createGameServer, safeDisplayName, makeRateLimiter, PROTOCOL_VERSION };

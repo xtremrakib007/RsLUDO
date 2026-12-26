@@ -493,6 +493,24 @@ func _wait(seconds: float) -> void:
 	await tween.finished
 
 
+## Pawn designs from the shop to show, seat -> style. Online: each signed-in
+## player's own (the server sends them with the room), and yours. Offline: yours,
+## on your seat, when the match is clearly yours (you against bots).
+func _pawn_styles() -> Dictionary:
+	var out := {}
+	if _is_online():
+		var players: Variant = OnlineService.room_snapshot.get("players", [])
+		if players is Array:
+			for p in players:
+				if p is Dictionary and p.get("seat") != null and p.has("pawn_style"):
+					out[int(p.seat)] = str(p.pawn_style)
+		if OnlineService.local_seat >= 0 and not out.has(OnlineService.local_seat):
+			out[OnlineService.local_seat] = AppState.pawn_style
+	elif _config != null and _config.owner_seat >= 0 and _config.human_count() == 1:
+		out[_config.owner_seat] = AppState.pawn_style
+	return out
+
+
 ## Overridden by boards that can play online matches.
 func _is_online() -> bool:
 	return false

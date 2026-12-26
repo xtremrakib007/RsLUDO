@@ -138,12 +138,29 @@ jobs:
           RSLUDO_SERVER_URL: ${{ vars.RSLUDO_SERVER_URL }}
         run: tools/set_server_url.sh project.godot
 
-      # The plugin adds the invite link (rsludo://join/<code>) to the app's manifest.
-      # Godot applies manifest plugins only to Gradle builds, and refuses other
-      # Android exports while one is on, so it is turned on here and not in project.godot.
-      - name: Turn on the invite link plugin
+      # Coin packs: the GodotGooglePlayBilling Android plugin, built from its source at a
+      # fixed release (3.1.0, Play Billing library 8.0.0) so no prebuilt binary is trusted.
+      - name: Build the Google Play Billing plugin
         if: steps.secrets.outputs.has_key == 'true'
-        run: printf '\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/rsludo_links/plugin.cfg")\n' >> project.godot
+        env:
+          BILLING_PLUGIN_TAG: "3.1.0"
+          BILLING_PLUGIN_COMMIT: d926440f05eefaa0883110e38817e1300df016d8
+        run: |
+          git clone --quiet --depth 1 --branch "$BILLING_PLUGIN_TAG" https://github.com/godot-sdk-integrations/godot-google-play-billing.git "$RUNNER_TEMP/billing"
+          test "$(git -C "$RUNNER_TEMP/billing" rev-parse HEAD)" = "$BILLING_PLUGIN_COMMIT" || { echo "Billing plugin tag moved"; exit 1; }
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          (cd "$RUNNER_TEMP/billing" && ./gradlew --no-daemon --quiet :godot-google-play-billing:assembleRelease :godot-google-play-billing:assembleDebug)
+          mkdir -p addons/rsludo_billing/bin
+          cp "$RUNNER_TEMP"/billing/godot-google-play-billing/build/outputs/aar/GodotGooglePlayBilling-*.aar addons/rsludo_billing/bin/
+          ls -la addons/rsludo_billing/bin
+
+      # The links plugin adds the invite link (rsludo://join/<code>) to the app's manifest;
+      # the billing plugin adds Google Play Billing for coin packs.
+      # Godot applies these plugins only to Gradle builds, and refuses other
+      # Android exports while one is on, so they are turned on here and not in project.godot.
+      - name: Turn on the invite link and billing plugins
+        if: steps.secrets.outputs.has_key == 'true'
+        run: printf '\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/rsludo_links/plugin.cfg", "res://addons/rsludo_billing/plugin.cfg")\n' >> project.godot
 
       - name: Import project
         if: steps.secrets.outputs.has_key == 'true'
@@ -175,6 +192,18 @@ jobs:
           fi
           echo "Invite link intent filter found in $found"
           grep -n -B4 -A1 'android:scheme="rsludo"' "$found"
+
+      - name: Check the app includes Google Play Billing
+        if: steps.secrets.outputs.has_key == 'true'
+        run: |
+          found=$(grep -rl --include=AndroidManifest.xml 'com.android.vending.BILLING' android/build/build/intermediates 2>/dev/null | head -n 1)
+          if [ -z "$found" ]; then
+            echo "Google Play Billing is missing from the app (no BILLING permission in the merged manifest)."
+            exit 1
+          fi
+          plugin=$(grep -rl --include=AndroidManifest.xml 'org.godotengine.plugin.googleplaybilling\|GodotGooglePlayBilling' android/build/build/intermediates 2>/dev/null | head -n 1)
+          [ -n "$plugin" ] || { echo "The Godot billing plugin is not registered in the app's manifest."; exit 1; }
+          echo "Billing found in $found"
 
       - name: Remove the upload key from the runner
         if: always()

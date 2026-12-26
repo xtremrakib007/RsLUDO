@@ -1,6 +1,6 @@
 class_name Rewards
 extends RefCounted
-## Coins, daily bonus, achievements, dice styles and weekly events.
+## Coins, daily bonus, achievements, shop designs (dice and pawns), coin packs and weekly events.
 ## Plain data and pure functions; AppState keeps the player's progress.
 
 ## Coins for day 1..7 of a daily-bonus streak (then it starts over at day 1's amount).
@@ -38,6 +38,28 @@ const DICE_STYLES := [
 	{"id": "emerald", "title": "Emerald", "price": 800, "body": "2fbf71", "pip": "ffffff"},
 	{"id": "ocean", "title": "Ocean", "price": 800, "body": "2e86de", "pip": "ffffff"},
 	{"id": "midnight", "title": "Midnight", "price": 1500, "body": "1d2140", "pip": "ffd65a"},
+]
+
+## Pawn looks bought with coins: something your pawns wear, drawn by PawnToken.
+## Your colour stays the same, so everyone can still tell the pawns apart.
+const PAWN_STYLES := [
+	{"id": "classic", "title": "Classic", "price": 0},
+	{"id": "star", "title": "Star Badge", "price": 600},
+	{"id": "shades", "title": "Sunglasses", "price": 700},
+	{"id": "headphones", "title": "Headphones", "price": 800},
+	{"id": "halo", "title": "Halo", "price": 900},
+	{"id": "crown", "title": "Crown", "price": 1200},
+	{"id": "cape", "title": "Hero Cape", "price": 1500},
+]
+
+## Coin packs sold through Google Play (Android app only). product_id is the
+## product set up in the Play Console; the price shown comes from Google Play.
+## The server (server/src/wallet.js COIN_PACKS) decides the coins each pack adds.
+const COIN_PACKS := [
+	{"product_id": "coins_500", "coins": 500, "title": "Handful of coins"},
+	{"product_id": "coins_1200", "coins": 1200, "title": "Bag of coins"},
+	{"product_id": "coins_2500", "coins": 2500, "title": "Chest of coins"},
+	{"product_id": "coins_6500", "coins": 6500, "title": "Treasure vault"},
 ]
 
 ## One challenge runs each week (Monday to Sunday), in this order.
@@ -100,6 +122,28 @@ static func dice_style(style_id: String) -> Dictionary:
 		if style.id == style_id:
 			return style
 	return DICE_STYLES[0]
+
+
+static func pawn_style(style_id: String) -> Dictionary:
+	for style in PAWN_STYLES:
+		if style.id == style_id:
+			return style
+	return PAWN_STYLES[0]
+
+
+## A shop design: kind is "dice" or "pawn". Empty when there is no such design.
+static func design(kind: String, design_id: String) -> Dictionary:
+	for entry in (DICE_STYLES if kind == "dice" else PAWN_STYLES if kind == "pawn" else []):
+		if entry.id == design_id:
+			return entry
+	return {}
+
+
+static func coin_pack(product_id: String) -> Dictionary:
+	for pack in COIN_PACKS:
+		if pack.product_id == product_id:
+			return pack
+	return {}
 
 
 static func achievement(achievement_id: String) -> Dictionary:

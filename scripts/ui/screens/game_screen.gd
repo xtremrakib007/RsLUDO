@@ -71,6 +71,7 @@ func build() -> void:
 	board_holder.clip_contents = false
 	board = BoardView.new()
 	board.setup(_config.seats())
+	board.set_pawn_styles(_pawn_styles())
 	board.set_view_turns(_view_turns)
 	board.pawn_tapped.connect(_on_pawn_tapped)
 	board_holder.add_child(board)
@@ -363,6 +364,8 @@ func _subtitle() -> String:
 ## messages is not added to the countdown.
 func _apply_room(room: Dictionary, received_ms: int = -1) -> void:
 	_apply_online_snapshot(room.get("state", {}))
+	if board != null:
+		board.set_pawn_styles(_pawn_styles())
 	if received_ms < 0:
 		received_ms = Time.get_ticks_msec()
 	if room.get("turn_ms_left") != null:

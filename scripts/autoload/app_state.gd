@@ -4,6 +4,8 @@ extends Node
 ## A saved game or the stats changed: "match" or "profile". OnlineService copies
 ## them to the signed-in account on the server.
 signal progress_saved(slot: String)
+## Coins or shop designs changed (a purchase, a design bought or put on, or the account's wallet arrived).
+signal wallet_changed
 
 const PROFILE_PATH := "user://profile.cfg"
 const SAVED_MATCH_PATH := "user://saved_match.json"
@@ -51,6 +53,12 @@ var daily_streak: int = 0
 var claimed_achievements: Array = []
 var owned_dice: Array = ["classic"]
 var dice_style: String = "classic"
+var owned_pawns: Array = ["classic"]
+var pawn_style: String = "classic"
+## Coins bought through Google Play. They are kept on the server with the signed-in
+## account (OnlineService fills this in) and counted apart from the coins above,
+## which are earned by playing. 0 for guests.
+var bought_coins: int = 0
 var event_week: int = -1
 var event_progress: int = 0
 var event_claimed: bool = false
@@ -319,17 +327,85 @@ func claim_achievement(achievement_id: String) -> int:
 
 ## Buys a dice style (if affordable) and uses it. Returns false when it cannot.
 func buy_dice(style_id: String) -> bool:
-	var style := Rewards.dice_style(style_id)
-	if style.id != style_id:
+	return buy_design_on_device("dice", style_id)
+
+
+# --- Shop -------------------------------------------------------------------
+# Designs (dice and pawns) are bought with coins. Signed in, the server keeps them
+# with the account and can also spend bought coins (OnlineService.shop_buy); as a
+# guest they are bought here, on this device, with earned coins.
+
+## Earned coins plus bought coins: everything the player can spend in the shop.
+func total_coins() -> int:
+	return coins + bought_coins
+
+
+func owned_designs(kind: String) -> Array:
+	return owned_pawns if kind == "pawn" else owned_dice
+
+
+func equipped_design(kind: String) -> String:
+	return pawn_style if kind == "pawn" else dice_style
+
+
+func owns_design(kind: String, design_id: String) -> bool:
+	return design_id in owned_designs(kind)
+
+
+## Buys a design with earned coins on this device (if affordable) and uses it.
+## Owned designs are just put on. Returns false when it cannot.
+func buy_design_on_device(kind: String, design_id: String) -> bool:
+	var entry := Rewards.design(kind, design_id)
+	if entry.is_empty():
 		return false
-	if not (style_id in owned_dice):
-		if coins < int(style.price):
+	var owned := owned_designs(kind)
+	if not (design_id in owned):
+		if coins < int(entry.price):
 			return false
-		coins -= int(style.price)
-		owned_dice.append(style_id)
-	dice_style = style_id
+		coins -= int(entry.price)
+		owned.append(design_id)
+	_set_equipped(kind, design_id)
 	_save_profile()
+	wallet_changed.emit()
 	return true
+
+
+func _set_equipped(kind: String, design_id: String) -> void:
+	if kind == "pawn":
+		pawn_style = design_id
+	else:
+		dice_style = design_id
+
+
+## The server bought a design for the account: takes the earned part from the purse.
+func spend_earned(amount: int) -> void:
+	coins = maxi(0, coins - maxi(0, amount))
+	_save_profile()
+
+
+## Takes the account's wallet from the server: bought coins, owned and used designs.
+func apply_wallet(wallet: Dictionary) -> void:
+	bought_coins = maxi(0, int(wallet.get("bought", 0)))
+	var owned: Dictionary = wallet.get("owned", {}) if wallet.get("owned") is Dictionary else {}
+	var equipped: Dictionary = wallet.get("equipped", {}) if wallet.get("equipped") is Dictionary else {}
+	for kind in ["dice", "pawn"]:
+		var list := owned_designs(kind)
+		for design_id in _strings(owned.get(kind)):
+			if not Rewards.design(kind, design_id).is_empty() and not (design_id in list):
+				list.append(design_id)
+		var want := str(equipped.get(kind, ""))
+		if want in list:
+			_set_equipped(kind, want)
+	_save_profile()
+	wallet_changed.emit()
+
+
+## Signed out: bought coins stay with the account, so they are not shown here.
+func clear_wallet() -> void:
+	if bought_coins == 0:
+		return
+	bought_coins = 0
+	wallet_changed.emit()
 
 
 func dice_colors() -> Array[Color]:
@@ -387,6 +463,7 @@ func _rewards_data() -> Dictionary:
 	return {
 		"coins": coins, "stats": stats.duplicate(), "daily_last_day": daily_last_day, "daily_streak": daily_streak,
 		"claimed_achievements": claimed_achievements.duplicate(), "owned_dice": owned_dice.duplicate(), "dice_style": dice_style,
+		"owned_pawns": owned_pawns.duplicate(), "pawn_style": pawn_style,
 		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed,
 	}
 
@@ -406,6 +483,12 @@ func _apply_rewards_data(data: Dictionary) -> void:
 	dice_style = str(data.get("dice_style", "classic"))
 	if not (dice_style in owned_dice):
 		dice_style = "classic"
+	owned_pawns = _strings(data.get("owned_pawns"))
+	if not ("classic" in owned_pawns):
+		owned_pawns.push_front("classic")
+	pawn_style = str(data.get("pawn_style", "classic"))
+	if not (pawn_style in owned_pawns):
+		pawn_style = "classic"
 	event_week = int(data.get("event_week", -1))
 	event_progress = maxi(0, int(data.get("event_progress", 0)))
 	event_claimed = bool(data.get("event_claimed", false))

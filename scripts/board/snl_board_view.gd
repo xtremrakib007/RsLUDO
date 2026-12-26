@@ -13,6 +13,8 @@ const LADDER_EDGE := Color("7a4d1f")
 
 var board: SnlBoard
 var seats: Array[int] = []
+## Shop designs the pawns wear: seat -> pawn style id. Set with set_pawn_styles().
+var pawn_styles: Dictionary = {}
 var _pawns: Dictionary = {}
 var _state: SnlState = null
 
@@ -178,6 +180,13 @@ func _on_resized() -> void:
 	queue_redraw()
 
 
+## Shop designs the pawns wear: seat -> pawn style id (Rewards.PAWN_STYLES).
+func set_pawn_styles(styles: Dictionary) -> void:
+	pawn_styles = styles
+	for seat in _pawns:
+		(_pawns[seat] as PawnToken).style = str(pawn_styles.get(seat, "classic"))
+
+
 func _rebuild_pawns() -> void:
 	for seat in _pawns:
 		(_pawns[seat] as PawnToken).queue_free()
@@ -185,6 +194,7 @@ func _rebuild_pawns() -> void:
 	for seat in seats:
 		var pawn := PawnToken.new()
 		pawn.seat = seat
+		pawn.style = str(pawn_styles.get(seat, "classic"))
 		add_child(pawn)
 		_pawns[seat] = pawn
 	_layout_pawns()

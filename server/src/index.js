@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const { createFirebaseAuth } = require("./firebase");
 const { makeRateLimiter } = require("./game_server");
 const { createRoutes } = require("./http_routes");
+const { createPlayVerifier } = require("./play_billing");
 
 const SIGN_IN_TEMPLATE = fs.readFileSync(path.join(__dirname, "pages", "sign_in.html"), "utf8");
 const MAX_FRAME = 16 * 1024;
@@ -61,12 +62,15 @@ function boot() {
     adminAccounts: String(process.env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
     // Only for local end-to-end tests, where every test player shares one address.
     rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
+    // Google Play coin packs: a service account key (JSON) that can read this app's orders.
+    playVerifier: createPlayVerifier({ serviceAccount: process.env.RSLUDO_PLAY_SERVICE_ACCOUNT, packageName: process.env.RSLUDO_PLAY_PACKAGE || "com.rsludo.game" }),
     social: createFirebaseAuth({
       webConfig: loadFirebaseConfig(),
       providers: String(process.env.RSLUDO_SIGN_IN_PROVIDERS || "google").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean),
       publicUrl: process.env.RSLUDO_PUBLIC_URL,
     }),
   });
+  if (!process.env.RSLUDO_PLAY_SERVICE_ACCOUNT) process.stdout.write("Coin packs disabled (set RSLUDO_PLAY_SERVICE_ACCOUNT to check Google Play purchases)\n");
   if (!game.socialEnabled) process.stdout.write("Google/Firebase sign-in disabled (set RSLUDO_PUBLIC_URL and the Firebase web config to enable)\n");
   const server = http.createServer(createHttpHandler(game, process.env.RSLUDO_ADMIN_KEY || ""));
   const wss = new WebSocketServer({ server, maxPayload: MAX_FRAME });

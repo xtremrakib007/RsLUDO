@@ -1,9 +1,10 @@
 "use strict";
 // Coins won in online matches, and the leaderboard built from them. Coins are
 // worked out here on the server from each match result, so a player's rank
-// cannot be raised by editing the app. They are in-game only: never bought or
-// paid out. The app gives the same amounts to the player's coin purse
-// (scripts/core/rewards.gd MATCH_COINS).
+// cannot be raised by editing the app. Coins only buy things inside the game and
+// are never paid out. The app gives the same amounts to the player's coin purse
+// (scripts/core/rewards.gd MATCH_COINS); coins bought through Google Play are
+// counted apart, in wallet.js.
 
 /** Coins for a finished online match: by place, or by team in Team Up. */
 const MATCH_COINS = { win: 100, second: 40, third: 20, played: 10, team_win: 100, team_loss: 10 };

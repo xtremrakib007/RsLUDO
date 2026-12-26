@@ -12,6 +12,8 @@ const RETURN_TIME := 0.45
 
 var active_seats: Array[int] = [0, 1, 2, 3]
 ## Vector2i(seat, pawn) -> PawnToken
+## Shop designs the pawns wear: seat -> pawn style id. Set with set_pawn_styles().
+var pawn_styles: Dictionary = {}
 var _pawns: Dictionary = {}
 var _state: MatchState = null
 var _selectable: Array[Vector2i] = []
@@ -209,6 +211,13 @@ func _on_resized() -> void:
 	_picture.refresh()
 
 
+## Shop designs the pawns wear: seat -> pawn style id (Rewards.PAWN_STYLES).
+func set_pawn_styles(styles: Dictionary) -> void:
+	pawn_styles = styles
+	for id in _pawns:
+		(_pawns[id] as PawnToken).style = str(pawn_styles.get(id.x, "classic"))
+
+
 func _rebuild_pawns() -> void:
 	for id in _pawns:
 		(_pawns[id] as PawnToken).queue_free()
@@ -217,6 +226,7 @@ func _rebuild_pawns() -> void:
 		for i in BoardLayout.PAWNS_PER_PLAYER:
 			var pawn := PawnToken.new()
 			pawn.seat = seat
+			pawn.style = str(pawn_styles.get(seat, "classic"))
 			add_child(pawn)
 			_pawns[Vector2i(seat, i)] = pawn
 	_layout_pawns()

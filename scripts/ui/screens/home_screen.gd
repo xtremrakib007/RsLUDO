@@ -48,6 +48,7 @@ func build() -> void:
 	more.add_theme_constant_override("h_separation", 10)
 	more.add_theme_constant_override("v_separation", 10)
 	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "TOURNAMENT", "Cups & live games", Color("b57a18")))
+	more.add_child(_feature_tile(GameIcon.Kind.DICE, "SHOP", "Coins and designs", Color("2f9e8f")))
 	more.add_child(_feature_tile(GameIcon.Kind.GIFT, "REWARDS", _rewards_subtitle(), Color("a64caa")))
 	more.add_child(_feature_tile(GameIcon.Kind.STAR, "EVENTS", str(AppState.current_event().event.title), Color("287b9e")))
 	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "LEADERBOARD", "Your rank online", Color("c2483b")))
@@ -129,7 +130,7 @@ func _top_bar() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	panel.add_child(row)
-	var avatar := PawnPreview.new(AppState.avatar_seat)
+	var avatar := PawnPreview.new(AppState.avatar_seat, AppState.pawn_style)
 	avatar.custom_minimum_size = Vector2(54, 58)
 	row.add_child(avatar)
 	var identity := VBoxContainer.new()
@@ -143,11 +144,13 @@ func _top_bar() -> Control:
 	identity.add_child(_account_label)
 	_refresh_identity()
 	row.add_child(identity)
-	var coins := UIKit.button(str(AppState.coins), UIKit.ButtonKind.SECONDARY, 54)
+	var coins := UIKit.button(str(AppState.total_coins()), UIKit.ButtonKind.SECONDARY, 54)
 	_coins_button = coins
 	coins.icon = UIKit.coin_texture(26)
 	coins.add_theme_font_size_override("font_size", 17)
-	coins.pressed.connect(SceneRouter.goto.bind("rewards"))
+	coins.pressed.connect(SceneRouter.goto.bind("shop"))
+	# Bought coins arrive with the account's wallet, after the screen is built.
+	AppState.wallet_changed.connect(_show_coins)
 	row.add_child(coins)
 	var settings := UIKit.button("⚙", UIKit.ButtonKind.SECONDARY, 54)
 	settings.custom_minimum_size.x = 54
@@ -259,6 +262,8 @@ func _feature_tile(emoji: Variant, title_text: String, subtitle: String, tint: C
 		button.pressed.connect(SceneRouter.goto.bind("tournaments"))
 	elif title_text == "REWARDS":
 		button.pressed.connect(SceneRouter.goto.bind("rewards"))
+	elif title_text == "SHOP":
+		button.pressed.connect(SceneRouter.goto.bind("shop"))
 	elif title_text == "EVENTS":
 		button.pressed.connect(SceneRouter.goto.bind("events"))
 	elif title_text == "LEADERBOARD":
@@ -370,6 +375,11 @@ func close_daily_bonus() -> void:
 	_daily_layer = null
 
 
+func _show_coins() -> void:
+	if is_instance_valid(_coins_button):
+		_coins_button.text = str(AppState.total_coins())
+
+
 func _claim_daily_bonus() -> void:
 	var amount := AppState.claim_daily()
 	close_daily_bonus()
@@ -378,6 +388,6 @@ func _claim_daily_bonus() -> void:
 	AudioManager.play_win()
 	show_toast("+%d coins! Day %d of your streak." % [amount, AppState.daily_streak])
 	if is_instance_valid(_coins_button):
-		_coins_button.text = str(AppState.coins)
+		_coins_button.text = str(AppState.total_coins())
 	if is_instance_valid(_rewards_label):
 		_rewards_label.text = _rewards_subtitle()

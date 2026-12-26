@@ -15,6 +15,8 @@ class JsonStore {
       tournaments: "tournaments.json",
       live: "live-state.json",
       cloud: "cloud-saves.json",
+      wallets: "wallets.json",
+      purchases: "coin-purchases.json",
     };
   }
 

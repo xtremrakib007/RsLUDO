@@ -27,6 +27,7 @@ UiTheme="*res://scripts/autoload/ui_theme.gd"
 AudioManager="*res://scripts/autoload/audio_manager.gd"
 OnlineService="*res://scripts/net/online_service.gd"
 InviteLinks="*res://scripts/autoload/invite_links.gd"
+PlayBilling="*res://scripts/net/play_billing.gd"
 
 [display]
 

@@ -20,6 +20,7 @@ func build() -> void:
 	content.add_child(_corner_row(0, 1))
 	board = SnlBoardView.new()
 	board.setup(snl_match.board, _config.seats())
+	board.set_pawn_styles(_pawn_styles())
 	content.add_child(board)
 	content.add_child(_corner_row(3, 2))
 	content.add_child(_dice_panel())

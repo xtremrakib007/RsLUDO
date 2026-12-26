@@ -10,11 +10,11 @@ func build() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	var preview := PawnPreview.new(AppState.avatar_seat)
+	var preview := PawnPreview.new(AppState.avatar_seat, AppState.pawn_style)
 	preview.custom_minimum_size = Vector2(120, 130)
 	column.add_child(preview)
 	column.add_child(UIKit.title(AppState.guest_name if AppState.has_profile() else "Guest Player", 28, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	column.add_child(UIKit.label("%d matches  •  %d wins  •  %d coins" % [AppState.games_played, AppState.games_won, AppState.coins], 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	column.add_child(UIKit.label("%d matches  •  %d wins  •  %d coins" % [AppState.games_played, AppState.games_won, AppState.total_coins()], 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	hero.add_child(column)
 	content.add_child(hero)
 	content.add_child(UIKit.section_label("DISPLAY NAME"))

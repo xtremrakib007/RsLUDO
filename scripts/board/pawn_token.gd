@@ -16,6 +16,11 @@ var seat: int = 0:
 	set(value):
 		seat = value
 		queue_redraw()
+## Shop design the pawn wears (Rewards.PAWN_STYLES): "classic" wears nothing extra.
+var style: String = "classic":
+	set(value):
+		style = value
+		queue_redraw()
 ## Roughly half a board square. The figure is about 2 x radius tall.
 var radius: float = 20.0:
 	set(value):
@@ -210,6 +215,8 @@ func _draw() -> void:
 	var body_xf := _body_transform()
 	draw_set_transform_matrix(body_xf)
 
+	if style == "cape":
+		_draw_cape(r, shirt)
 	# Back arm, back leg, then front leg (so the front leg overlaps).
 	_draw_arm(_shoulder(false), _back_arm_angle(), shirt_dark, skin_dark, false)
 	_draw_leg(-1.0, r)
@@ -232,7 +239,10 @@ func _draw() -> void:
 
 	# Neck and head.
 	draw_rect(Rect2(Vector2(-r * 0.08, -r * 1.3), Vector2(r * 0.16, r * 0.14)), skin_dark)
+	if style == "star":
+		_draw_star(Vector2(r * 0.12, -r * 0.92), r * 0.15, Color("ffd65a"))
 	_draw_head(Vector2(0, -r * 1.62), r * 0.4, skin, skin_dark, outline, line_width)
+	_draw_head_style(Vector2(0, -r * 1.62), r * 0.4, line_width)
 
 	# Front arm, with the prop in its hand during a capture.
 	_draw_arm(_shoulder(true), _front_arm_angle(), shirt, skin, true)
@@ -249,6 +259,55 @@ func _draw() -> void:
 			var p := head + Vector2(cos(a) * r * 0.5, -r * 0.5 + sin(a) * r * 0.14)
 			_draw_star(p, r * 0.13, Palette.ACCENT)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## A short cape behind the body, hanging from the shoulders.
+func _draw_cape(r: float, shirt: Color) -> void:
+	var sway := sin(_time * 3.0) * r * 0.04 + (r * 0.1 if _walking() else 0.0)
+	var cape := PackedVector2Array([
+		Vector2(-r * 0.2, -r * 1.18), Vector2(r * 0.2, -r * 1.18),
+		Vector2(-r * 0.05, -r * 0.35), Vector2(-r * 0.55 - sway, -r * 0.3),
+	])
+	var color := Color("d23b4f") if shirt.r < 0.7 or shirt.g > 0.5 else Color("7b3fd6")
+	draw_colored_polygon(cape, color)
+	draw_polyline(PackedVector2Array([cape[3], cape[2]]), color.lightened(0.3), maxf(1.0, r * 0.05), true)
+
+
+## Hats, halos and the like from the shop, drawn over the head.
+func _draw_head_style(centre: Vector2, head_r: float, line_width: float) -> void:
+	match style:
+		"crown":
+			var base_y := centre.y - head_r * 0.72
+			var points := PackedVector2Array([
+				Vector2(-head_r * 0.62, base_y), Vector2(-head_r * 0.7, base_y - head_r * 0.62),
+				Vector2(-head_r * 0.32, base_y - head_r * 0.3), Vector2(0, base_y - head_r * 0.78),
+				Vector2(head_r * 0.32, base_y - head_r * 0.3), Vector2(head_r * 0.7, base_y - head_r * 0.62),
+				Vector2(head_r * 0.62, base_y),
+			])
+			draw_colored_polygon(points, Color("ffcf3f"))
+			var rim := points.duplicate()
+			rim.append(points[0])
+			draw_polyline(rim, Color("b98500"), line_width, true)
+			draw_circle(Vector2(0, base_y - head_r * 0.2), head_r * 0.11, Color("e0435a"))
+		"halo":
+			var ring_centre := Vector2(centre.x, centre.y - head_r * 1.3 + sin(_time * 2.5) * head_r * 0.06)
+			var ring := _ellipse(ring_centre, head_r * 0.62, head_r * 0.2)
+			ring.append(ring[0])
+			draw_polyline(ring, Color(1.0, 0.92, 0.45, 0.35), head_r * 0.3, true)
+			draw_polyline(ring, Color("ffe066"), head_r * 0.12, true)
+		"headphones":
+			draw_arc(centre, head_r * 1.05, PI * 1.08, PI * 1.92, 18, Color("262b3d"), head_r * 0.16, true)
+			draw_circle(centre + Vector2(-head_r * 0.92, head_r * 0.05), head_r * 0.28, Color("e0435a"))
+			draw_circle(centre + Vector2(-head_r * 0.92, head_r * 0.05), head_r * 0.13, Color("262b3d"))
+		"shades":
+			if face != Face.NORMAL:
+				return
+			var eye_y := centre.y + head_r * 0.03
+			for ex in [head_r * 0.05, head_r * 0.5]:
+				draw_colored_polygon(_ellipse(Vector2(centre.x + ex, eye_y), head_r * 0.22, head_r * 0.15), Color("15172a"))
+			draw_line(Vector2(centre.x + head_r * 0.15, eye_y - head_r * 0.04), Vector2(centre.x + head_r * 0.4, eye_y - head_r * 0.04), Color("15172a"), line_width, true)
+			draw_line(Vector2(centre.x - head_r * 0.17, eye_y - head_r * 0.05), Vector2(centre.x - head_r * 0.75, eye_y - head_r * 0.12), Color("15172a"), line_width, true)
+			draw_line(Vector2(centre.x + head_r * 0.48, eye_y - head_r * 0.08), Vector2(centre.x + head_r * 0.56, eye_y - head_r * 0.11), Color(1, 1, 1, 0.6), line_width, true)
 
 
 func _draw_leg(side: float, r: float) -> void:

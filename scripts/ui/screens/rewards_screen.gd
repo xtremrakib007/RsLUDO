@@ -1,10 +1,9 @@
 extends BaseScreen
-## Rewards: daily bonus, achievements and dice styles bought with coins.
+## Rewards: daily bonus and achievements. Designs are bought in the Shop.
 
 var _coins_label: Label
 var _daily_box: VBoxContainer
 var _achievements_box: VBoxContainer
-var _dice_box: GridContainer
 
 
 func build() -> void:
@@ -29,24 +28,20 @@ func build() -> void:
 	_achievements_box = VBoxContainer.new()
 	_achievements_box.add_theme_constant_override("separation", 8)
 	content.add_child(_achievements_box)
-	content.add_child(UIKit.section_label("DICE STYLES"))
-	_dice_box = GridContainer.new()
-	_dice_box.columns = 3
-	_dice_box.add_theme_constant_override("h_separation", 10)
-	_dice_box.add_theme_constant_override("v_separation", 10)
-	content.add_child(_dice_box)
-	content.add_child(UIKit.label("Coins are earned by playing and are kept with your profile (and your account when signed in). They cannot be bought.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var shop := UIKit.button("SPEND COINS IN THE SHOP", UIKit.ButtonKind.PRIMARY, 60)
+	shop.pressed.connect(SceneRouter.goto.bind("shop"))
+	content.add_child(shop)
+	content.add_child(UIKit.label("Coins earned by playing are kept with your profile (and your account when signed in). Spend them on dice and pawn designs in the Shop.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	_refresh()
 
 
 func _refresh() -> void:
-	_coins_label.text = "%d coins" % AppState.coins
+	_coins_label.text = "%d coins" % AppState.total_coins()
 	_build_daily()
 	_build_achievements()
-	_build_dice()
 	# Rebuilt rows get the same phone/tablet sizing as the first build.
 	if is_node_ready():
-		for box in [_daily_box, _achievements_box, _dice_box]:
+		for box in [_daily_box, _achievements_box]:
 			_apply_visual_density(box)
 
 
@@ -109,47 +104,6 @@ func _build_achievements() -> void:
 		_achievements_box.add_child(card)
 
 
-func _build_dice() -> void:
-	_clear(_dice_box)
-	for style in Rewards.DICE_STYLES:
-		var owned: bool = style.id in AppState.owned_dice
-		var using: bool = style.id == AppState.dice_style
-		var button := Button.new()
-		button.custom_minimum_size = Vector2(0, 112)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.focus_mode = Control.FOCUS_NONE
-		var tile_style := UIKit.glass_style(20, 8)
-		if using:
-			tile_style.border_color = Palette.GOLD_TOP
-			tile_style.border_width = 3.0
-			tile_style.shadow_color = Color(Palette.GOLD_BOTTOM, 0.35)
-		for state in ["normal", "hover", "pressed", "hover_pressed"]:
-			button.add_theme_stylebox_override(state, tile_style)
-		button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		var stack := VBoxContainer.new()
-		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		stack.alignment = BoxContainer.ALIGNMENT_CENTER
-		var face := DiceFace.new()
-		face.custom_minimum_size = Vector2(44, 44)
-		face.value = 5
-		var holder := CenterContainer.new()
-		holder.add_child(face)
-		stack.add_child(holder)
-		_tint_face(face, style)
-		stack.add_child(UIKit.title(str(style.title), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
-		var price := "IN USE" if using else ("USE" if owned else "%d coins" % style.price)
-		stack.add_child(UIKit.label(price, 13, Color("ffe17a") if not owned else Color("d8eaff"), HORIZONTAL_ALIGNMENT_CENTER))
-		button.add_child(stack)
-		UIKit.ignore_mouse_recursive(stack)
-		button.pressed.connect(_choose_dice.bind(str(style.id)))
-		_dice_box.add_child(button)
-
-
-func _tint_face(face: DiceFace, style: Dictionary) -> void:
-	face.face_color = Color(str(style.body))
-	face.pip_color = Color(str(style.pip))
-
-
 func _claim_daily() -> void:
 	var amount := AppState.claim_daily()
 	if amount > 0:
@@ -163,16 +117,6 @@ func _claim_achievement(achievement_id: String) -> void:
 	if amount > 0:
 		AudioManager.play_win()
 		show_toast("+%d coins for %s!" % [amount, Rewards.achievement(achievement_id).title])
-	_refresh()
-
-
-func _choose_dice(style_id: String) -> void:
-	var style := Rewards.dice_style(style_id)
-	var owned: bool = style_id in AppState.owned_dice
-	if not AppState.buy_dice(style_id):
-		show_toast("You need %d more coins for %s dice." % [int(style.price) - AppState.coins, style.title])
-		return
-	show_toast(("Now rolling %s dice." if owned else "Bought %s dice!") % style.title)
 	_refresh()
 
 

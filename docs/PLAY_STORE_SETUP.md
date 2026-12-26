@@ -118,3 +118,48 @@ New personal developer accounts must run a **closed test with at least 12 tester
 The debug APK built on every push is now **RS Ludo Test** (`com.rsludo.game.debug`), so it
 can be installed next to the Play Store version. The older test app (package
 `com.rsludo.ludosocial`, named "Ludo Social") can be uninstalled.
+
+## Coin packs (in-app purchases)
+
+The Shop sells coin packs through Google Play in the Play Store version of the app.
+The app sends each purchase to the online server, which checks it with Google before
+adding the coins to the player's account, so coins cannot be faked. Until the steps
+below are done, the Shop says that coin packs are not on sale yet; designs can still
+be bought with earned coins. These steps are yours: they set up payments and prices.
+
+1. **Payments profile.** Play Console > **Setup** > **Payments profile**: link or create a
+   payments profile (your merchant account) so the app can sell things.
+2. **A build with billing.** Google only lets you create products once a build that uses
+   Google Play Billing has been uploaded. Every build from `main` after the shop was
+   added includes it, so the next internal testing upload is enough.
+3. **Products.** Play Console > your app > **Monetize with Play** > **Products** >
+   **One-time products** (or **In-app products**): create these four, set a price for
+   each, and activate them. The IDs must match exactly:
+
+   | Product ID | Coins |
+   |---|---|
+   | `coins_500` | 500 |
+   | `coins_1200` | 1,200 |
+   | `coins_2500` | 2,500 |
+   | `coins_6500` | 6,500 |
+
+   The server decides how many coins each ID gives (`server/src/wallet.js`); the price
+   shown in the app comes from Google Play.
+4. **A key for the server to check purchases.** In Google Cloud (the project linked to
+   your Play Console), turn on the **Google Play Android Developer API** and create a
+   service account with a JSON key (you can reuse the one in `PLAY_SERVICE_ACCOUNT_JSON`).
+   In Play Console > **Users and permissions**, invite the service account's email and give
+   it **View financial data, orders, and cancellation survey responses** and **Manage orders
+   and subscriptions** for this app. Then add the JSON key as the GitHub repository secret
+   `PLAY_BILLING_SERVICE_ACCOUNT_JSON`. The next server deploy stores it on Cloudflare
+   (or run **Actions > Deploy online server > Run workflow**).
+5. **Test without being charged.** Play Console > **Settings** > **License testing**: add the
+   Gmail accounts you test with. Their purchases are marked as tests and not charged.
+
+Rules the app keeps, so coins stay a game currency: coins (bought or earned) can only be
+spent inside the game; they are never paid out, sent to other
+players or swapped for vouchers or goods; free coins come every day; and prizes are
+only coins, trophies, points or designs.
+
+Not handled yet: when Google refunds a purchase, the server does not take the coins
+back. A later change can read Google's voided purchases list to do that.

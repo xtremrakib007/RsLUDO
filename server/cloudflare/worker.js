@@ -10,6 +10,7 @@ import { DurableObject } from "cloudflare:workers";
 import { createGameServer } from "../src/game_server.js";
 import { createFirebaseAuth } from "../src/firebase.js";
 import { createRoutes } from "../src/http_routes.js";
+import { createPlayVerifier } from "../src/play_billing.js";
 import signInTemplate from "../src/pages/sign_in.html";
 import firebaseWebConfig from "../firebase-web-config.json";
 import { SqlStore } from "./sql_store.js";
@@ -53,6 +54,9 @@ export class GameHub extends DurableObject {
       adminAccounts: String(env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
       passwordHash: "pbkdf2",
       historyLimit: 5000,
+      // Google Play coin packs: the secret RSLUDO_PLAY_SERVICE_ACCOUNT holds a service account
+      // key (JSON) that can read this app's orders. Without it, coin packs are not on sale.
+      playVerifier: createPlayVerifier({ serviceAccount: env.RSLUDO_PLAY_SERVICE_ACCOUNT, packageName: env.RSLUDO_PLAY_PACKAGE || "com.rsludo.game" }),
       social: publicUrl ? createFirebaseAuth({
         webConfig,
         providers: String(env.RSLUDO_SIGN_IN_PROVIDERS || "google").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean),
