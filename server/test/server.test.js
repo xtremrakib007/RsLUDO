@@ -253,16 +253,20 @@ test("tournament: sign-in required, starts when full, plays to a champion", asyn
   for (const c of cs.slice(0, 3)) await c.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   await cs[0].send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   assert.equal(cs[0].ws.last("ERROR").reason, "ALREADY_REGISTERED");
-  await cs[0].send({ type: "CREATE_ROOM", player_count: 2 });
-  assert.equal(cs[0].ws.last("ERROR").reason, "IN_TOURNAMENT", "registered players cannot wander into casual rooms");
   await cs[3].send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
-  for (const c of cs) assert.ok(c.ws.last("MATCH_STARTED"), "every entrant is seated in a first-round match");
+  for (const c of cs) assert.ok(c.ws.last("TOURNAMENT_CALL"), "every entrant is called to a first-round match");
   assert.equal(cs[0].ws.last("TOURNAMENT_UPDATE").tournament.status, "IN_PROGRESS");
+  await cs[0].send({ type: "TOURNAMENT_READY", tournament_id: cup.tournament_id });
+  await cs[0].send({ type: "CREATE_ROOM", player_count: 2 });
+  assert.equal(cs[0].ws.last("ERROR").reason, "IN_TOURNAMENT", "a ready player cannot wander into casual rooms");
+  for (const c of cs) await c.send({ type: "TOURNAMENT_READY", tournament_id: cup.tournament_id });
+  for (const c of cs) assert.ok(c.ws.last("MATCH_STARTED"), "every entrant is seated in a first-round match once both are ready");
 
   // In each match the player to move forfeits until one champion is left.
   const t = game._internals.tournaments.get(cup.tournament_id);
   for (let guard = 0; guard < 10 && t.status === "IN_PROGRESS"; guard++) {
-    for (const match of T.pendingMatches(t).concat(t.rounds.flat().filter((m) => m.status === "PLAYING"))) {
+    for (const c of cs) await c.send({ type: "TOURNAMENT_READY", tournament_id: cup.tournament_id });
+    for (const match of t.rounds.flat().filter((m) => m.status === "PLAYING")) {
       const loser = cs.find((c) => c.ws.last("AUTH_OK").account.account_id === match.players[1]);
       await loser.send({ type: "FORFEIT" });
     }
@@ -283,7 +287,7 @@ test("tournament: sign-in required, starts when full, plays to a champion", asyn
 
 test("scheduled admin tournament starts at its time or is cancelled", async () => {
   const { client, game, advance, now } = setup({ autoTournaments: false });
-  const t1 = game.admin.createTournament({ name: "Evening Cup", capacity: 8, starts_at: now() + 60_000 });
+  const t1 = game.admin.createTournament({ name: "Evening Cup", capacity: 8, starts_at: now() + 60_000, approval: false });
   const t2 = game.admin.createTournament({ name: "Empty Cup", capacity: 4, starts_at: now() + 60_000 });
   const a = await signedIn(client, "Ann");
   const b = await signedIn(client, "Ben");
@@ -294,6 +298,7 @@ test("scheduled admin tournament starts at its time or is cancelled", async () =
   const internal = game._internals.tournaments;
   assert.equal(internal.get(t1.tournament_id).status, "IN_PROGRESS");
   assert.equal(internal.get(t2.tournament_id).status, "CANCELLED");
+  for (const x of [a, b]) await x.send({ type: "TOURNAMENT_READY", tournament_id: t1.tournament_id });
   assert.ok(a.ws.last("MATCH_STARTED") && b.ws.last("MATCH_STARTED"));
   assert.equal(c.ws.last("MATCH_STARTED"), null);
 });
@@ -348,6 +353,8 @@ test("tournament matches continue after a server restart", async () => {
   await a.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   await b.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   first.game.admin.startTournament(cup.tournament_id);
+  await a.send({ type: "TOURNAMENT_READY", tournament_id: cup.tournament_id });
+  await b.send({ type: "TOURNAMENT_READY", tournament_id: cup.tournament_id });
   assert.equal(t.rounds[0][0].status, "PLAYING");
   const tokenA = a.ws.last("AUTH_OK").session_token;
   const second = setup({ store });

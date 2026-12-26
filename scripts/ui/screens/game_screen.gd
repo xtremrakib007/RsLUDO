@@ -16,6 +16,8 @@ var last_capture_style: int = -1
 var _rng := RandomNumberGenerator.new()
 var _bot_rng := RandomNumberGenerator.new()
 var _online := false
+## Watching a cup match live: no seat, no dice or pawns to tap, no chat.
+var _watching := false
 ## Online: the dice was tapped while the last move was still animating on your
 ## turn. The roll is sent as soon as the animation ends, instead of being lost.
 var _roll_wanted := false
@@ -42,6 +44,7 @@ var chat: MatchChat
 func build() -> void:
 	# Known before the header is built, so an online match gets a menu button, not a pause button.
 	_online = OnlineService.active_match
+	_watching = _online and OnlineService.watching
 	_setup_match(ClassicMode.ID)
 	local_match = LocalMatch.new(_config)
 	if not _online and not AppState.resume_match.is_empty():
@@ -85,9 +88,10 @@ func build() -> void:
 		_timer_ring.offset_right = 10
 		_timer_ring.offset_bottom = 10
 		_dice_button.add_child(_timer_ring)
-		chat = MatchChat.new()
-		chat.anchor_for_seat = func(seat: int) -> Control: return _panels.get(seat)
-		_hint_label.get_parent().get_parent().add_child(chat.make_button_row())
+		if not _watching:
+			chat = MatchChat.new()
+			chat.anchor_for_seat = func(seat: int) -> Control: return _panels.get(seat)
+			_hint_label.get_parent().get_parent().add_child(chat.make_button_row())
 
 	_finish_setup()
 	if chat != null:
@@ -333,6 +337,8 @@ func _is_online() -> bool:
 func _subtitle() -> String:
 	if OnlineService.active_match:
 		var room := OnlineService.room_snapshot
+		if OnlineService.watching:
+			return "Watching live • %s" % str(room.get("tournament_name", "Cup match"))
 		if room.get("tournament_name") != null:
 			return "Online tournament • %s" % str(room.tournament_name)
 		return "Online match • server dice"
@@ -594,6 +600,9 @@ func _process(delta: float) -> void:
 	for seat in _away:
 		if _status_labels.has(seat):
 			(_status_labels[seat] as Label).text = _status_text(seat)
+	var viewers := viewers_text(int(OnlineService.room_snapshot.get("viewers", 0)) if OnlineService.room_snapshot.get("viewers") != null else 0)
+	if not viewers.is_empty():
+		line = viewers if line.is_empty() else "%s  •  %s" % [line, viewers]
 	_timer_label.text = line
 	if _menu_timer_label != null:
 		_menu_timer_label.text = line
@@ -619,10 +628,36 @@ func _refresh_ui() -> void:
 ## Online hint while another player has the turn. Once you have finished, the
 ## match keeps going for the next places and you can watch or leave.
 func _waiting_text(action: String, seat: int) -> String:
+	if _watching:
+		return watching_text(_name(seat), action)
 	var place := _finish_place(OnlineService.local_seat)
 	if place > 0:
 		return "You finished %s! %s is playing for the next place." % [place_name(place), _name(seat)]
 	return "Waiting for %s to %s..." % [_name(seat), action]
+
+
+## The hint while watching a cup match live.
+static func watching_text(player_name: String, action: String) -> String:
+	return "Watching live: %s's turn to %s" % [player_name, action]
+
+
+## The note on how many people watch this match, or "".
+static func viewers_text(count: int) -> String:
+	if count <= 0:
+		return ""
+	return "1 person watching" if count == 1 else "%d people watching" % count
+
+
+## A watcher sees who won, then goes back to the cups.
+func _finish_match(ranking: Array[int]) -> void:
+	if _watching:
+		if not ranking.is_empty():
+			_show_banner("%s wins!" % _name(ranking[0]), Palette.ACCENT)
+		await _wait(2.5)
+		OnlineService.stop_watching()
+		SceneRouter.goto("tournaments")
+		return
+	await super._finish_match(ranking)
 
 
 ## Banner when a player brings their last pawn home.

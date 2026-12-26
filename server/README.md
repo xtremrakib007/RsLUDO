@@ -35,6 +35,9 @@ Use a persistent volume. Back up the data directory. For multi-instance producti
 | `RSLUDO_BOT_SECONDS` | `20` | How long a quick match waits for people before bots take its empty seats; `0` turns bots off |
 | `RSLUDO_AUTO_TOURNAMENTS` | on | Keep an open 4-player "Quick Cup" that starts when full (`0` to disable) |
 | `RSLUDO_ADMIN_KEY` | unset | Enables the admin API (at least 16 characters). Keep it secret |
+| `RSLUDO_ADMIN_EMAILS` | unset | Who may set up cups from the app's Admin screen: Google sign-in emails, comma-separated. Only accounts signed in with Google count (an email typed with a password is never trusted for this). On Cloudflare the deploy workflow passes the `RSLUDO_ADMIN_EMAILS` repository variable |
+| `RSLUDO_ADMIN_ACCOUNTS` | unset | Same, by account id, comma-separated |
+| `RSLUDO_CHECKIN_MINUTES` | `5` | Cup matches: minutes both players get to press READY once their round opens. Whoever has not, loses by walkover |
 | `RSLUDO_PUBLIC_URL` | unset | Public HTTPS address of this server, e.g. `https://ludo.example.com`. Required for Google/Firebase sign-in |
 | `RSLUDO_SIGN_IN_PROVIDERS` | `google` | Sign-in buttons to show, comma-separated: `google`, `facebook`, `microsoft`, `phone`. Each must also be enabled in Firebase |
 | `FIREBASE_WEB_CONFIG` | unset | Firebase web config as JSON. Overrides `firebase-web-config.json` |
@@ -93,7 +96,13 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 
 **Chat and voice (players in the same room):** `CHAT_SEND {text}` → everyone in the room gets `CHAT {message:{id, player_id, seat, display_name, text, at}}`. Text is cut to 120 characters; control characters and links are removed and common swear words are replaced by asterisks; at most 6 messages per 15 seconds (`CHAT_TOO_FAST`). `EMOTE {emote}` (one of `laugh love wow cry angry cool heart fire star thumbs_up`) → `EMOTE {player_id, seat, emote}`. `CHAT_HISTORY` → `CHAT_HISTORY {messages, voice:{piece_ms}}` (the room's last 30 messages and the shortest voice piece the server takes) and the room's `VOICE_STATE`. `VOICE_STATE {listening, mic}` → `VOICE_STATE {players:[{player_id, seat, listening, mic}]}` to the room. `VOICE_DATA {seq, data}` carries `piece_ms` (80 ms; a quarter second when the server does not say) of 16 kHz IMA ADPCM audio in base64 (the app sends it only while the player talks); it is relayed to room members who are listening, never stored, and limited per player (excess frames are dropped). Muting is done in the app. Chat history is kept in memory only.
 
-**Tournaments:** `TOURNAMENT_LIST`, `TOURNAMENT_DETAIL {tournament_id}`, `TOURNAMENT_REGISTER`, `TOURNAMENT_WITHDRAW` → `TOURNAMENT_UPDATE`. Entering requires a signed-in account; a registered player cannot join casual rooms until they withdraw or are eliminated.
+**Tournaments:** `TOURNAMENT_LIST` → `TOURNAMENT_LIST {tournaments, live, is_admin}` (`live` lists the cup matches being played, with their `room_id`, players and viewer count). `TOURNAMENT_DETAIL {tournament_id}` → `TOURNAMENT_UPDATE` (the bracket, round times, each match's check-in, walkovers and `room_id` while playing, the cup's points table, and the asker's `my_match`); after it, updates to that cup reach the asker too. `TOURNAMENT_REGISTER` (joins, or sends a join request to the admin) and `TOURNAMENT_WITHDRAW` (only before the cup starts; also takes back a waiting request). When a player's match opens they get `TOURNAMENT_CALL {tournament_id, opponent_name, checkin_deadline, checkin_ms_left}`; `TOURNAMENT_READY {tournament_id}` checks them in, and the match starts as soon as both are ready. A ready or playing player cannot join casual rooms (`IN_TOURNAMENT`); before that, casual play is fine. `TOURNAMENT_POINTS` → the cup points table. `ACCOUNT` carries `cup_points`, `is_admin` and `cup_prizes_waiting` (coin prizes not yet added to the app's coins); `CLAIM_CUP_PRIZES` → `CUP_PRIZES {prizes, coins}` hands them over once.
+
+**Messages with the admin:** a player who asked to join a cup or plays in it can message the admin about it, and the admin can message each such player: `CUP_MESSAGE_SEND {tournament_id, text, account_id?}` (`account_id` only for the admin, naming the player) → `CUP_MESSAGE` to the player and the admins online. `CUP_MESSAGES {tournament_id, account_id?}` → `CUP_MESSAGES {messages}` and marks them read. Unread counts are in cup summaries (`unread_messages`) and on the Admin screen (per request and player). Text is cleaned like match chat (no links, blocked words starred, 120 characters) and limited to 12 messages a minute. Players cannot message each other here.
+
+**Watching cup matches live:** anyone, guests included, sends `SPECTATE {room_id}` for a cup match being played → `SPECTATING {room}`, then gets the same `MATCH_EVENT`, `ROOM_SNAPSHOT` and `MATCH_COMPLETED` messages as the players, marked `spectator: true`. Watchers cannot roll, move, chat or talk. `RESYNC_REQUEST` works for them too; `STOP_SPECTATING` ends it, and joining any room stops it. Room snapshots carry `viewers`, the number of people watching. Casual matches cannot be watched.
+
+**Admin (accounts named in `RSLUDO_ADMIN_EMAILS` / `RSLUDO_ADMIN_ACCOUNTS`):** `ADMIN_CREATE_TOURNAMENT {name, capacity, starts_at, round_times, prize_coins:{champion, runner_up, semi_finalist}}` → `ADMIN_TOURNAMENT_CREATED`; `ADMIN_TOURNAMENTS` (cups with their join requests); `ADMIN_APPROVE_REQUEST` / `ADMIN_DECLINE_REQUEST {tournament_id, account_id}`; `ADMIN_START_TOURNAMENT {tournament_id}` (start now) and `ADMIN_CANCEL_TOURNAMENT {tournament_id}` → `ADMIN_DONE`. Others get `ADMIN_ONLY`.
 
 The client never supplies a dice result, destination, capture list, ranking or winner.
 
@@ -124,7 +133,16 @@ Account rules:
 
 ## Tournaments
 
-Free-entry single-elimination cups for 2-player Classic Ludo, with 4, 8 or 16 slots. Seeding is random and recorded; byes go to the first seeds. Each bracket match is a normal server-authoritative room, created automatically, and the verified winner advances. Results and an audit trail are stored in `tournaments.json`; champions and tournament counts appear on the leaderboard. A scheduled tournament starts at its start time with at least two players, otherwise it is cancelled. If the server restarts during a tournament, matches in progress continue where they were.
+Single-elimination cups for 2-player Classic Ludo, with 4, 8 or 16 places. Seeding is random and recorded; byes go to the first seeds.
+
+- **Set up by the admin:** name, places, coin prizes, when sign-ups close (`starts_at`) and the start time of every round (`round_times`, one per round, in order, after sign-ups close). With fewer players than places the bracket is shorter and the last round times are used. At closing time a cup with at least two players starts; otherwise it is cancelled. The free "Quick Cup" has no times: it starts when full and each match opens as soon as both players are known.
+- **Join requests:** cups the admin sets up need the admin's approval. `TOURNAMENT_REGISTER` sends a request. The admin sees requests on the Admin screen (`ADMIN_TOURNAMENTS`, pushed to admins online as they come in) and answers with `ADMIN_APPROVE_REQUEST` / `ADMIN_DECLINE_REQUEST {tournament_id, account_id}`. Approving puts the player in the cup; a declined player cannot ask again for that cup. The player gets `TOURNAMENT_REQUEST_ANSWERED {approved}`, and every cup summary carries `needs_approval` and `request_status` (`pending`, `approved`, `declined` or null). `TOURNAMENT_WITHDRAW` takes back a waiting request. The free Quick Cup needs no approval.
+- **Playing on time:** at a round's time each of its matches opens and both players are called. They have `RSLUDO_CHECKIN_MINUTES` (5) to press READY; the match room opens once both are ready. A player who has not pressed READY in time loses by walkover and the other wins and gets the points. If neither came, both are out and their next opponent goes through without playing.
+- **Prizes:** in-game coins the admin sets per cup, for the champion, the runner-up and each semi-finalist who lost a played match (nobody gets a prize for a match they did not come to). Prize coins count on the coins leaderboard at once and wait in the account until the app adds them to the player's coins. There is no entry fee in the game.
+- **Cup points:** 10 for every match won (walkovers too, not byes), 20 more for each finalist who came, 50 more for the champion. Kept per cup and added up per player (`TOURNAMENT_POINTS`).
+- **Watching:** every cup match can be watched live by anyone (see the protocol above).
+
+Results and an audit trail (requests, approvals, check-ins, walkovers, results) are stored in `tournaments.json`; champions and tournament counts appear on the leaderboard. If the server restarts during a tournament, matches in progress continue where they were.
 
 Admin API (requires `Authorization: Bearer $RSLUDO_ADMIN_KEY`):
 
@@ -140,9 +158,9 @@ curl -X POST https://HOST/admin/tournaments/ID/cancel -H "Authorization: Bearer 
 - Classic Ludo, 2, 3 or 4 players (3 players sit Red, Green, Yellow). Tournaments use 2-player matches.
 - Sign-in is email and password, or Firebase Authentication (Google by default; Facebook, Microsoft and phone once enabled). Password reset by email needs an email-sending provider and is not included yet.
 - One server process with JSON storage (rooms and matches survive restarts). Use a transactional database and shared pub/sub before running several instances.
-- No entry fees, prizes, spectators or Snakes & Ladders online. Chat and voice are for players in the same room only; there is no reporting or blocking across matches yet.
+- Cup prizes are in-game coins only, and there is no entry fee in the game. No Snakes & Ladders online. Chat and voice are for players in the same room only; there is no reporting or blocking across matches yet.
 
-Do not enable paid tournaments until the separate legal, store-policy, payment-provider and admin approval gates in `docs/ONLINE_TOURNAMENT_PRD.md` are met.
+Do not take real money for tournaments until the separate legal, store-policy, payment-provider and admin approval gates in `docs/ONLINE_TOURNAMENT_PRD.md` are met.
 
 ## Security notes
 

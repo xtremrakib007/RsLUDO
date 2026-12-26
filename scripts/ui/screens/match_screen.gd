@@ -461,6 +461,18 @@ func _build_pause_menu() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 18)
 	panel.add_child(box)
+	if _is_online() and OnlineService.watching:
+		box.add_child(UIKit.title("Watching live", 46, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+		box.add_child(UIKit.label("You are watching this cup match. The players can't see or hear you.", 20, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+		_menu_timer_label = UIKit.label("", 22, Palette.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, true)
+		box.add_child(_menu_timer_label)
+		var keep := UIKit.button("Keep Watching")
+		keep.pressed.connect(_toggle_pause)
+		box.add_child(keep)
+		var stop := UIKit.button("Stop Watching", UIKit.ButtonKind.GHOST)
+		stop.pressed.connect(_stop_watching)
+		box.add_child(stop)
+		return
 	if _is_online():
 		# Online matches keep running on the server; the menu only offers leaving.
 		box.add_child(UIKit.title("Online match", 46, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
@@ -491,6 +503,11 @@ func _build_pause_menu() -> void:
 	box.add_child(quit)
 	var note := "Saved to your account. Continue it from the home screen on any device." if OnlineService.is_signed_in() else "Your game is saved. Continue it from the home screen."
 	box.add_child(UIKit.label(note, 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+
+
+func _stop_watching() -> void:
+	OnlineService.stop_watching()
+	SceneRouter.goto("tournaments")
 
 
 func _forfeit_online() -> void:
