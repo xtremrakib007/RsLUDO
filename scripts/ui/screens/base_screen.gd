@@ -55,6 +55,29 @@ func _ready() -> void:
 			(child as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_screen_density = _calculate_screen_density()
 	_apply_visual_density(content)
+	# Cup news reaches the player on any screen.
+	OnlineService.message_received.connect(_on_online_notice)
+
+
+func _on_online_notice(message: Dictionary) -> void:
+	var text := online_notice_text(message)
+	if not text.is_empty() and is_inside_tree():
+		show_toast(text)
+
+
+## A short note for cup news: your match opened, or the admin answered your request.
+static func online_notice_text(message: Dictionary) -> String:
+	match str(message.get("type", "")):
+		"TOURNAMENT_CALL":
+			var minutes := maxi(1, int(ceil(int(message.get("checkin_ms_left", 0)) / 60000.0)))
+			return "Your cup match against %s is open! Open Tournaments and tap READY within %d min, or you lose by walkover." % [str(message.get("opponent_name", "your opponent")), minutes]
+		"TOURNAMENT_REQUEST_ANSWERED":
+			var cup := str(message.get("tournament_name", "the cup"))
+			if bool(message.get("approved", false)):
+				var fee := int(message.get("entry_fee", 0))
+				return "You're in %s!%s" % [cup, (" The entry fee of %d coins was paid." % fee) if fee > 0 else ""]
+			return "The admin declined your request to join %s." % cup
+	return ""
 
 
 ## Shrinks authored UI dimensions consistently so phones do not feel oversized.

@@ -1,12 +1,11 @@
 "use strict";
-// Real cups: entry fees in cup coins, admin-set round times, READY check-in,
-// walkovers for no-shows, cup points and prizes, and live watching for everyone.
+// Real cups: join requests the admin approves, admin-set round times, READY check-in,
+// walkovers for no-shows, cup points, coin prizes, messages with the admin, and live watching.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createGameServer } = require("../src/game_server");
 const { MemoryStore } = require("../src/store");
 const T = require("../src/tournaments");
-const wallet = require("../src/wallet");
 
 class FakeSocket {
   constructor() { this.readyState = 1; this.inbox = []; }
@@ -43,30 +42,12 @@ function setup(extra = {}) {
 }
 
 const iso = (ms) => new Date(ms).toISOString();
-const coinsOf = (game, c) => wallet.balance(game._internals.accounts.get(c.account_id));
-
-test("cup coins: entry fee is taken on joining, refunded on withdrawing, refused when short", async () => {
-  const { game, signedIn, now } = setup();
-  const cup = game.admin.createTournament({ approval: false, name: "Friday Cup", capacity: 4, entry_fee: 100, starts_at: now() + 60 * MIN, round_times: [now() + 70 * MIN, now() + 90 * MIN] });
-  const rich = await signedIn("Rich", 250);
-  const poor = await signedIn("Poor", 40);
-  await rich.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
-  assert.equal(coinsOf(game, rich), 150);
-  assert.equal(rich.ws.last("ACCOUNT").account.cup_coins, 150, "the app sees the new balance");
-  await poor.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
-  assert.equal(poor.ws.last("ERROR").reason, "NOT_ENOUGH_COINS");
-  assert.equal(coinsOf(game, poor), 40, "a refused entry takes nothing");
-  const t = game._internals.tournaments.get(cup.tournament_id);
-  assert.equal(t.pool, 100);
-  await rich.send({ type: "TOURNAMENT_WITHDRAW", tournament_id: cup.tournament_id });
-  assert.equal(coinsOf(game, rich), 250, "withdrawing gives the fee back");
-  assert.equal(t.pool, 0);
-});
+const statsOf = (game, c) => game._internals.accounts.get(c.account_id).stats;
 
 test("cup times: sign-ups close, each round opens at its time, and READY starts the match", async () => {
   const { game, signedIn, advance, now } = setup();
   const start = now();
-  const cup = game.admin.createTournament({ approval: false, name: "Evening Cup", capacity: 4, entry_fee: 0, starts_at: start + 60 * MIN, round_times: [start + 70 * MIN, start + 100 * MIN] });
+  const cup = game.admin.createTournament({ approval: false, name: "Evening Cup", capacity: 4, starts_at: start + 60 * MIN, round_times: [start + 70 * MIN, start + 100 * MIN] });
   const ps = [];
   for (const n of ["Ann", "Ben", "Cat", "Dan"]) ps.push(await signedIn(n));
   for (const p of ps) await p.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
@@ -102,9 +83,9 @@ test("cup times: sign-ups close, each round opens at its time, and READY starts 
 test("walkover: the player who came wins and gets the points; nobody came means both are out", async () => {
   const { game, signedIn, advance, now } = setup();
   const start = now();
-  const cup = game.admin.createTournament({ approval: false, name: "Cup", capacity: 4, entry_fee: 100, starts_at: start + 10 * MIN, round_times: [start + 20 * MIN, start + 40 * MIN] });
+  const cup = game.admin.createTournament({ approval: false, name: "Cup", capacity: 4, starts_at: start + 10 * MIN, round_times: [start + 20 * MIN, start + 40 * MIN], prize_coins: { champion: 500, runner_up: 200, semi_finalist: 50 } });
   const ps = [];
-  for (const n of ["Ann", "Ben", "Cat", "Dan"]) ps.push(await signedIn(n, 100));
+  for (const n of ["Ann", "Ben", "Cat", "Dan"]) ps.push(await signedIn(n));
   for (const p of ps) await p.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   advance(20 * MIN);
   const t = game._internals.tournaments.get(cup.tournament_id);
@@ -126,20 +107,21 @@ test("walkover: the player who came wins and gets the points; nobody came means 
   assert.equal(t.runner_up, null, "nobody played the final, so there is no runner-up");
   assert.deepEqual(t.points, { [comer.account_id]: 10 + 20 + 50 });
   assert.equal(game._internals.accounts.get(comer.account_id).stats.cup_points, 80);
-  // The whole pool (4 x 100) goes to the champion: nobody else earned a share.
-  assert.equal(coinsOf(game, comer), 400);
+  // Only the champion earned a prize: nobody else played a match.
+  assert.deepEqual(t.prizes, { [comer.account_id]: 500 });
+  assert.equal(statsOf(game, comer).coins_won, 500, "prize coins count on the leaderboard");
   const detail = comer.ws.last("TOURNAMENT_UPDATE").tournament;
   assert.equal(detail.rounds[0][0].result, "walkover");
   assert.deepEqual(detail.rounds[0][0].no_show_names.length, 1);
-  assert.equal(detail.my_prize, 400);
+  assert.equal(detail.my_prize, 500);
   assert.equal(detail.points[0].points, 80);
 });
 
-test("prizes: 60% champion, 30% runner-up, 5% each losing semi-finalist; points table ranks players", async () => {
+test("prizes: the coins the admin set go to champion, runner-up and semi-finalists; points table ranks players", async () => {
   const { game, signedIn } = setup();
-  const cup = game.admin.createTournament({ approval: false, name: "Quick paid", capacity: 4, entry_fee: 100 });
+  const cup = game.admin.createTournament({ approval: false, name: "Prize Cup", capacity: 4, prize_coins: { champion: 300, runner_up: 120, semi_finalist: 40 } });
   const ps = [];
-  for (const n of ["Ann", "Ben", "Cat", "Dan"]) ps.push(await signedIn(n, 100));
+  for (const n of ["Ann", "Ben", "Cat", "Dan"]) ps.push(await signedIn(n));
   for (const p of ps) await p.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   const t = game._internals.tournaments.get(cup.tournament_id);
   assert.equal(t.status, "IN_PROGRESS", "a cup with no set time starts when full");
@@ -150,39 +132,22 @@ test("prizes: 60% champion, 30% runner-up, 5% each losing semi-finalist; points 
   }
   assert.equal(t.status, "COMPLETED");
   const prizes = Object.values(t.prizes).sort((a, b) => b - a);
-  assert.deepEqual(prizes, [240, 120, 20, 20]);
-  assert.equal(t.prizes[t.champion], 240);
+  assert.deepEqual(prizes, [300, 120, 40, 40]);
+  assert.equal(t.prizes[t.champion], 300);
   assert.equal(t.prizes[t.runner_up], 120);
+  // The champion's app collects the prize coins waiting in their account.
+  const champ = byId(t.champion);
+  assert.equal(champ.ws.last("ACCOUNT").account.cup_prizes_waiting[0].coins, 300);
+  await champ.send({ type: "CLAIM_CUP_PRIZES" });
+  assert.equal(champ.ws.last("CUP_PRIZES").coins, 300);
+  await champ.send({ type: "CLAIM_CUP_PRIZES" });
+  assert.equal(champ.ws.last("CUP_PRIZES").coins, 0, "prizes are collected once");
   await ps[0].send({ type: "TOURNAMENT_POINTS" });
   const table = ps[0].ws.last("TOURNAMENT_POINTS");
   assert.equal(table.entries[0].display_name, byId(t.champion).name);
   assert.equal(table.entries[0].points, 10 + 10 + 20 + 50);
   assert.equal(table.entries[1].points, 10 + 20, "the runner-up won a semi-final and reached the final");
   assert.ok(!JSON.stringify(table).includes("@"), "no emails in the points table");
-});
-
-test("a cancelled cup gives every entry fee back", async () => {
-  const { game, signedIn, now } = setup();
-  const cup = game.admin.createTournament({ approval: false, name: "Cup", capacity: 8, entry_fee: 50, starts_at: now() + 60 * MIN });
-  const a = await signedIn("Ann", 80);
-  const b = await signedIn("Ben", 80);
-  for (const p of [a, b]) await p.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
-  assert.equal(coinsOf(game, a), 30);
-  game.admin.cancelTournament(cup.tournament_id, "Weather");
-  assert.equal(coinsOf(game, a), 80);
-  assert.equal(coinsOf(game, b), 80);
-  assert.equal(a.ws.last("ACCOUNT").account.cup_coins, 80);
-});
-
-test("a cup with too few players at closing time is cancelled and refunded", async () => {
-  const { game, signedIn, advance, now } = setup();
-  const cup = game.admin.createTournament({ approval: false, name: "Lonely Cup", capacity: 4, entry_fee: 30, starts_at: now() + 5 * MIN });
-  const a = await signedIn("Ann", 30);
-  await a.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
-  assert.equal(coinsOf(game, a), 0);
-  advance(6 * MIN);
-  assert.equal(game._internals.tournaments.get(cup.tournament_id).status, "CANCELLED");
-  assert.equal(coinsOf(game, a), 30);
 });
 
 test("admin: create, start and cancel from the app", async () => {
@@ -197,7 +162,7 @@ test("admin: create, start and cancel from the app", async () => {
   const ann = await signedIn("Ann", 0);
   assert.equal(ann.ws.last("AUTH_OK").account.is_admin, false);
   const start = now();
-  const body = { type: "ADMIN_CREATE_TOURNAMENT", name: "Grand Cup", capacity: 8, entry_fee: 25, starts_at: iso(start + 60 * MIN), round_times: [iso(start + 70 * MIN), iso(start + 90 * MIN), iso(start + 110 * MIN)] };
+  const body = { type: "ADMIN_CREATE_TOURNAMENT", name: "Grand Cup", capacity: 8, prize_coins: { champion: 1000, runner_up: 400, semi_finalist: 100 }, starts_at: iso(start + 60 * MIN), round_times: [iso(start + 70 * MIN), iso(start + 90 * MIN), iso(start + 110 * MIN)] };
   await ann.send(body);
   assert.equal(ann.ws.last("ERROR").reason, "ADMIN_ONLY");
   await boss.send({ ...body, round_times: [iso(start + 70 * MIN), iso(start + 65 * MIN), iso(start + 110 * MIN)] });
@@ -206,11 +171,13 @@ test("admin: create, start and cancel from the app", async () => {
   assert.equal(boss.ws.last("ERROR").reason, "INVALID_ROUND_TIMES", "every round needs a time");
   await boss.send(body);
   const created = boss.ws.last("ADMIN_TOURNAMENT_CREATED").tournament;
-  assert.equal(created.entry_fee, 25);
+  assert.equal(created.prize_coins.champion, 1000);
   assert.equal(created.round_times[2], iso(start + 110 * MIN));
   await ann.send({ type: "TOURNAMENT_LIST" });
   assert.equal(ann.ws.last("TOURNAMENT_LIST").is_admin, false);
-  assert.ok(ann.ws.last("TOURNAMENT_LIST").tournaments.some((x) => x.name === "Grand Cup" && x.entry_fee === 25));
+  assert.ok(ann.ws.last("TOURNAMENT_LIST").tournaments.some((x) => x.name === "Grand Cup" && x.needs_approval && x.prize_coins.runner_up === 400));
+  await boss.send({ ...body, prize_coins: { champion: -5 } });
+  assert.equal(boss.ws.last("ERROR").reason, "INVALID_PRIZE");
   await boss.send({ type: "ADMIN_START_TOURNAMENT", tournament_id: created.tournament_id });
   assert.equal(boss.ws.last("ERROR").reason, "NOT_ENOUGH_PLAYERS");
   await boss.send({ type: "ADMIN_CANCEL_TOURNAMENT", tournament_id: created.tournament_id });
@@ -300,33 +267,52 @@ test("bracket: a no-contest slot lets the next opponent through", () => {
   assert.equal(t.rounds[2][0].players[0], m1.players[0]);
 });
 
-test("join requests: the admin approves or declines; the fee is taken only on approval", async () => {
+test("join requests: the admin approves or declines, and admin and player can message each other", async () => {
   const store = new MemoryStore();
   const first = setup({ store });
   const boss0 = await first.signedIn("Boss");
   const { game, client, signedIn, now } = setup({ store, adminAccounts: [boss0.account_id] });
   const boss = await client("Boss", { session_token: boss0.ws.last("AUTH_OK").session_token });
-  const cup = game.admin.createTournament({ name: "Invite Cup", capacity: 4, entry_fee: 50, starts_at: now() + 60 * MIN });
-  const ann = await signedIn("Ann", 80);
-  const ben = await signedIn("Ben", 80);
+  const cup = game.admin.createTournament({ name: "Invite Cup", capacity: 4, starts_at: now() + 60 * MIN });
+  const ann = await signedIn("Ann");
+  const ben = await signedIn("Ben");
+  const cat = await signedIn("Cat");
   await ann.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   await ben.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
-  assert.equal(coinsOf(game, ann), 80, "asking to join takes nothing");
   assert.equal(ann.ws.last("TOURNAMENT_UPDATE").tournament.request_status, "pending");
   await ann.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   assert.equal(ann.ws.last("ERROR").reason, "ALREADY_REQUESTED");
   const list = boss.ws.last("ADMIN_TOURNAMENTS").tournaments.find((t) => t.tournament_id === cup.tournament_id);
   assert.deepEqual(list.requests.map((r) => r.display_name).sort(), ["Ann", "Ben"], "the admin sees both requests as they come in");
-  assert.equal(list.requests[0].cup_coins, 80);
+
+  // Messages: a player who asked writes to the admin; the admin answers; others cannot join in.
+  await ann.send({ type: "CUP_MESSAGE_SEND", tournament_id: cup.tournament_id, text: "Hi, can I play? www.spam.example" });
+  const toBoss = boss.ws.last("CUP_MESSAGE");
+  assert.equal(toBoss.message.from, "player");
+  assert.equal(toBoss.message.display_name, "Ann");
+  assert.ok(!toBoss.message.text.includes("www."), "links are removed like in match chat");
+  assert.equal(boss.ws.last("ADMIN_TOURNAMENTS").tournaments.find((t) => t.tournament_id === cup.tournament_id).requests.find((r) => r.display_name === "Ann").unread, 1);
+  await cat.send({ type: "CUP_MESSAGE_SEND", tournament_id: cup.tournament_id, text: "me too" });
+  assert.equal(cat.ws.last("ERROR").reason, "NOT_IN_CUP");
+  await boss.send({ type: "CUP_MESSAGES", tournament_id: cup.tournament_id, account_id: ann.account_id });
+  assert.equal(boss.ws.last("CUP_MESSAGES").messages.length, 1);
+  assert.equal(boss.ws.last("ADMIN_TOURNAMENTS").tournaments.find((t) => t.tournament_id === cup.tournament_id).unread_messages, 0, "reading marks the thread read");
+  await boss.send({ type: "CUP_MESSAGE_SEND", tournament_id: cup.tournament_id, account_id: ann.account_id, text: "Yes, welcome!" });
+  assert.equal(ann.ws.last("CUP_MESSAGE").message.from, "admin");
+  assert.equal(ben.ws.last("CUP_MESSAGE"), null, "messages are one to one");
+  await ann.send({ type: "TOURNAMENT_LIST" });
+  assert.equal(ann.ws.last("TOURNAMENT_LIST").tournaments.find((t) => t.tournament_id === cup.tournament_id).unread_messages, 1);
+  await ann.send({ type: "CUP_MESSAGES", tournament_id: cup.tournament_id });
+  assert.deepEqual(ann.ws.last("CUP_MESSAGES").messages.map((m) => m.from), ["player", "admin"]);
+  await ann.send({ type: "CUP_MESSAGE_SEND", tournament_id: cup.tournament_id, account_id: ben.account_id, text: "psst" });
+  assert.ok(!ben.ws.last("CUP_MESSAGE"), "a player cannot write to another player");
 
   await ann.send({ type: "ADMIN_APPROVE_REQUEST", tournament_id: cup.tournament_id, account_id: ann.account_id });
   assert.equal(ann.ws.last("ERROR").reason, "ADMIN_ONLY");
   await boss.send({ type: "ADMIN_APPROVE_REQUEST", tournament_id: cup.tournament_id, account_id: ann.account_id });
-  assert.equal(coinsOf(game, ann), 30, "the fee is taken on approval");
   assert.equal(ann.ws.last("TOURNAMENT_REQUEST_ANSWERED").approved, true);
   await boss.send({ type: "ADMIN_DECLINE_REQUEST", tournament_id: cup.tournament_id, account_id: ben.account_id });
   assert.equal(ben.ws.last("TOURNAMENT_REQUEST_ANSWERED").approved, false);
-  assert.equal(coinsOf(game, ben), 80);
   await ben.send({ type: "TOURNAMENT_LIST" });
   assert.equal(ben.ws.last("TOURNAMENT_LIST").tournaments.find((t) => t.tournament_id === cup.tournament_id).request_status, "declined");
   await ben.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
@@ -335,14 +321,9 @@ test("join requests: the admin approves or declines; the fee is taken only on ap
   assert.deepEqual(t.entrants.map((e) => e.display_name), ["Ann"]);
   assert.equal(boss.ws.last("ADMIN_TOURNAMENTS").tournaments.find((x) => x.tournament_id === cup.tournament_id).requests.length, 0);
 
-  // A request can be taken back while it waits; approving someone short of coins is refused.
-  const cat = await signedIn("Cat", 60);
+  // A request can be taken back while it waits.
   await cat.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
   await cat.send({ type: "TOURNAMENT_WITHDRAW", tournament_id: cup.tournament_id });
   assert.equal(cat.ws.last("TOURNAMENT_UPDATE").tournament.request_status, null);
-  await cat.send({ type: "TOURNAMENT_REGISTER", tournament_id: cup.tournament_id });
-  game._internals.accounts.get(cat.account_id).stats.coins_won = 10;
-  await boss.send({ type: "ADMIN_APPROVE_REQUEST", tournament_id: cup.tournament_id, account_id: cat.account_id });
-  assert.equal(boss.ws.last("ERROR").reason, "NOT_ENOUGH_COINS");
-  assert.equal(t.requests.find((r) => r.account_id === cat.account_id).status, "PENDING", "the request still waits");
+  assert.ok(!JSON.stringify(boss.ws.inbox).includes("ann@example.com"), "the admin never sees players' emails");
 });

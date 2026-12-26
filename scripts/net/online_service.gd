@@ -38,6 +38,8 @@ const ERROR_TEXT := {
 	"NOT_ENOUGH_COINS": "You don't have enough cup coins for the entry fee. Win online matches to earn more.",
 	"NO_MATCH_OPEN": "Your cup match isn't open yet. Come back at its start time.",
 	"NOT_WATCHABLE": "That match has finished.",
+	"ALREADY_REQUESTED": "Your request to join is waiting for the admin.",
+	"REQUEST_DECLINED": "The admin declined your request to join this cup.",
 	"RATE_LIMITED": "Too many requests. Please wait a moment.",
 	"NOT_IN_PARTY": "Team up with a friend first: create a team code or join one.",
 	"PARTNER_NOT_HERE": "Wait for your partner to join with your team code.",
@@ -583,6 +585,9 @@ func is_admin() -> bool:
 ## Admin: a new cup. Times are UTC ISO strings; round_times has one entry per round.
 func admin_create_tournament(cup_name: String, capacity: int, entry_fee: int, closes_at: String, round_times: Array) -> void:
 	_send({"type": "ADMIN_CREATE_TOURNAMENT", "name": cup_name, "capacity": capacity, "entry_fee": entry_fee, "starts_at": closes_at, "round_times": round_times})
+func admin_list_tournaments() -> void: _send({"type": "ADMIN_TOURNAMENTS"})
+func admin_approve_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_APPROVE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})
+func admin_decline_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_DECLINE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})
 func admin_start_tournament(tournament_id: String) -> void: _send({"type": "ADMIN_START_TOURNAMENT", "tournament_id": tournament_id})
 func admin_cancel_tournament(tournament_id: String) -> void: _send({"type": "ADMIN_CANCEL_TOURNAMENT", "tournament_id": tournament_id})
 

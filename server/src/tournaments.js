@@ -2,8 +2,8 @@
 // Single-elimination tournaments. Pure bracket logic: no sockets, no rooms, no coins.
 // The game server opens a room for a match once both players have pressed READY.
 //
-// Real cups: an admin sets the entry fee, when sign-ups close (starts_at) and the start
-// time of every round (round_times). At a round's time each of its matches opens for
+// Real cups: an admin sets when sign-ups close (starts_at), the start time of every round
+// (round_times) and the coin prizes, and approves each player's request to join. At a round's time each of its matches opens for
 // check-in: both players have a few minutes to press READY. A player who does not
 // come loses by walkover and the one who came wins; if neither comes, both are out
 // and their next opponent goes through. Cups without round times (the free Quick Cup)
@@ -12,11 +12,10 @@ const crypto = require("node:crypto");
 
 const CAPACITIES = [4, 8, 16];
 const MAX_NAME = 40;
-const MAX_ENTRY_FEE = 1_000_000;
+const MAX_PRIZE_COINS = 100_000;
 /** Cup points: per match won (walkovers too), for reaching the final, for winning the cup. */
 const POINTS = { match_win: 10, finalist: 20, champion: 50 };
-/** Shares of the prize pool: champion, runner-up, and each losing semi-finalist. */
-const PRIZE_SHARES = { champion: 0.6, runner_up: 0.3, semi_finalist: 0.05 };
+const PRIZE_PLACES = ["champion", "runner_up", "semi_finalist"];
 
 function cleanName(value, fallback) {
   const name = String(value || "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, MAX_NAME);
@@ -29,13 +28,23 @@ function parseTime(value) {
   return Number.isFinite(ms) ? ms : NaN;
 }
 
-function createTournament({ name, capacity = 4, starts_at = null, round_times = null, entry_fee = 0, created_by = "system", auto = false, approval = false }, now) {
+/** In-game coin prizes the admin set: champion, runner-up and each losing semi-finalist. */
+function cleanPrizes(value) {
+  const prizes = {};
+  for (const place of PRIZE_PLACES) {
+    const amount = Number((value && value[place]) || 0);
+    if (!Number.isInteger(amount) || amount < 0 || amount > MAX_PRIZE_COINS) throw Error("INVALID_PRIZE");
+    prizes[place] = amount;
+  }
+  return prizes;
+}
+
+function createTournament({ name, capacity = 4, starts_at = null, round_times = null, prize_coins = null, created_by = "system", auto = false, approval = false }, now) {
   capacity = Number(capacity);
   if (!CAPACITIES.includes(capacity)) throw Error("INVALID_CAPACITY");
   const startsAt = parseTime(starts_at);
   if (Number.isNaN(startsAt) || (startsAt !== null && startsAt <= now)) throw Error("INVALID_START_TIME");
-  const fee = Number(entry_fee || 0);
-  if (!Number.isInteger(fee) || fee < 0 || fee > MAX_ENTRY_FEE) throw Error("INVALID_ENTRY_FEE");
+  const prizeCoins = cleanPrizes(prize_coins);
   let roundTimes = [];
   if (Array.isArray(round_times) && round_times.length > 0) {
     if (startsAt === null) throw Error("INVALID_ROUND_TIMES");
@@ -61,13 +70,12 @@ function createTournament({ name, capacity = 4, starts_at = null, round_times = 
     created_at: now,
     starts_at: startsAt,
     round_times: roundTimes,
-    entry_fee: fee,
+    prize_coins: prizeCoins,
     // Join requests: players ask, the admin approves or declines each one.
     approval: !!approval,
     requests: [],
-    // Entry fees actually paid, by account (refunded on withdraw or cancel).
-    fees: {},
-    pool: 0,
+    // Messages between the admin and each player who asked to join or plays (in the game only).
+    messages: [],
     started_at: null,
     completed_at: null,
     entrants: [],
@@ -85,13 +93,15 @@ function createTournament({ name, capacity = 4, starts_at = null, round_times = 
 /** Older saved cups (before check-in and fees) get the fields this module expects. */
 function upgrade(t) {
   t.round_times = Array.isArray(t.round_times) ? t.round_times : [];
-  t.entry_fee = t.entry_fee || 0;
-  t.fees = t.fees || {};
-  t.pool = t.pool || 0;
+  t.prize_coins = t.prize_coins || { champion: 0, runner_up: 0, semi_finalist: 0 };
+  delete t.entry_fee;
+  delete t.fees;
+  delete t.pool;
   t.points = t.points || {};
   t.prizes = t.prizes || {};
   t.approval = !!t.approval;
   t.requests = Array.isArray(t.requests) ? t.requests : [];
+  t.messages = Array.isArray(t.messages) ? t.messages : [];
   for (const round of t.rounds || []) for (const m of round) {
     if (!Array.isArray(m.decided)) m.decided = m.players.map((p) => !!p || m.status === "COMPLETED");
     if (!Array.isArray(m.checked_in)) m.checked_in = m.status === "PLAYING" ? m.players.filter(Boolean) : [];
@@ -396,23 +406,22 @@ function computePoints(t) {
 }
 
 /**
- * Prize for each player from the entry fees: 60% to the champion, 30% to the runner-up,
- * 5% to each semi-finalist who lost a played match. Shares nobody earned go to the champion.
- * With no champion (nobody came to the final) nothing is paid; the server refunds instead.
+ * In-game coin prizes the admin set for this cup: the champion, the runner-up, and each
+ * semi-finalist who lost a played match. A player who did not come gets nothing.
  */
 function computePrizes(t) {
   const prizes = {};
-  if (t.status !== "COMPLETED" || !t.champion || !t.pool) return prizes;
-  let paid = 0;
-  const give = (id, amount) => { if (id && amount > 0) { prizes[id] = (prizes[id] || 0) + amount; paid += amount; } };
-  give(t.runner_up, Math.floor(t.pool * PRIZE_SHARES.runner_up));
+  if (t.status !== "COMPLETED") return prizes;
+  const coins = t.prize_coins || {};
+  const give = (id, amount) => { if (id && amount > 0) prizes[id] = (prizes[id] || 0) + amount; };
+  give(t.champion, coins.champion || 0);
+  give(t.runner_up, coins.runner_up || 0);
   if (t.rounds.length >= 2) {
     for (const m of t.rounds[t.rounds.length - 2]) {
       if (m.status !== "COMPLETED" || !["completed", "forfeit"].includes(m.result)) continue;
-      give(m.players.find((p) => p && p !== m.winner), Math.floor(t.pool * PRIZE_SHARES.semi_finalist));
+      give(m.players.find((p) => p && p !== m.winner), coins.semi_finalist || 0);
     }
   }
-  give(t.champion, t.pool - paid);
   return prizes;
 }
 
@@ -430,9 +439,7 @@ function summary(t, accountId) {
     entrant_count: t.entrants.length, auto: t.auto,
     starts_at: iso(t.starts_at),
     first_round_at: iso(firstRound),
-    entry_fee: t.entry_fee || 0,
-    // During sign-ups: the fees paid so far. The prizes are shared out of this.
-    prize_pool: t.pool || 0,
+    prize_coins: { ...(t.prize_coins || {}) },
     registered: !!accountId && isEntrant(t, accountId),
     needs_approval: !!t.approval,
     request_status: t.approval ? requestStatus(t, accountId) : null,
@@ -481,7 +488,7 @@ function detail(t, accountId, viewers = new Map()) {
 }
 
 module.exports = {
-  CAPACITIES, POINTS, PRIZE_SHARES, createTournament, upgrade, register, requestJoin, approve, decline, cancelRequest, requestStatus, withdraw, cancel, start, recordResult, pendingMatches,
+  CAPACITIES, POINTS, PRIZE_PLACES, createTournament, upgrade, register, requestJoin, approve, decline, cancelRequest, requestStatus, withdraw, cancel, start, recordResult, pendingMatches,
   roundTime, openDue, openMatchFor, checkIn, bothCheckedIn, expiredCheckins, resolveNoShow,
   isEntrant, isActiveFor, isBusyFor, nextMatchFor, computePoints, computePrizes, summary, detail, nameOf,
 };
