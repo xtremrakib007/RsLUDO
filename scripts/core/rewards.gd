@@ -1,6 +1,6 @@
 class_name Rewards
 extends RefCounted
-## Coins, daily bonus, achievements, dice styles and weekly events.
+## Coins, daily bonus, achievements, shop designs (dice and tokens), coin packs and weekly events.
 ## Plain data and pure functions; AppState keeps the player's progress.
 
 ## Coins for day 1..7 of a daily-bonus streak (then it starts over at day 1's amount).
@@ -51,6 +51,15 @@ const TOKENS := [
 	{"id": "astronaut", "title": "Astronaut", "price": 1200},
 	{"id": "panda", "title": "Panda", "price": 1500},
 	{"id": "robot", "title": "Robot", "price": 2000},
+
+## Coin packs sold through Google Play (Android app only). product_id is the
+## product set up in the Play Console; the price shown comes from Google Play.
+## The server (server/src/wallet.js COIN_PACKS) decides the coins each pack adds.
+const COIN_PACKS := [
+	{"product_id": "coins_500", "coins": 500, "title": "Handful of coins"},
+	{"product_id": "coins_1200", "coins": 1200, "title": "Bag of coins"},
+	{"product_id": "coins_2500", "coins": 2500, "title": "Chest of coins"},
+	{"product_id": "coins_6500", "coins": 6500, "title": "Treasure vault"},
 ]
 
 ## Board looks bought with coins. BoardTheme has each one's colours. Only you see yours.
@@ -145,6 +154,22 @@ static func board_theme(theme_id: String) -> Dictionary:
 		if entry.id == theme_id:
 			return entry
 	return BOARD_THEMES[0]
+
+
+## A shop design: kind is "dice", "token" or "board". Empty when there is no such design.
+static func design(kind: String, design_id: String) -> Dictionary:
+	var list: Array = DICE_STYLES if kind == "dice" else TOKENS if kind == "token" else BOARD_THEMES if kind == "board" else []
+	for entry in list:
+		if entry.id == design_id:
+			return entry
+	return {}
+
+
+static func coin_pack(product_id: String) -> Dictionary:
+	for pack in COIN_PACKS:
+		if pack.product_id == product_id:
+			return pack
+	return {}
 
 
 static func achievement(achievement_id: String) -> Dictionary:

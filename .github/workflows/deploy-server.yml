@@ -11,6 +11,11 @@ name: Deploy online server
 # The repository variable RSLUDO_ADMIN_EMAILS (Settings > Secrets and variables >
 # Actions > Variables) names who may set up cups in the app: the Google sign-in email
 # of each admin, comma-separated. Without it nobody sees the Admin screen.
+#
+# Optional secret PLAY_BILLING_SERVICE_ACCOUNT_JSON: a Google service account key that
+# can view this app's orders, so the server can check coin pack purchases. When set,
+# each deploy stores it as the worker secret RSLUDO_PLAY_SERVICE_ACCOUNT.
+# See docs/PLAY_STORE_SETUP.md ("Coin packs").
 
 on:
   push:
@@ -73,6 +78,18 @@ jobs:
         run: |
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
           npx wrangler deploy --var "RSLUDO_BUILD:${GITHUB_SHA::7}" --var "RSLUDO_ADMIN_EMAILS:${RSLUDO_ADMIN_EMAILS:-}"
+      - name: Store the Google Play purchase check key
+        if: steps.token.outputs.ready == 'true'
+        working-directory: server/cloudflare
+        env:
+          PLAY_BILLING_JSON: ${{ secrets.PLAY_BILLING_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_BILLING_JSON" ]; then
+            echo "::notice title=Coin packs not on sale::Add the PLAY_BILLING_SERVICE_ACCOUNT_JSON repository secret to let the server check Google Play purchases."
+            exit 0
+          fi
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
+          printf '%s' "$PLAY_BILLING_JSON" | npx wrangler secret put RSLUDO_PLAY_SERVICE_ACCOUNT
       - name: Check the live server runs this commit
         if: steps.token.outputs.ready == 'true'
         run: |

@@ -74,7 +74,7 @@ func _tile(id: String) -> Button:
 func pick(id: String) -> void:
 	picked = id
 	var entry := Rewards.token(id)
-	_coins.text = "You have %d coins" % AppState.coins
+	_coins.text = "You have %d coins" % AppState.total_coins()
 	_preview.look = id
 	_title.text = str(entry.title)
 	for token_id in _tiles:
@@ -88,7 +88,7 @@ func pick(id: String) -> void:
 		var note: Label = _notes[token_id]
 		note.text = "IN USE" if token_id == AppState.token_look else ("OWNED" if owned else "%d coins" % int(Rewards.token(token_id).price))
 		note.add_theme_color_override("font_color", Palette.TEXT_MUTED if owned else Palette.GOLD_TOP)
-	var missing := int(entry.price) - AppState.coins
+	var missing := int(entry.price) - AppState.total_coins()
 	_action.disabled = false
 	if id == AppState.token_look:
 		_action.text = "IN USE"

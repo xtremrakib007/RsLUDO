@@ -1,12 +1,10 @@
 extends BaseScreen
-## Rewards: daily bonus, achievements, tokens, board themes and dice styles bought with coins.
+## Rewards: daily bonus, missions, achievements and your token. Looks are bought in the Shop.
 
 var _coins_label: Label
 var _daily_box: VBoxContainer
 var _missions_box: VBoxContainer
 var _achievements_box: VBoxContainer
-var _dice_box: GridContainer
-var _boards_box: GridContainer
 ## Free coins for a video (Android app only).
 var _video_button: Button
 var _video_note: Label
@@ -43,26 +41,21 @@ func build() -> void:
 	content.add_child(UIKit.section_label("YOUR TOKEN"))
 	content.add_child(TokenButton.new())
 	AppState.token_changed.connect(_refresh)
-	content.add_child(UIKit.section_label("BOARD THEMES"))
-	_boards_box = _shop_grid()
-	content.add_child(_boards_box)
-	content.add_child(UIKit.section_label("DICE STYLES"))
-	_dice_box = _shop_grid()
-	content.add_child(_dice_box)
-	content.add_child(UIKit.label("Coins are earned by playing and are kept with your profile (and your account when signed in). They cannot be bought.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var shop := UIKit.button("SPEND COINS IN THE SHOP", UIKit.ButtonKind.PRIMARY, 60)
+	shop.pressed.connect(SceneRouter.goto.bind("shop"))
+	content.add_child(shop)
+	content.add_child(UIKit.label("Coins earned by playing are kept with your profile (and your account when signed in). Spend them on board themes, tokens and dice designs in the Shop.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	_refresh()
 
 
 func _refresh() -> void:
-	_coins_label.text = "%d coins" % AppState.coins
+	_coins_label.text = "%d coins" % AppState.total_coins()
 	_build_daily()
 	_build_missions()
 	_build_achievements()
-	_build_boards()
-	_build_dice()
 	# Rebuilt rows get the same phone/tablet sizing as the first build.
 	if is_node_ready():
-		for box in [_daily_box, _missions_box, _achievements_box, _boards_box, _dice_box]:
+		for box in [_daily_box, _missions_box, _achievements_box]:
 			_apply_visual_density(box)
 
 
@@ -221,68 +214,6 @@ func _build_achievements() -> void:
 		_achievements_box.add_child(card)
 
 
-func _build_dice() -> void:
-	_clear(_dice_box)
-	for style in Rewards.DICE_STYLES:
-		var owned: bool = style.id in AppState.owned_dice
-		var using: bool = style.id == AppState.dice_style
-		var face := DiceFace.new()
-		face.custom_minimum_size = Vector2(44, 44)
-		face.value = 5
-		_tint_face(face, style)
-		_dice_box.add_child(_shop_tile("Dice_" + str(style.id), face, style, owned, using, _choose_dice.bind(str(style.id))))
-
-
-func _build_boards() -> void:
-	_clear(_boards_box)
-	for entry in Rewards.BOARD_THEMES:
-		var id := str(entry.id)
-		_boards_box.add_child(_shop_tile("Board_" + id, BoardSwatch.new(id), entry, id in AppState.owned_boards, id == AppState.board_theme, _choose_board.bind(id), 176))
-
-
-static func _shop_grid() -> GridContainer:
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	return grid
-
-
-## Something to buy or use: its picture, name and price.
-func _shop_tile(tile_name: String, picture: Control, entry: Dictionary, owned: bool, using: bool, action: Callable, height: int = 112) -> Button:
-	var button := Button.new()
-	button.name = tile_name
-	button.custom_minimum_size = Vector2(0, height)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.focus_mode = Control.FOCUS_NONE
-	var tile_style := UIKit.glass_style(20, 8)
-	if using:
-		tile_style.border_color = Palette.GOLD_TOP
-		tile_style.border_width = 3.0
-		tile_style.shadow_color = Color(Palette.GOLD_BOTTOM, 0.35)
-	for state in ["normal", "hover", "pressed", "hover_pressed"]:
-		button.add_theme_stylebox_override(state, tile_style)
-	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	var stack := VBoxContainer.new()
-	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	var holder := CenterContainer.new()
-	holder.add_child(picture)
-	stack.add_child(holder)
-	stack.add_child(UIKit.title(str(entry.title), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
-	var price := "IN USE" if using else ("USE" if owned else "%d coins" % entry.price)
-	stack.add_child(UIKit.label(price, 13, Color("ffe17a") if not owned else Color("d8eaff"), HORIZONTAL_ALIGNMENT_CENTER))
-	button.add_child(stack)
-	UIKit.ignore_mouse_recursive(stack)
-	button.pressed.connect(action)
-	return button
-
-
-func _tint_face(face: DiceFace, style: Dictionary) -> void:
-	face.face_color = Color(str(style.body))
-	face.pip_color = Color(str(style.pip))
-
-
 func _claim_daily() -> void:
 	var amount := AppState.claim_daily()
 	if amount > 0:
@@ -296,26 +227,6 @@ func _claim_achievement(achievement_id: String) -> void:
 	if amount > 0:
 		AudioManager.play_win()
 		show_toast("+%d coins for %s!" % [amount, Rewards.achievement(achievement_id).title])
-	_refresh()
-
-
-func _choose_dice(style_id: String) -> void:
-	var style := Rewards.dice_style(style_id)
-	var owned: bool = style_id in AppState.owned_dice
-	if not AppState.buy_dice(style_id):
-		show_toast("You need %d more coins for %s dice." % [int(style.price) - AppState.coins, style.title])
-		return
-	show_toast(("Now rolling %s dice." if owned else "Bought %s dice!") % style.title)
-	_refresh()
-
-
-func _choose_board(theme_id: String) -> void:
-	var entry := Rewards.board_theme(theme_id)
-	var owned: bool = theme_id in AppState.owned_boards
-	if not AppState.use_board_theme(theme_id):
-		show_toast("You need %d more coins for the %s board." % [int(entry.price) - AppState.coins, entry.title])
-		return
-	show_toast(("Now playing on the %s board." if owned else "Bought the %s board!") % entry.title)
 	_refresh()
 
 

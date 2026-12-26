@@ -6,6 +6,8 @@ extends Node
 signal progress_saved(slot: String)
 ## You picked another token for your pawns.
 signal token_changed
+## Coins or shop designs changed (a purchase, a design bought or put on, or the account's wallet arrived).
+signal wallet_changed
 
 const PROFILE_PATH := "user://profile.cfg"
 const SAVED_MATCH_PATH := "user://saved_match.json"
@@ -66,6 +68,10 @@ var owned_tokens: Array = ["classic"]
 var token_look: String = "classic"
 ## Coin-table entries and prizes already booked, by id, newest last (see book_coin_moves).
 var booked_moves: Array = []
+## Coins bought through Google Play. They are kept on the server with the signed-in
+## account (OnlineService fills this in) and counted apart from the coins above,
+## which are earned by playing. 0 for guests.
+var bought_coins: int = 0
 var event_week: int = -1
 var event_progress: int = 0
 var event_claimed: bool = false
@@ -349,48 +355,126 @@ func claim_achievement(achievement_id: String) -> int:
 
 ## Buys a dice style (if affordable) and uses it. Returns false when it cannot.
 func buy_dice(style_id: String) -> bool:
-	var style := Rewards.dice_style(style_id)
-	if style.id != style_id:
+	return buy_design_on_device("dice", style_id)
+
+
+# --- Shop -------------------------------------------------------------------
+# Designs (dice and pawns) are bought with coins. Signed in, the server keeps them
+# with the account and can also spend bought coins (OnlineService.shop_buy); as a
+# guest they are bought here, on this device, with earned coins.
+
+## Earned coins plus bought coins: everything the player can spend in the shop.
+func total_coins() -> int:
+	return coins + bought_coins
+
+
+func owned_designs(kind: String) -> Array:
+	return owned_tokens if kind == "token" else owned_boards if kind == "board" else owned_dice
+
+
+func equipped_design(kind: String) -> String:
+	return token_look if kind == "token" else board_theme if kind == "board" else dice_style
+
+
+func owns_design(kind: String, design_id: String) -> bool:
+	return design_id in owned_designs(kind)
+
+
+## Buys a design with earned coins on this device (if affordable) and uses it.
+## Owned designs are just put on. Returns false when it cannot.
+func buy_design_on_device(kind: String, design_id: String) -> bool:
+	var entry := Rewards.design(kind, design_id)
+	if entry.is_empty():
 		return false
-	if not (style_id in owned_dice):
-		if coins < int(style.price):
+	var owned := owned_designs(kind)
+	if not (design_id in owned):
+		if coins < int(entry.price):
 			return false
-		coins -= int(style.price)
-		owned_dice.append(style_id)
-	dice_style = style_id
+		coins -= int(entry.price)
+		owned.append(design_id)
+	_set_equipped(kind, design_id)
 	_save_profile()
+	wallet_changed.emit()
 	return true
 
 
 ## Plays on a board theme, buying it first when you do not own it yet. False when it cannot.
+## Signed in, the Shop's server wallet buys it, like tokens (see use_token).
 func use_board_theme(theme_id: String) -> bool:
-	var entry := Rewards.board_theme(theme_id)
-	if entry.id != theme_id:
+	return _use_design("board", theme_id)
+
+
+## Buys (if needed) and uses a design: through the server wallet when signed in, else on this device.
+func _use_design(kind: String, design_id: String) -> bool:
+	var entry := Rewards.design(kind, design_id)
+	if entry.is_empty():
 		return false
-	if not (theme_id in owned_boards):
-		if coins < int(entry.price):
+	if _server_shop():
+		if design_id in owned_designs(kind):
+			OnlineService.shop_equip(kind, design_id)
+			_set_equipped(kind, design_id)
+			_save_profile()
+			return true
+		if total_coins() < int(entry.price):
 			return false
-		coins -= int(entry.price)
-		owned_boards.append(theme_id)
-	board_theme = theme_id
-	_save_profile()
-	return true
+		OnlineService.shop_buy(kind, design_id)
+		return true
+	return buy_design_on_device(kind, design_id)
 
 
 ## Wears a token, buying it first when you do not own it yet. False when it cannot.
+## Signed in, the Shop's server wallet buys it (earned coins first, then bought
+## coins) and keeps it with the account; the token changes when the server answers.
 func use_token(token_id: String) -> bool:
-	var entry := Rewards.token(token_id)
-	if entry.id != token_id:
-		return false
-	if not (token_id in owned_tokens):
-		if coins < int(entry.price):
-			return false
-		coins -= int(entry.price)
-		owned_tokens.append(token_id)
-	token_look = token_id
+	return _use_design("token", token_id)
+
+
+## Signed in with the account's wallet loaded: designs are bought on the server.
+func _server_shop() -> bool:
+	return OnlineService.is_signed_in() and OnlineService.wallet_ready and OnlineService.is_connected_to_server()
+
+
+func _set_equipped(kind: String, design_id: String) -> void:
+	if kind == "token":
+		var changed := token_look != design_id
+		token_look = design_id
+		if changed:
+			token_changed.emit()
+	elif kind == "board":
+		board_theme = design_id
+	else:
+		dice_style = design_id
+
+
+## The server bought a design for the account: takes the earned part from the purse.
+func spend_earned(amount: int) -> void:
+	coins = maxi(0, coins - maxi(0, amount))
 	_save_profile()
-	token_changed.emit()
-	return true
+
+
+## Takes the account's wallet from the server: bought coins, owned and used designs.
+func apply_wallet(wallet: Dictionary) -> void:
+	bought_coins = maxi(0, int(wallet.get("bought", 0)))
+	var owned: Dictionary = wallet.get("owned", {}) if wallet.get("owned") is Dictionary else {}
+	var equipped: Dictionary = wallet.get("equipped", {}) if wallet.get("equipped") is Dictionary else {}
+	for kind in ["dice", "token", "board"]:
+		var list := owned_designs(kind)
+		for design_id in _strings(owned.get(kind)):
+			if not Rewards.design(kind, design_id).is_empty() and not (design_id in list):
+				list.append(design_id)
+		var want := str(equipped.get(kind, ""))
+		if want in list:
+			_set_equipped(kind, want)
+	_save_profile()
+	wallet_changed.emit()
+
+
+## Signed out: bought coins stay with the account, so they are not shown here.
+func clear_wallet() -> void:
+	if bought_coins == 0:
+		return
+	bought_coins = 0
+	wallet_changed.emit()
 
 
 func dice_colors() -> Array[Color]:

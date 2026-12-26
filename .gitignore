@@ -20,3 +20,5 @@ export_credentials.cfg
 /addons/rsludo_ads/android/build/
 /addons/rsludo_ads/android/.gradle/
 /addons/rsludo_ads/android/local.properties
+# Google Play Billing plugin, built by the Play Store workflow
+/addons/rsludo_billing/bin/

@@ -144,7 +144,9 @@ func _top_bar() -> Control:
 	me_row.add_child(identity)
 	_refresh_identity()
 	row.add_child(me)
-	_coins_button = LobbyKit.coin_pill(AppState.coins, SceneRouter.goto.bind("rewards"))
+	_coins_button = LobbyKit.coin_pill(AppState.total_coins(), SceneRouter.goto.bind("shop"))
+	# Bought coins arrive with the account's wallet, after the screen is built.
+	AppState.wallet_changed.connect(func() -> void: LobbyKit.set_coin_pill(_coins_button, AppState.total_coins()))
 	_coins_button.custom_minimum_size = Vector2(176, 62)
 	row.add_child(_coins_button)
 	var settings := Button.new()
@@ -196,6 +198,10 @@ func _middle_row() -> Control:
 	online.name = "OnlineHub"
 	online.pressed.connect(SceneRouter.goto.bind("online"))
 	right.add_child(online)
+	var shop := LobbyKit.side_button(GameIcon.Kind.COIN_STAR, "SHOP", Color("2f9e8f"))
+	shop.name = "Shop"
+	shop.pressed.connect(SceneRouter.goto.bind("shop"))
+	right.add_child(shop)
 	row.add_child(right)
 	return row
 
@@ -214,7 +220,7 @@ func _slides() -> Array:
 		{"title": "CUPS", "text": "Join a cup for coin prizes, or watch cup matches live.", "icon": GameIcon.Kind.TROPHY, "tint": Color("9a6516"), "action": SceneRouter.goto.bind("tournaments")},
 		{"title": "TEAM UP WITH A FRIEND", "text": "Send your friend a team link, then play 2 vs 2 online together.", "icon": GameIcon.Kind.PEOPLE, "tint": Color("14857c"), "action": _open_party},
 		{"title": "DAILY MISSIONS", "text": "Three new goals every day, and extra coins for doing them all.", "icon": GameIcon.Kind.STAR, "tint": Color("2a7fb0"), "action": SceneRouter.goto.bind("rewards")},
-		{"title": "NEW BOARDS", "text": "Spend your coins on board themes, dice and tokens in Rewards.", "icon": GameIcon.Kind.DICE, "tint": Color("7a3fa0"), "action": SceneRouter.goto.bind("rewards")},
+		{"title": "SHOP", "text": "Board themes, tokens and dice designs, and coin packs in the Android app.", "icon": GameIcon.Kind.DICE, "tint": Color("7a3fa0"), "action": SceneRouter.goto.bind("shop")},
 	]
 
 
@@ -424,7 +430,7 @@ func _claim_daily_bonus() -> void:
 		return
 	AudioManager.play_win()
 	show_toast("+%d coins! Day %d of your streak." % [amount, AppState.daily_streak])
-	LobbyKit.set_coin_pill(_coins_button, AppState.coins)
+	LobbyKit.set_coin_pill(_coins_button, AppState.total_coins())
 	if is_instance_valid(_daily_button):
 		LobbyKit.set_badge(_daily_button.get_node("Badge") as Label, "")
 	if is_instance_valid(_nav):

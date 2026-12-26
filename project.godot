@@ -31,6 +31,7 @@ OnlineService="*res://scripts/net/online_service.gd"
 InviteLinks="*res://scripts/autoload/invite_links.gd"
 Ads="*res://scripts/net/ads.gd"
 Reminders="*res://scripts/net/reminders.gd"
+PlayBilling="*res://scripts/net/play_billing.gd"
 
 [display]
 

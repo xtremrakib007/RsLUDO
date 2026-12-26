@@ -16,6 +16,8 @@ class JsonStore {
       live: "live-state.json",
       cloud: "cloud-saves.json",
       reports: "reports.json",
+      wallets: "wallets.json",
+      purchases: "coin-purchases.json",
     };
   }
 

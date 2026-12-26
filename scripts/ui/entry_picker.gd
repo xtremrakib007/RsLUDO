@@ -63,7 +63,7 @@ static func note_text(entry: int, count: int) -> String:
 	var text := "Winner gets %d coins" % int(prizes.first)
 	if int(prizes.second) > 0:
 		text += ", second gets %d back" % int(prizes.second)
-	return text + ". Coins are just for fun: they can't be bought or cashed out."
+	return text + ". Entries use coins earned by playing, never bought ones, and coins can't be cashed out."
 
 
 func pick(amount: int) -> void:

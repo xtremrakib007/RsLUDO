@@ -57,10 +57,10 @@ func test_buying_and_using_a_theme() -> void:
 func test_matches_and_the_shop_use_the_theme() -> void:
 	_keep()
 	AppState.coins = 1000
-	var shop: Node = load(SceneRouterScript.SCREENS["rewards"]).instantiate()
+	var shop: Node = load(SceneRouterScript.SCREENS["shop"]).instantiate()
 	tree.root.add_child(shop)
 	await tree.process_frame
-	(shop.find_child("Board_ice", true, false) as Button).pressed.emit()
+	(shop.find_child("board_ice", true, false) as Button).pressed.emit()
 	assert_eq([AppState.board_theme, AppState.coins], ["ice", 0], "one tap buys and uses it")
 	shop.queue_free()
 	for mode in [ClassicMode.ID, SnakesLaddersMode.ID]:
