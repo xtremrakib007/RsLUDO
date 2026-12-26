@@ -486,6 +486,17 @@ func test_random_search_shows_players_found() -> void:
 	var screen: GDScript = load("res://scripts/ui/screens/online_screen.gd")
 	var text: String = screen.searching_text({"player_count": 4, "players": [{"player_id": "a"}, {"player_id": "b"}, null, null]})
 	assert_true(text.begins_with("Searching for players: 2 of 4 found"), text)
+	assert_false(text.contains("bots"), "no bot line from servers without bots")
+
+
+func test_random_search_says_when_bots_fill_the_seats() -> void:
+	var screen: GDScript = load("res://scripts/ui/screens/online_screen.gd")
+	var room := {"player_count": 2, "quick": true, "bot_fill_ms": 20000, "players": [{"player_id": "a"}, null]}
+	var text: String = screen.searching_text(room)
+	assert_true(text.begins_with("Searching for players: 1 of 2 found"), text)
+	assert_true(text.ends_with("If nobody else joins within 20 seconds, bots take the empty seats."), text)
+	room["bot_fill_ms"] = 0
+	assert_false(screen.searching_text(room).contains("bots"), "no line when the server has bots off")
 
 
 func test_turn_timer_ring_counts_down_and_turns_red() -> void:

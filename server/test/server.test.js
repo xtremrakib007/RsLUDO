@@ -510,7 +510,8 @@ for (const count of [2, 4]) {
 }
 
 test("random search never pairs you with a player who left, and frees their seat", async () => {
-  const { client, advance } = setup();
+  // Bots would fill Alice's search at 20 seconds; this test is about the ghost's seat.
+  const { client, advance } = setup({ botFillMs: 60_000 });
   const ghost = await client("Ghost");
   await ghost.send({ type: "QUICK_MATCH", player_count: 2 });
   ghost.conn.close();

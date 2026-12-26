@@ -12,6 +12,7 @@
   "vars": {
     "RSLUDO_ROLL_SECONDS": "10",
     "RSLUDO_MOVE_SECONDS": "15",
+    "RSLUDO_BOT_SECONDS": "20",
     "RSLUDO_SIGN_IN_PROVIDERS": "google"
   },
   "observability": { "enabled": true }
