@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { createGameServer } = require("../src/game_server");
 const { MemoryStore } = require("../src/store");
+const rules = require("../src/rules");
 
 class FakeSocket {
   constructor() { this.readyState = 1; this.inbox = []; }
@@ -14,12 +15,16 @@ class FakeSocket {
   all(type) { return this.inbox.filter((m) => m.type === type); }
 }
 
+/** Set dice for every test: the same rolls each run, so results never depend on luck. */
+const DICE = [6, 3, 1, 5, 2, 6, 4, 2, 5, 1, 3, 6, 6, 2, 4, 3, 5, 1, 2, 4];
+function setDice() { let i = 0; return () => DICE[i++ % DICE.length]; }
+
 function setup(extra = {}) {
   const clockRef = extra.clockRef || { now: 1_000_000 };
   const store = extra.store || new MemoryStore();
   const game = createGameServer({
     store, clock: () => clockRef.now, rateLimits: false, rollTimeoutMs: 10_000, moveTimeoutMs: 15_000,
-    animationGrace: false, presenceDelayMs: 0, autoTournaments: false, ...extra,
+    animationGrace: false, presenceDelayMs: 0, autoTournaments: false, rollDie: setDice(), randomInt: () => 0, ...extra,
   });
   const client = async (name, hello = {}) => {
     const ws = new FakeSocket();
@@ -162,8 +167,15 @@ test("bots: bots roll and move on their own, before their timer, and never time 
   await a.send({ type: "QUICK_MATCH", player_count: 4 });
   advance(20_000);
   const room = game._internals.rooms.get(a.ws.last("MATCH_STARTED").room.room_id);
-  // Ana never touches the dice: her turns are played by the turn timer, the bots play themselves.
-  advance(3 * 60_000);
+  const mySeat = room.seats.find((m) => m.id === a.id).seat;
+  // Ana plays her own turns at once (so she never times out and leaves); the bots play themselves.
+  for (let second = 0; second < 180 && room.status === "PLAYING"; second++) {
+    while (room.status === "PLAYING" && room.state.seats[room.state.turn_index] === mySeat) {
+      if (room.state.phase === 0) await a.send({ type: "ROLL_REQUEST", action_id: actionId() });
+      else await a.send({ type: "MOVE_REQUEST", action_id: actionId(), pawn_index: rules.legalMoves(room.state, room.state.last_roll)[0].pawn });
+    }
+    advance(1000);
+  }
   const events = a.ws.all("MATCH_EVENT");
   const botSeats = new Set(bots(a.ws.last("MATCH_STARTED").room).map((p) => p.seat));
   const botRolls = events.filter((m) => !m.auto && m.events.some((e) => e.type === "ROLLED" && botSeats.has(e.seat)));
