@@ -247,18 +247,13 @@ func _build_background() -> void:
 	texture.height = 256
 	texture.fill_from = Vector2(0.5, 0.0)
 	texture.fill_to = Vector2(0.5, 1.0)
-	var bg := TextureRect.new()
-	bg.texture = texture
-	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.stretch_mode = TextureRect.STRETCH_SCALE
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
-
 	var cool_glow := _glow_texture(Palette.BG_GLOW, 0.34)
 	var warm_glow := _glow_texture(Palette.BG_GLOW_WARM, 0.10)
+	# The whole background (colours, lights, dots) is one still picture, drawn once,
+	# so the phone fills the screen behind the content only once a frame.
 	var decor := StillPicture.new(func(canvas: Control) -> void:
 		var s := canvas.size
+		canvas.draw_texture_rect(texture, Rect2(Vector2.ZERO, s), false)
 		# Soft light from the top, and a faint warm one at the lower corner.
 		var glow := maxf(s.x * 1.5, 700.0)
 		canvas.draw_texture_rect(cool_glow, Rect2(Vector2((s.x - glow) * 0.5, -glow * 0.55), Vector2(glow, glow)), false)
@@ -279,13 +274,27 @@ func _build_background() -> void:
 		for seat in 4:
 			var spot: Vector2 = spots[seat]
 			canvas.draw_circle(spot * s, s.x * 0.20, Color(Palette.seat_color(seat), 0.03))
+		_paint_backdrop(canvas)
 	)
 	decor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	decor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(decor)
 	# Lights that drift slowly and specks that float up, so the screen feels alive.
-	var ambient := AmbientLayer.new()
-	ambient.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(ambient)
+	# Only with full effects: on light effects the background stays still.
+	if Fx.full() and _ambient_enabled():
+		var ambient := AmbientLayer.new()
+		ambient.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_child(ambient)
+
+
+## Extra still drawing on the background, such as the light under a game board.
+func _paint_backdrop(_canvas: Control) -> void:
+	pass
+
+
+## False for screens that keep the background still (game boards).
+func _ambient_enabled() -> bool:
+	return true
 
 
 static func _glow_texture(color: Color, strength: float) -> GradientTexture2D:

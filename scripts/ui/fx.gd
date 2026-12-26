@@ -15,8 +15,8 @@ const PARTY_COLORS := [Color("e8413c"), Color("2fb457"), Color("f6c026"), Color(
 static var _full: int = -1
 
 
-## True when the full set of effects is on. Defaults to full, except on phones
-## with four or fewer processor cores, which start on light effects.
+## True when the full set of effects is on. Defaults to full on computers and to
+## light on phones; the player can change it in Settings.
 static func full() -> bool:
 	if _full == -1:
 		var config := ConfigFile.new()
@@ -27,9 +27,10 @@ static func full() -> bool:
 	return _full == 1
 
 
-## Phones with few cores start on light effects.
+## Phones and tablets (the app, or the web game in a phone browser) start on
+## light effects, so play is smooth on every phone. Computers start on full effects.
 static func default_is_light() -> bool:
-	return OS.has_feature("mobile") and OS.get_processor_count() <= 4
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
 
 
 static func set_full(on: bool) -> void:

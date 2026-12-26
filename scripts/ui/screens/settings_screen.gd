@@ -32,7 +32,7 @@ func build() -> void:
 	effects.toggled.connect(_set_effects)
 	var effects_box := VBoxContainer.new()
 	effects_box.add_child(effects)
-	effects_box.add_child(UIKit.label("Moving lights, sparkles and confetti. Turn off for smoother play on older phones.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	effects_box.add_child(UIKit.label("Moving lights, shining buttons and more sparkles and confetti. Phones start with this off for the smoothest play.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	content.add_child(_setting_card(effects_box))
 	var note := UIKit.label("RsLUDO automatically scales its interface to your screen. Use your device's system display settings to change overall brightness.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	content.add_child(_setting_card(note))
@@ -47,7 +47,7 @@ func _setting_card(child: Control) -> Control:
 
 func _set_effects(on: bool) -> void:
 	Fx.set_full(on)
-	show_toast("Full effects on." if on else "Light effects: smoother on older phones.")
+	show_toast("Full effects on. Turn them off if the game stutters." if on else "Light effects on: the smoothest play.")
 
 
 func _reset_audio() -> void:

@@ -139,8 +139,6 @@ func _finish_setup() -> void:
 	if not _is_online():
 		AppState.set_match_open(true)
 		_marked_open = true
-	# A soft spotlight behind the board gives the table some depth.
-	_add_spotlight()
 	# The dice floats above the layout so it can fly between players.
 	add_child(_dice_button)
 	_build_banner()
@@ -151,21 +149,35 @@ func _subtitle() -> String:
 	return "%d players - pass and play" % _config.player_count()
 
 
-## Warm light pooled in the middle of the screen, under the board (drawn once).
-func _add_spotlight() -> void:
-	var warm := BaseScreen._glow_texture(Color("ffd98a"), 0.16)
-	var cool := BaseScreen._glow_texture(Color("7d8bff"), 0.22)
-	var light := StillPicture.new(func(canvas: Control) -> void:
-		var s := canvas.size
-		var d := minf(maxf(s.x, s.y) * 1.15, s.y * 1.1)
-		canvas.draw_texture_rect(cool, Rect2(s * 0.5 - Vector2(d, d) * 0.5, Vector2(d, d)), false)
-		var w := d * 0.7
-		canvas.draw_texture_rect(warm, Rect2(s * 0.5 - Vector2(w, w) * 0.5, Vector2(w, w)), false)
-	)
-	light.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(light)
-	# Behind the layout, just above the background layers.
-	move_child(light, _margin.get_index())
+## A soft spotlight under the board, drawn into the still background (no extra layer).
+func _paint_backdrop(canvas: Control) -> void:
+	var s := canvas.size
+	var d := minf(maxf(s.x, s.y) * 1.15, s.y * 1.1)
+	canvas.draw_texture_rect(_spot_cool(), Rect2(s * 0.5 - Vector2(d, d) * 0.5, Vector2(d, d)), false)
+	var w := d * 0.7
+	canvas.draw_texture_rect(_spot_warm(), Rect2(s * 0.5 - Vector2(w, w) * 0.5, Vector2(w, w)), false)
+
+
+static var _cool_spot: Texture2D
+static var _warm_spot: Texture2D
+
+
+static func _spot_cool() -> Texture2D:
+	if _cool_spot == null:
+		_cool_spot = BaseScreen._glow_texture(Color("7d8bff"), 0.22)
+	return _cool_spot
+
+
+static func _spot_warm() -> Texture2D:
+	if _warm_spot == null:
+		_warm_spot = BaseScreen._glow_texture(Color("ffd98a"), 0.16)
+	return _warm_spot
+
+
+## The board keeps the background still: moving lights behind it would only cost
+## the phone time while pawns move.
+func _ambient_enabled() -> bool:
+	return false
 
 
 # --- Player panels ------------------------------------------------------

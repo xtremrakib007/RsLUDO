@@ -45,15 +45,8 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 	if rect.size.x <= 1.0 or rect.size.y <= 1.0:
 		return
 	var r := minf(radius, minf(rect.size.x, rect.size.y) * 0.5)
-	# Soft shadow: a few widening, fading copies of the shape.
 	if shadow_size > 0.0 and shadow_color.a > 0.0:
-		for i in SHADOW_STEPS:
-			var t := float(i + 1) / SHADOW_STEPS
-			var grow := shadow_size * t
-			var shadow_rect := rect.grow(grow).grow_side(SIDE_TOP, -grow * 0.6)
-			shadow_rect.position += shadow_offset
-			var c := Color(shadow_color, shadow_color.a * (1.0 - t * 0.8) / SHADOW_STEPS * 1.6)
-			_fill(to_canvas_item, shadow_rect, r + grow, c, c)
+		_shadow(to_canvas_item, rect, r)
 	var face := rect
 	if lip > 0.0:
 		_fill(to_canvas_item, rect, r, lip_color, lip_color.darkened(0.15))
@@ -70,6 +63,54 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 	else:
 		# A thin anti-aliased edge in the face colours keeps the curve smooth.
 		_outline(to_canvas_item, face, r, Color(top_color, top_color.a * 0.6), 1.0)
+
+
+## Soft shadow: looks like a few widening, fading copies of the shape stacked up,
+## but is drawn as one shape plus rings around it, so the phone colours each pixel
+## once instead of once per copy.
+func _shadow(item: RID, rect: Rect2, r: float) -> void:
+	# Each copy's own strength, then how dark the stack is from each ring outwards.
+	var alphas: Array[float] = []
+	for i in SHADOW_STEPS:
+		var t := float(i + 1) / SHADOW_STEPS
+		alphas.append(shadow_color.a * (1.0 - t * 0.8) / SHADOW_STEPS * 1.6)
+	var outside: Array[float] = []
+	for k in SHADOW_STEPS + 1:
+		var clear := 1.0
+		for i in range(k, SHADOW_STEPS):
+			clear *= 1.0 - alphas[i]
+		outside.append(1.0 - clear)
+	var rings: Array[PackedVector2Array] = []
+	for k in SHADOW_STEPS + 1:
+		var grow := shadow_size * float(k) / SHADOW_STEPS
+		var shape := rect.grow(grow).grow_side(SIDE_TOP, -grow * 0.6)
+		shape.position += shadow_offset
+		rings.append(_points(shape, r + grow))
+	# Under the shape: every copy overlaps.
+	var inner := Color(shadow_color, outside[0])
+	var under := PackedColorArray()
+	under.resize(rings[0].size())
+	under.fill(inner)
+	RenderingServer.canvas_item_add_polygon(item, rings[0], under)
+	# Rings fading out to nothing at the widest copy.
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var count := rings[0].size()
+	for k in SHADOW_STEPS:
+		var a_in := outside[0] if k == 0 else outside[k]
+		var a_out := outside[k + 1]
+		var base := points.size()
+		points.append_array(rings[k])
+		points.append_array(rings[k + 1])
+		for i in count:
+			colors.append(Color(shadow_color, a_in))
+		for i in count:
+			colors.append(Color(shadow_color, a_out))
+		for i in count:
+			var j := (i + 1) % count
+			indices.append_array([base + i, base + j, base + count + i, base + j, base + count + j, base + count + i])
+	RenderingServer.canvas_item_add_triangle_array(item, indices, points, colors)
 
 
 static func _points(rect: Rect2, r: float) -> PackedVector2Array:
