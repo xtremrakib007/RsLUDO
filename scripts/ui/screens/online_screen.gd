@@ -16,9 +16,12 @@ const PLAYER_CHOICES := [
 const GAME_CHOICES := [
 	{"id": "classic", "title": "CLASSIC", "color": Color("3f6fe0")},
 	{"id": "team_up", "title": "TEAM UP 2 VS 2", "color": Color("2fa65a")},
+	{"id": "quick", "title": "QUICK", "color": Color("e0731f")},
 ]
+## The room card line for a Quick mode room.
+const QUICK_ROOM_TEXT := "Quick: 2 pawns each, first to bring both home wins"
 const PLAYERS_HELP := "2, 3 or 4 PLAYERS ONLINE: play against random players.\n2 FRIENDS, 2 ONLINE: get a team code for a friend, then you two play Team Up against two random players."
-const GAME_HELP := "CLASSIC: everyone for themselves, first home wins.\nTEAM UP 2 VS 2: partners sit opposite and win together. It needs 4 players."
+const GAME_HELP := "CLASSIC: everyone for themselves, first home wins.\nTEAM UP 2 VS 2: partners sit opposite and win together. It needs 4 players.\nQUICK: 2 pawns each, both start on the board, and the first player to bring both home wins."
 
 var _url: LineEdit
 var _name: LineEdit
@@ -98,10 +101,10 @@ func build() -> void:
 static func games_for_players(players_id: String) -> Array:
 	match players_id:
 		"4":
-			return ["classic", "team_up"]
+			return ["classic", "team_up", "quick"]
 		"friends":
 			return ["team_up"]
-	return ["classic"]
+	return ["classic", "quick"]
 
 
 ## Why a game can't be picked with these players ("" when it can).
@@ -111,19 +114,25 @@ static func game_unavailable_text(players_id: String, game_id: String) -> String
 	return "With a friend you play Team Up." if players_id == "friends" else "Team Up needs 4 players."
 
 
-## What NEXT does: {"kind": "quick", "count": n, "team": bool} for a random match,
-## or {"kind": "party"} to get a team code for a friend.
+## What NEXT does: {"kind": "quick", "count": n, "team": bool} for a random match
+## (with "quick_game": true for Quick mode), or {"kind": "party"} to get a team code for a friend.
 static func next_action(players_id: String, game_id: String) -> Dictionary:
 	if players_id == "friends":
 		return {"kind": "party"}
 	var count := int(players_id)
-	return {"kind": "quick", "count": count, "team": game_id == "team_up" and count == 4}
+	var action := {"kind": "quick", "count": count, "team": game_id == "team_up" and count == 4}
+	if game_id == "quick":
+		action["quick_game"] = true
+	return action
 
 
 ## The size and kind of a private room for these choices (a friend's team plays Team Up with four).
 static func room_choice(players_id: String, game_id: String) -> Dictionary:
 	var count := 4 if players_id == "friends" else int(players_id)
-	return {"count": count, "team": count == 4 and (game_id == "team_up" or players_id == "friends")}
+	var choice := {"count": count, "team": count == 4 and (game_id == "team_up" or players_id == "friends")}
+	if game_id == "quick" and players_id != "friends":
+		choice["quick_game"] = true
+	return choice
 
 
 ## The line under a game button, from the server's live counts. "" when the server sent none.
@@ -468,7 +477,7 @@ func _friends_section() -> Control:
 	var create := UIKit.button("CREATE ROOM", UIKit.ButtonKind.SECONDARY, 58)
 	create.pressed.connect(func() -> void:
 		var room := room_choice(OnlineService.picked_players, OnlineService.picked_game)
-		OnlineService.create_room(int(room.count), bool(room.team)))
+		OnlineService.create_room(int(room.count), bool(room.team), bool(room.get("quick_game", false))))
 	box.add_child(create)
 	box.add_child(UIKit.label("A private room with the players and game you picked above. Friends join with its code.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	box.add_child(UIKit.label("JOIN A FRIEND", 13, Palette.TEXT_MUTED))
@@ -601,7 +610,7 @@ func _on_next_pressed() -> void:
 		OnlineService.create_party()
 		_status.text = "Getting your team code..."
 	else:
-		OnlineService.quick_match(int(action.count), bool(action.team))
+		OnlineService.quick_match(int(action.count), bool(action.team), bool(action.get("quick_game", false)))
 		_status.text = "Looking for players..."
 
 
@@ -784,6 +793,8 @@ func _show_room(room: Dictionary) -> void:
 	var lines := ["Room code: %s" % _active_room_code]
 	if bool(room.get("team", false)):
 		lines.append("Team Up 2 vs 2: Red and Yellow against Green and Blue")
+	elif bool(room.get("quick_game", false)):
+		lines.append(QUICK_ROOM_TEXT)
 	_my_ready = false
 	for player in seats:
 		if player == null:

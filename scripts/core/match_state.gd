@@ -21,6 +21,9 @@ var finish_order: Array[int] = []
 var team_mode: bool = false
 var team_by_seat: Dictionary = {}
 var friendly_capture: bool = true
+## Pawns each player races. Online Quick mode plays 2: pawns from this index on sit
+## out (the server stores them as already home) and the board hides them.
+var pawns_in_play: int = BoardLayout.PAWNS_PER_PLAYER
 
 
 static func create(p_seats: Array[int], p_team_mode: bool = false, p_team_by_seat: Dictionary = {}, p_friendly_capture: bool = true) -> MatchState:
@@ -88,14 +91,14 @@ func set_pawn_progress(seat: int, pawn: int, value: int) -> void:
 
 func pawns_finished(seat: int) -> int:
 	var count := 0
-	for i in BoardLayout.PAWNS_PER_PLAYER:
+	for i in pawns_in_play:
 		if pawn_progress(seat, i) == BoardLayout.FINISH_PROGRESS:
 			count += 1
 	return count
 
 
 func has_finished(seat: int) -> bool:
-	return pawns_finished(seat) == BoardLayout.PAWNS_PER_PLAYER
+	return pawns_finished(seat) == pawns_in_play
 
 
 ## Pawns standing on a main-track square, as Vector2i(seat, pawn).

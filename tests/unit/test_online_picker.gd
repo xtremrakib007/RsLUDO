@@ -21,9 +21,9 @@ func _close(screen: Node) -> void:
 
 
 func test_games_that_fit_each_players_choice() -> void:
-	assert_eq(OnlineScreenScript.games_for_players("2"), ["classic"])
-	assert_eq(OnlineScreenScript.games_for_players("3"), ["classic"])
-	assert_eq(OnlineScreenScript.games_for_players("4"), ["classic", "team_up"])
+	assert_eq(OnlineScreenScript.games_for_players("2"), ["classic", "quick"])
+	assert_eq(OnlineScreenScript.games_for_players("3"), ["classic", "quick"])
+	assert_eq(OnlineScreenScript.games_for_players("4"), ["classic", "team_up", "quick"])
 	assert_eq(OnlineScreenScript.games_for_players("friends"), ["team_up"], "a friend's team always plays Team Up")
 	assert_eq(OnlineScreenScript.game_unavailable_text("2", "team_up"), "Team Up needs 4 players.")
 	assert_eq(OnlineScreenScript.game_unavailable_text("friends", "classic"), "With a friend you play Team Up.")
