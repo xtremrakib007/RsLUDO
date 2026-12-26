@@ -17,7 +17,10 @@ func build() -> void:
 			if place > 0:
 				column.add_child(UIKit.label("You finished %s" % MatchScreen.place_name(place), 17, Palette.TEXT))
 			column.add_child(UIKit.label("%s  •  %s players" % [str(entry.get("mode", "Game")), str(entry.get("players", 0))], 17, Palette.TEXT))
-			column.add_child(UIKit.label(str(entry.get("date", "")), 14, Palette.TEXT_MUTED))
+			var when := str(entry.get("date", ""))
+			if int(entry.get("coins", 0)) > 0:
+				when += "  •  +%d coins" % int(entry.coins)
+			column.add_child(UIKit.label(when, 14, Palette.TEXT_MUTED))
 			card.add_child(column)
 			content.add_child(card)
 	var clear := UIKit.button("CLEAR LOCAL HISTORY", UIKit.ButtonKind.GHOST)

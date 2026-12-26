@@ -33,6 +33,8 @@ func build() -> void:
 		content.add_child(UIKit.title("You finished %s" % PLACES[your_place - 1], 34, MEDAL_COLORS[your_place - 1] if your_place <= 3 else Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var mode := ModeRegistry.get_mode(config.mode_id)
 	content.add_child(UIKit.label(mode.title, 28, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	if AppState.last_match_coins > 0:
+		content.add_child(coins_won_row(AppState.last_match_coins))
 
 	var table := UIKit.card()
 	var rows := VBoxContainer.new()
@@ -62,6 +64,17 @@ func build() -> void:
 	content.add_child(UIKit.spacer())
 	_add_buttons(true)
 	_celebrate(preview)
+
+
+## "+100 coins" with a coin, centred, for what the match added to your purse.
+static func coins_won_row(amount: int) -> Control:
+	var row := HBoxContainer.new()
+	row.name = "CoinsWon"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UIKit.coin_icon(40))
+	row.add_child(UIKit.title("+%d coins" % amount, 34, Palette.GOLD_TOP))
+	return row
 
 
 ## Your place (1 for 1st) when the result is clearly yours: online, or offline

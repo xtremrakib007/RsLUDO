@@ -7,6 +7,10 @@ var _name_label: Label
 var _account_label: Label
 ## Holds the "Continue your game" card when an unfinished offline match is saved.
 var _continue_box: VBoxContainer
+var _coins_button: Button
+var _rewards_label: Label
+## The daily bonus popup, while it is open.
+var _daily_layer: Control
 
 
 func build() -> void:
@@ -39,13 +43,14 @@ func build() -> void:
 
 	content.add_child(_section_title("MORE TO EXPLORE"))
 	var more := GridContainer.new()
-	more.columns = 3
+	more.columns = 2
 	more.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	more.add_theme_constant_override("h_separation", 10)
 	more.add_theme_constant_override("v_separation", 10)
 	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "TOURNAMENT", "Free online cups", Color("b57a18")))
 	more.add_child(_feature_tile(GameIcon.Kind.GIFT, "REWARDS", _rewards_subtitle(), Color("a64caa")))
 	more.add_child(_feature_tile(GameIcon.Kind.STAR, "EVENTS", str(AppState.current_event().event.title), Color("287b9e")))
+	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "LEADERBOARD", "Your rank online", Color("c2483b")))
 	content.add_child(more)
 
 	var footer := GridContainer.new()
@@ -61,6 +66,9 @@ func build() -> void:
 	content.add_child(footer)
 	OnlineService.account_changed.connect(_on_account_changed)
 	OnlineService.cloud_synced.connect(_on_cloud_synced)
+	if AppState.has_profile() and AppState.can_claim_daily() and not AppState.daily_prompt_shown:
+		AppState.daily_prompt_shown = true
+		show_daily_bonus()
 
 
 func _on_account_changed(_account: Dictionary) -> void:
@@ -136,6 +144,7 @@ func _top_bar() -> Control:
 	_refresh_identity()
 	row.add_child(identity)
 	var coins := UIKit.button(str(AppState.coins), UIKit.ButtonKind.SECONDARY, 54)
+	_coins_button = coins
 	coins.icon = UIKit.coin_texture(26)
 	coins.add_theme_font_size_override("font_size", 17)
 	coins.pressed.connect(SceneRouter.goto.bind("rewards"))
@@ -217,7 +226,10 @@ func _feature_tile(emoji: Variant, title_text: String, subtitle: String, tint: C
 	button.add_child(stack)
 	stack.add_child(_tile_icon(emoji, 32))
 	stack.add_child(UIKit.title(title_text, 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
-	stack.add_child(UIKit.label(subtitle, 12, Color(1, 1, 1, 0.82), HORIZONTAL_ALIGNMENT_CENTER))
+	var subtitle_label := UIKit.label(subtitle, 12, Color(1, 1, 1, 0.82), HORIZONTAL_ALIGNMENT_CENTER)
+	stack.add_child(subtitle_label)
+	if title_text == "REWARDS":
+		_rewards_label = subtitle_label
 	if title_text in ["ONLINE", "FRIENDS"]:
 		button.pressed.connect(SceneRouter.goto.bind("online"))
 	elif title_text == "TEAM UP":
@@ -228,6 +240,8 @@ func _feature_tile(emoji: Variant, title_text: String, subtitle: String, tint: C
 		button.pressed.connect(SceneRouter.goto.bind("rewards"))
 	elif title_text == "EVENTS":
 		button.pressed.connect(SceneRouter.goto.bind("events"))
+	elif title_text == "LEADERBOARD":
+		button.pressed.connect(SceneRouter.goto.bind("leaderboard"))
 	return button
 
 
@@ -262,9 +276,78 @@ func _open_mode(mode_id: String, team_up: bool = false) -> void:
 
 
 func handle_back() -> void:
+	if is_instance_valid(_daily_layer):
+		close_daily_bonus()
+		return
 	var now := Time.get_ticks_msec()
 	if now - _last_back_ms < EXIT_CONFIRM_MS:
 		get_tree().quit()
 		return
 	_last_back_ms = now
 	show_toast("Press back again to exit.")
+
+
+# --- Daily bonus popup ------------------------------------------------------------
+
+## Offers today's daily bonus on top of the home screen (once per app start).
+func show_daily_bonus() -> void:
+	if is_instance_valid(_daily_layer) or not AppState.can_claim_daily():
+		return
+	_daily_layer = Control.new()
+	_daily_layer.name = "DailyBonus"
+	_daily_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_daily_layer)
+	var dim := ColorRect.new()
+	dim.color = Palette.OVERLAY
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_daily_layer.add_child(dim)
+	var centre := CenterContainer.new()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_daily_layer.add_child(centre)
+	var panel := UIKit.card(Color("12286a"), 30, 26)
+	var style: GlossStyle = panel.get_theme_stylebox("panel")
+	style.border_color = Color(Palette.GOLD_TOP, 0.8)
+	style.border_width = 3.0
+	panel.custom_minimum_size = Vector2(minf(520.0, size.x - 40.0) if size.x > 100.0 else 520.0, 0)
+	centre.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+	var streak := Rewards.next_streak(AppState.daily_last_day, AppState.daily_streak, Rewards.today())
+	var title := UIKit.title("Daily bonus", 34, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_color_override("font_outline_color", Color("5a3200"))
+	title.add_theme_constant_override("outline_size", 6)
+	box.add_child(title)
+	var art := CenterContainer.new()
+	art.add_child(GameIcon.new(GameIcon.Kind.GIFT, 96))
+	box.add_child(art)
+	box.add_child(UIKit.label("Day %d of your streak. Come back every day for bigger bonuses, up to %d coins on day 7." % [posmod(streak - 1, Rewards.DAILY_COINS.size()) + 1, Rewards.DAILY_COINS[-1]], 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var claim := UIKit.button("CLAIM %d COINS" % AppState.daily_bonus_preview(), UIKit.ButtonKind.PRIMARY, 62)
+	claim.name = "ClaimDaily"
+	claim.icon = UIKit.coin_texture(30)
+	claim.pressed.connect(_claim_daily_bonus)
+	box.add_child(claim)
+	var later := UIKit.button("LATER", UIKit.ButtonKind.GHOST, 50)
+	later.name = "Later"
+	later.pressed.connect(close_daily_bonus)
+	box.add_child(later)
+
+
+func close_daily_bonus() -> void:
+	if is_instance_valid(_daily_layer):
+		_daily_layer.queue_free()
+	_daily_layer = null
+
+
+func _claim_daily_bonus() -> void:
+	var amount := AppState.claim_daily()
+	close_daily_bonus()
+	if amount <= 0:
+		return
+	AudioManager.play_win()
+	show_toast("+%d coins! Day %d of your streak." % [amount, AppState.daily_streak])
+	if is_instance_valid(_coins_button):
+		_coins_button.text = str(AppState.coins)
+	if is_instance_valid(_rewards_label):
+		_rewards_label.text = _rewards_subtitle()

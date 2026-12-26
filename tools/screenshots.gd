@@ -16,7 +16,9 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	AppState.guest_name = "Guest 0427"
 
+	AppState.daily_prompt_shown = true
 	await _shot("home", out_dir, func() -> void: pass)
+	await _shot("home", out_dir, func() -> void: _current.call("show_daily_bonus"), "home_daily_bonus")
 	await _shot("rewards", out_dir, func() -> void: pass)
 	await _shot("events", out_dir, func() -> void: pass)
 	AppState.pending_mode_id = SnakesLaddersMode.ID
@@ -52,12 +54,14 @@ func _ready() -> void:
 	await _shot("snl_game", out_dir, _setup_snake_bite, "snake_bulge", 0, 1.25)
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 2)
 	AppState.last_ranking = [2, 0] as Array[int]
+	AppState.last_match_pending = true
 	await _shot("result", out_dir, func() -> void: pass)
 	# Online picker and sign-in popup, without connecting to the live server.
 	OnlineService.set("_server_url", "")
 	await _shot("online", out_dir, _setup_online_picker, "online_picker")
 	await _shot("online", out_dir, _setup_online_friends, "online_picker_friends")
 	await _shot("online", out_dir, func() -> void: _current.call("show_login"), "online_sign_in")
+	await _shot("leaderboard", out_dir, _setup_leaderboard)
 	get_tree().quit()
 
 
@@ -154,3 +158,17 @@ func _setup_choice() -> void:
 	m.state.set_pawn_progress(0, 1, 20)
 	m.dice.queue_rolls([3] as Array[int])
 	_current.call("_on_dice_pressed")
+
+
+## The leaderboard as a signed-in player sees it, with example players in place of the server's.
+func _setup_leaderboard() -> void:
+	OnlineService.account = {"account_id": "you", "display_name": "Guest 0427", "stats": {}}
+	var names := ["Rakib", "Nadia", "Arif", "Guest 0427", "Tanvir", "Mim", "Sabbir", "Lina"]
+	var entries: Array = []
+	for i in names.size():
+		var wins := 24 - i * 3
+		entries.append({"rank": i + 1, "player_id": "you" if names[i] == "Guest 0427" else "p%d" % i, "display_name": names[i],
+			"coins_won": 2640 - i * 310, "wins": wins, "games_played": wins + 6 + i, "tournament_wins": 2 if i == 0 else 0})
+	_current.call("_on_message", {"type": "LEADERBOARD", "scope": "all", "entries": entries, "me": entries[3], "total": 57})
+	OnlineService.account = {}
+	(_current.get("_status") as Label).text = ""

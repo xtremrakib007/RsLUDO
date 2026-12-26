@@ -8,6 +8,7 @@ const T = require("./tournaments");
 const { AccountService } = require("./accounts");
 const { providerName } = require("./firebase");
 const { createMatchChat } = require("./chat");
+const coins = require("./coins");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
@@ -161,6 +162,14 @@ function createGameServer(options = {}) {
   const rooms = new Map();
   const rateBuckets = new Map();
   let history = store.load("history", []);
+  // Accounts made before coins were counted get the coins their past online matches earned.
+  (function backfillCoins() {
+    const missing = accounts.accounts.filter((a) => a.stats && a.stats.coins_won === undefined);
+    if (missing.length === 0) return;
+    const totals = coins.coinsFromHistory(history);
+    for (const a of missing) a.stats.coins_won = totals.get(a.id) || 0;
+    accounts.saveAccounts();
+  })();
   // account id -> { profile, match, updated_at }: each signed-in player's saved game and stats.
   const cloud = new Map(Object.entries(store.load("cloud", {}) || {}));
   function persistCloud() { store.save("cloud", Object.fromEntries(cloud)); }
@@ -618,14 +627,15 @@ function createGameServer(options = {}) {
       for (const row of result.players) { row.team = state.teams[row.seat]; row.won = row.team === winners; }
     }
     // Matches with bots count as games played, but not as wins, so nobody climbs the
-    // leaderboard by beating bots.
+    // leaderboard by beating bots. They pay half the coins.
     const withBots = result.players.some((row) => row.bot);
     if (withBots) result.bots = true;
+    for (const row of result.players) row.coins = row.bot ? 0 : coins.coinsForResult(row, !!state.team, withBots);
     history.push(result);
     if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
     store.save("history", history);
     for (const row of result.players) if (row.account_id) {
-      accounts.addStats(row.account_id, { games_played: 1, wins: !withBots && (state.team ? row.won : row.place === 1) ? 1 : 0 });
+      accounts.addStats(row.account_id, { games_played: 1, wins: !withBots && (state.team ? row.won : row.place === 1) ? 1 : 0, coins_won: row.coins });
     }
     accounts.saveAccounts();
     room.status = "COMPLETED";
@@ -760,7 +770,7 @@ function createGameServer(options = {}) {
     for (const row of history) for (const p of row.players) {
       if (p.player_id === session.id && !p.account_id) {
         p.account_id = accountId;
-        accounts.addStats(accountId, { games_played: 1, wins: p.place === 1 ? 1 : 0 });
+        accounts.addStats(accountId, { games_played: 1, wins: !row.bots && (row.team ? p.won : p.place === 1) ? 1 : 0, coins_won: coins.coinsForResult(p, !!row.team, !!row.bots) });
         changed = true;
       }
     }
@@ -943,7 +953,21 @@ function createGameServer(options = {}) {
       send(ws, { type: "ACCOUNT", account: AccountService.privateView(accounts.get(session.account_id)) });
     },
     ONLINE_PLAYERS(ws) { send(ws, { type: "PRESENCE", ...presenceList() }); },
-    LEADERBOARD(ws) { send(ws, { type: "LEADERBOARD", entries: accounts.leaderboard(20) }); },
+    /**
+     * Ranked by coins won online. scope "friends": you and everyone you have finished an
+     * online match with. `me` is your own entry and rank (signed-in players on the board).
+     */
+    LEADERBOARD(ws, session, msg) {
+      const meId = session.account_id || null;
+      const scope = msg && msg.scope === "friends" ? "friends" : "all";
+      let pool = accounts.accounts;
+      if (scope === "friends") {
+        const friends = meId ? coins.playedWith(history, meId) : new Set();
+        pool = meId ? pool.filter((a) => a.id === meId || friends.has(a.id)) : [];
+      }
+      const board = coins.buildLeaderboard(pool, meId, 20);
+      send(ws, { type: "LEADERBOARD", scope, entries: board.entries, me: board.me, total: board.total, signed_in: !!meId });
+    },
     MY_HISTORY(ws, session) {
       const mine = (p) => p.player_id === session.id || (session.account_id && p.account_id === session.account_id);
       const rows = history.filter((row) => row.players.some(mine)).slice(-20).reverse().map((row) => {

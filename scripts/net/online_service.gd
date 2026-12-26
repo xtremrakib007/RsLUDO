@@ -78,6 +78,8 @@ var picked_game := "classic"
 var pending_invite: Dictionary = {}
 ## Tournament of the match being played (empty for casual matches).
 var match_tournament_id := ""
+## The server's result of the last online match (MATCH_COMPLETED), with each player's coins.
+var last_result: Dictionary = {}
 ## Sign-in options the connected server offers in the browser (e.g. ["google", "phone"]).
 var social_providers: Array = []
 ## Browser sign-in waiting to finish: its state, URL and start time.
@@ -295,6 +297,7 @@ func _handle(message: Dictionary) -> void:
 			_set_in_room(str(room_snapshot.get("status", "")) in ["LOBBY", "PLAYING"])
 		"MATCH_COMPLETED":
 			active_match = false
+			last_result = message.get("result") if message.get("result") is Dictionary else {}
 			_set_in_room(false)
 		"LEFT_ROOM", "ROOM_CLOSED":
 			room_snapshot = {}
@@ -455,7 +458,8 @@ func open_sign_in_page() -> void:
 	if not social_url.is_empty():
 		OS.shell_open(social_url)
 func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
-func request_leaderboard() -> void: _send({"type": "LEADERBOARD"})
+## scope: "all" for everyone, "friends" for you and the players you have played online with.
+func request_leaderboard(scope: String = "all") -> void: _send({"type": "LEADERBOARD", "scope": scope})
 func request_history() -> void: _send({"type": "MY_HISTORY"})
 func invite_player(target_id: String) -> void: _send({"type": "INVITE_PLAYER", "player_id": target_id})
 func accept_invite() -> void:
@@ -614,6 +618,7 @@ func _set_in_room(value: bool) -> void:
 ## Builds the local match setup from a server room and opens the board.
 ## Works from any screen, so tournament matches start even from the home screen.
 func enter_match(room: Dictionary) -> bool:
+	last_result = {}
 	var players: Array = room.get("players", [])
 	var count := int(room.get("player_count", players.size()))
 	var config := MatchConfig.create(ClassicMode.ID, count)
@@ -667,3 +672,21 @@ func _save_profile() -> void:
 	cfg.set_value("online", "display_name", _display_name)
 	cfg.set_value("online", "in_room", _was_in_room)
 	cfg.save(PROFILE_PATH)
+
+
+## Coins the server gave you for the last online match, or -1 when it has not said.
+func coins_from_last_result() -> int:
+	for row in last_result.get("players", []):
+		if row is Dictionary and str(row.get("player_id", "")) == player_id and row.has("coins"):
+			return maxi(0, int(row.coins))
+	return -1
+
+
+## True when bots played in the current or last online match (those pay half the coins).
+func match_had_bots() -> bool:
+	if bool(last_result.get("bots", false)):
+		return true
+	for p in room_snapshot.get("players", []):
+		if p is Dictionary and bool(p.get("bot", false)):
+			return true
+	return false
