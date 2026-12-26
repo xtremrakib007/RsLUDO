@@ -47,7 +47,7 @@ func build() -> void:
 	more.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	more.add_theme_constant_override("h_separation", 10)
 	more.add_theme_constant_override("v_separation", 10)
-	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "TOURNAMENT", "Free online cups", Color("b57a18")))
+	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "TOURNAMENT", "Cups & live games", Color("b57a18")))
 	more.add_child(_feature_tile(GameIcon.Kind.GIFT, "REWARDS", _rewards_subtitle(), Color("a64caa")))
 	more.add_child(_feature_tile(GameIcon.Kind.STAR, "EVENTS", str(AppState.current_event().event.title), Color("287b9e")))
 	more.add_child(_feature_tile(GameIcon.Kind.TROPHY, "LEADERBOARD", "Your rank online", Color("c2483b")))

@@ -354,6 +354,14 @@ func can_claim_event(day: int = Rewards.today()) -> bool:
 	return not info.claimed and int(info.progress) >= int(info.event.target)
 
 
+## Coins from an online cup prize, handed over by the server once.
+func add_cup_prize(amount: int) -> void:
+	if amount <= 0:
+		return
+	coins += amount
+	_save_profile()
+
+
 func claim_event(day: int = Rewards.today()) -> int:
 	if not can_claim_event(day):
 		return 0

@@ -62,6 +62,9 @@ func _ready() -> void:
 	await _shot("online", out_dir, _setup_online_friends, "online_picker_friends")
 	await _shot("online", out_dir, func() -> void: _current.call("show_login"), "online_sign_in")
 	await _shot("leaderboard", out_dir, _setup_leaderboard)
+	await _shot("tournaments", out_dir, _setup_cups, "cups_player")
+	await _shot("tournaments", out_dir, _setup_cup_messages, "cups_messages")
+	await _shot("admin", out_dir, _setup_admin, "cups_admin")
 	get_tree().quit()
 
 
@@ -171,4 +174,47 @@ func _setup_leaderboard() -> void:
 			"coins_won": 2640 - i * 310, "wins": wins, "games_played": wins + 6 + i, "tournament_wins": 2 if i == 0 else 0})
 	_current.call("_on_message", {"type": "LEADERBOARD", "scope": "all", "entries": entries, "me": entries[3], "total": 57})
 	OnlineService.account = {}
+	(_current.get("_status") as Label).text = ""
+
+
+static func _iso_in(seconds: int) -> String:
+	return Time.get_datetime_string_from_unix_time(int(Time.get_unix_time_from_system()) + seconds) + "Z"
+
+
+## Cups as a signed-in player sees them: your open match, a live match and the cup list.
+func _setup_cups() -> void:
+	_current.call("_on_message", {"type": "TOURNAMENT_LIST", "is_admin": false,
+		"live": [{"room_id": "r1", "tournament_name": "Friday Night Cup", "round": 0, "rounds": 2, "players": ["Nadia", "Arif"], "viewers": 12}],
+		"tournaments": [
+			{"tournament_id": "t1", "name": "Friday Night Cup", "status": "IN_PROGRESS", "capacity": 4, "entrant_count": 4, "registered": true, "needs_approval": true, "request_status": "approved", "prize_coins": {"champion": 500, "runner_up": 200, "semi_finalist": 50}, "unread_messages": 1},
+			{"tournament_id": "t2", "name": "Sunday Grand Cup", "status": "REGISTRATION", "capacity": 8, "entrant_count": 5, "registered": false, "needs_approval": true, "request_status": "pending", "first_round_at": _iso_in(26 * 3600), "prize_coins": {"champion": 1000, "runner_up": 400, "semi_finalist": 100}},
+			{"tournament_id": "t3", "name": "Weekend Cup", "status": "REGISTRATION", "capacity": 16, "entrant_count": 9, "registered": false, "needs_approval": true, "request_status": null, "first_round_at": _iso_in(50 * 3600), "prize_coins": {"champion": 2000, "runner_up": 800, "semi_finalist": 200}},
+		]})
+	_current.call("_on_message", {"type": "TOURNAMENT_UPDATE", "tournament": {"tournament_id": "t1", "name": "Friday Night Cup", "status": "IN_PROGRESS",
+		"prize_coins": {"champion": 500, "runner_up": 200, "semi_finalist": 50},
+		"rounds": [[{"status": "CHECKIN", "ready_count": 1, "players": [{"display_name": "Guest 0427"}, {"display_name": "Tanvir"}]}, {"status": "PLAYING", "room_id": "r1", "viewers": 12, "players": [{"display_name": "Nadia"}, {"display_name": "Arif"}]}], [{"status": "WAITING", "players": [null, null]}]],
+		"my_match": {"round": 0, "status": "CHECKIN", "opponent_name": "Tanvir", "checkin_deadline": _iso_in(272), "ready": false, "opponent_ready": true}, "points": []}})
+	_current.call("_on_message", {"type": "TOURNAMENT_POINTS", "entries": [
+		{"rank": 1, "player_id": "p1", "display_name": "Rakib", "points": 260, "cups": 2},
+		{"rank": 2, "player_id": "p2", "display_name": "Nadia", "points": 150, "cups": 1},
+		{"rank": 3, "player_id": "p3", "display_name": "Arif", "points": 90, "cups": 0}]})
+	(_current.get("_status") as Label).text = ""
+
+
+func _setup_cup_messages() -> void:
+	_setup_cups()
+	var panel: CupMessages = _current.get("messages")
+	panel.open("t1", "Messages with the admin • Friday Night Cup")
+	panel.call("_show", [
+		{"from": "player", "display_name": "Guest 0427", "text": "Hi! Can I join the Friday cup?"},
+		{"from": "admin", "display_name": "Admin", "text": "Yes, you're in. Your semi-final is at 9 PM."},
+		{"from": "player", "display_name": "Guest 0427", "text": "Great, I'll be there."}])
+
+
+## The Admin screen with join requests waiting.
+func _setup_admin() -> void:
+	_current.call("_on_message", {"type": "ADMIN_TOURNAMENTS", "tournaments": [
+		{"tournament_id": "t2", "name": "Sunday Grand Cup", "status": "REGISTRATION", "capacity": 8, "entrant_count": 5, "starts_at": _iso_in(25 * 3600), "unread_messages": 1,
+			"requests": [{"account_id": "a6", "display_name": "Mim", "wins": 18, "games_played": 40, "cups": 1, "unread": 1}, {"account_id": "a7", "display_name": "Sabbir", "wins": 4, "games_played": 11, "cups": 0, "unread": 0}],
+			"entrants": [{"player_id": "a1", "display_name": "Rakib", "unread": 0}, {"player_id": "a2", "display_name": "Nadia", "unread": 0}]}]})
 	(_current.get("_status") as Label).text = ""

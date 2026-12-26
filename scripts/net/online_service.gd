@@ -35,7 +35,7 @@ const ERROR_TEXT := {
 	"WEAK_PASSWORD": "Password must be at least 8 characters.",
 	"ACCOUNT_REQUIRED": "Sign in or create an account to join tournaments.",
 	"IN_TOURNAMENT": "You are ready for a cup match. Play it first.",
-	"NOT_ENOUGH_COINS": "You don't have enough cup coins for the entry fee. Win online matches to earn more.",
+	"NOT_IN_CUP": "Ask to join this cup first, then you can message the admin.",
 	"NO_MATCH_OPEN": "Your cup match isn't open yet. Come back at its start time.",
 	"NOT_WATCHABLE": "That match has finished.",
 	"ALREADY_REQUESTED": "Your request to join is waiting for the admin.",
@@ -318,6 +318,10 @@ func _handle(message: Dictionary) -> void:
 			room_snapshot = {}
 			active_match = false
 			_set_in_room(false)
+		"CUP_PRIZES":
+			var won := int(message.get("coins", 0))
+			if won > 0:
+				AppState.add_cup_prize(won)
 		"TOURNAMENT_CALL":
 			cup_call = message
 			_cup_call_ms = Time.get_ticks_msec()
@@ -360,6 +364,10 @@ func cup_call_ms_left() -> int:
 
 func _set_account(value: Variant) -> void:
 	account = value if value is Dictionary else {}
+	# Cup prizes won while away: collect them into this app's coins.
+	var waiting: Variant = account.get("cup_prizes_waiting", [])
+	if waiting is Array and not (waiting as Array).is_empty() and is_connected_to_server():
+		_send({"type": "CLAIM_CUP_PRIZES"})
 	if not account.is_empty():
 		_display_name = str(account.get("display_name", _display_name))
 	account_changed.emit(account)
@@ -572,19 +580,28 @@ func stop_watching() -> void:
 	local_seat = -1
 
 
-## Cup coins the server keeps for entry fees and prizes (-1 when not signed in).
-func cup_coins() -> int:
-	return int(account.get("cup_coins", 0)) if is_signed_in() else -1
-
-
 ## True for the game's admin, who sets up cups (the server decides).
 func is_admin() -> bool:
 	return bool(account.get("is_admin", false))
 
 
 ## Admin: a new cup. Times are UTC ISO strings; round_times has one entry per round.
-func admin_create_tournament(cup_name: String, capacity: int, entry_fee: int, closes_at: String, round_times: Array) -> void:
-	_send({"type": "ADMIN_CREATE_TOURNAMENT", "name": cup_name, "capacity": capacity, "entry_fee": entry_fee, "starts_at": closes_at, "round_times": round_times})
+## prizes: coins for "champion", "runner_up" and each losing "semi_finalist".
+func admin_create_tournament(cup_name: String, capacity: int, closes_at: String, round_times: Array, prizes: Dictionary) -> void:
+	_send({"type": "ADMIN_CREATE_TOURNAMENT", "name": cup_name, "capacity": capacity, "starts_at": closes_at, "round_times": round_times, "prize_coins": prizes})
+
+
+## Messages with the admin about a cup. The admin passes the player's account id.
+func send_cup_message(tournament_id: String, text: String, to_account_id: String = "") -> void:
+	var message := {"type": "CUP_MESSAGE_SEND", "tournament_id": tournament_id, "text": text}
+	if not to_account_id.is_empty():
+		message["account_id"] = to_account_id
+	_send(message)
+func request_cup_messages(tournament_id: String, account_id: String = "") -> void:
+	var message := {"type": "CUP_MESSAGES", "tournament_id": tournament_id}
+	if not account_id.is_empty():
+		message["account_id"] = account_id
+	_send(message)
 func admin_list_tournaments() -> void: _send({"type": "ADMIN_TOURNAMENTS"})
 func admin_approve_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_APPROVE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})
 func admin_decline_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_DECLINE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})

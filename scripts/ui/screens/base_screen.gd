@@ -74,9 +74,17 @@ static func online_notice_text(message: Dictionary) -> String:
 		"TOURNAMENT_REQUEST_ANSWERED":
 			var cup := str(message.get("tournament_name", "the cup"))
 			if bool(message.get("approved", false)):
-				var fee := int(message.get("entry_fee", 0))
-				return "You're in %s!%s" % [cup, (" The entry fee of %d coins was paid." % fee) if fee > 0 else ""]
+				return "You're in %s! Watch Tournaments for your match time." % cup
 			return "The admin declined your request to join %s." % cup
+		"CUP_PRIZES":
+			var won := int(message.get("coins", 0))
+			return ("Cup prize: +%d coins!" % won) if won > 0 else ""
+		"CUP_MESSAGE":
+			var m: Dictionary = message.get("message", {}) if message.get("message") is Dictionary else {}
+			if str(m.get("from", "")) == "admin" and not OnlineService.is_admin():
+				return "Message from the admin about %s: %s" % [str(message.get("tournament_name", "your cup")), str(m.get("text", ""))]
+			if str(m.get("from", "")) == "player" and OnlineService.is_admin():
+				return "%s sent you a message about %s." % [str(m.get("display_name", "A player")), str(message.get("tournament_name", "a cup"))]
 	return ""
 
 
