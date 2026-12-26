@@ -93,6 +93,8 @@ func build() -> void:
 		move_child(chat, _pause_layer.get_index())
 	resized.connect(_fit_board)
 	_fit_board()
+	if _online and local_match.state.pawns_in_play < BoardLayout.PAWNS_PER_PLAYER:
+		show_toast(quick_mode_intro(local_match.state.pawns_in_play))
 	call_deferred("_restore_board_size")
 	board.sync(local_match.state)
 	_bot_rng.randomize()
@@ -288,7 +290,7 @@ func _play_events(events: Array[GameEvent]) -> void:
 			GameEvent.Type.PLAYER_FINISHED:
 				AudioManager.play_win()
 				_show_banner(finished_banner_text(d), Palette.seat_color(d["seat"]))
-				for pawn in BoardLayout.PAWNS_PER_PLAYER:
+				for pawn in local_match.state.pawns_in_play:
 					CaptureAnimator.celebrate(board, board.pawn_node(d["seat"], pawn), board.cell_size())
 				await _wait(1.0)
 			GameEvent.Type.EXTRA_TURN:
@@ -314,6 +316,11 @@ func _play_capture(seat: int, pawn: int, victim_seat: int, victim_pawn: int) -> 
 	captures_played += 1
 	await CaptureAnimator.play(board, attacker, victim, last_capture_style, board.cell_size(), board.base_position(victim_seat, victim_pawn))
 	await CaptureAnimator.celebrate(board, attacker, board.cell_size())
+
+
+## The note shown when an online Quick mode match opens.
+static func quick_mode_intro(pawns: int) -> String:
+	return "Quick: %d pawns each. First to bring them home wins!" % pawns
 
 
 func _is_online() -> bool:
@@ -369,6 +376,7 @@ func _apply_online_snapshot(snapshot: Dictionary) -> void:
 	state.last_roll = int(snapshot.get("last_roll",0))
 	state.consecutive_sixes = int(snapshot.get("consecutive_sixes",0))
 	for seat in snapshot.get("finish_order",[]): state.finish_order.append(int(seat))
+	state.pawns_in_play = clampi(int(snapshot.get("pawns_in_play", BoardLayout.PAWNS_PER_PLAYER)), 1, BoardLayout.PAWNS_PER_PLAYER)
 	local_match.state = state
 
 
@@ -577,7 +585,7 @@ func _local_finish_place() -> int:
 func _panel_status(seat: int) -> String:
 	if _online and seat in _forfeited:
 		return "Left the match"
-	var home := "Home %d/4" % local_match.state.pawns_finished(seat)
+	var home := "Home %d/%d" % [local_match.state.pawns_finished(seat), local_match.state.pawns_in_play]
 	if _config.team_mode:
 		var team := "A" if _config.team_for_seat(seat) == 0 else "B"
 		if local_match.state.finish_order.has(seat) and local_match.state.moving_seat(seat) != seat:

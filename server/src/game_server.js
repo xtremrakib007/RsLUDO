@@ -247,11 +247,11 @@ function createGameServer(options = {}) {
    * rooms are left out. Real numbers only; apps show a "be the first" line at zero.
    */
   function modeCounts(online) {
-    const counts = { classic: 0, team_up: 0 };
+    const counts = { classic: 0, team_up: 0, quick: 0 };
     for (const p of online) {
       const room = rooms.get(p.room_id);
       if (!room || room.tournament_id || !["LOBBY", "PLAYING"].includes(room.status) || !findMember(room, p.id)) continue;
-      counts[room.team ? "team_up" : "classic"] += 1;
+      counts[room.team ? "team_up" : room.quick_game ? "quick" : "classic"] += 1;
     }
     return counts;
   }
@@ -284,6 +284,8 @@ function createGameServer(options = {}) {
     return {
       room_id: room.id, code: room.code, status: room.status, player_count: room.player_count, host_id: room.host_id, quick: !!room.quick,
       team: !!room.team,
+      // Quick mode: two pawns each, the first player home wins (see rules.freshState).
+      quick_game: !!room.quick_game,
       // Team Up with a friend: two partners waiting together before they search for opponents.
       party_lobby: !!room.party_lobby,
       players: room.seats.map((m) => (m ? memberView(room, m) : null)),
@@ -441,7 +443,7 @@ function createGameServer(options = {}) {
     room.status = "PLAYING";
     room.match_id = id();
     room.started_at = clock();
-    room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team });
+    room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team, quick: !!room.quick_game });
     // A little extra for the apps to open the board.
     setTurnDeadline(room, [{ type: "ROLLED" }]);
     for (const m of room.seats) if (m) {
@@ -816,8 +818,8 @@ function createGameServer(options = {}) {
     CREATE_ROOM(ws, session, msg) {
       requireCasualFree(session);
       const count = Number(msg.player_count || 2);
-      // Team Up (2 vs 2) needs four players.
-      const room = makeRoom(count, msg.team && count === 4 ? { team: true } : {});
+      // Team Up (2 vs 2) needs four players; Quick mode is everyone for themselves.
+      const room = makeRoom(count, msg.team && count === 4 ? { team: true } : msg.quick_game ? { quick_game: true } : {});
       seatPlayer(room, session, true);
       sendRoom(room);
       send(ws, { type: "ROOM_CREATED", room: snapshot(room) });
@@ -844,8 +846,10 @@ function createGameServer(options = {}) {
       if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
       // Only join a search whose players are all still connected, so nobody is matched with someone who left.
       const team = !!msg.team && count === 4;
-      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r));
-      if (!room) { room = makeRoom(count, team ? { quick: true, team: true } : { quick: true }); seatPlayer(room, session, true); }
+      // Quick mode (two pawns, first home wins) only matches with other Quick mode players.
+      const quickGame = !team && !!msg.quick_game;
+      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && !!r.quick_game === quickGame && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r));
+      if (!room) { room = makeRoom(count, team ? { quick: true, team: true } : quickGame ? { quick: true, quick_game: true } : { quick: true }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.
       if (room.seats.every(Boolean)) {

@@ -29,7 +29,7 @@ function setup() {
 test("modes: nobody playing gives zero for every mode", async () => {
   const { client, modes } = setup();
   const a = await client("Ana");
-  assert.deepEqual(await modes(a), { classic: 0, team_up: 0 });
+  assert.deepEqual(await modes(a), { classic: 0, team_up: 0, quick: 0 });
 });
 
 test("modes: players searching, waiting in rooms and playing are counted by mode", async () => {
@@ -38,15 +38,15 @@ test("modes: players searching, waiting in rooms and playing are counted by mode
   const a = await client("Ana");
   const b = await client("Ben");
   await a.send({ type: "QUICK_MATCH", player_count: 2 });
-  assert.deepEqual(await modes(watcher), { classic: 1, team_up: 0 }, "a classic search counts");
+  assert.deepEqual(await modes(watcher), { classic: 1, team_up: 0, quick: 0 }, "a classic search counts");
   await b.send({ type: "QUICK_MATCH", player_count: 2 });
   assert.equal(a.ws.last("MATCH_STARTED") !== null, true, "the two-player match started");
-  assert.deepEqual(await modes(watcher), { classic: 2, team_up: 0 }, "a classic match counts both players");
+  assert.deepEqual(await modes(watcher), { classic: 2, team_up: 0, quick: 0 }, "a classic match counts both players");
   const c = await client("Cal");
   await c.send({ type: "QUICK_MATCH", player_count: 4, team: true });
   const d = await client("Dee");
   await d.send({ type: "CREATE_ROOM", player_count: 4, team: true });
-  assert.deepEqual(await modes(watcher), { classic: 2, team_up: 2 }, "a Team Up search and a Team Up friends' room count as Team Up");
+  assert.deepEqual(await modes(watcher), { classic: 2, team_up: 2, quick: 0 }, "a Team Up search and a Team Up friends' room count as Team Up");
 });
 
 test("modes: a Team Up party with a friend counts both partners", async () => {
@@ -56,7 +56,7 @@ test("modes: a Team Up party with a friend counts both partners", async () => {
   const friend = await client("Ben");
   await leader.send({ type: "CREATE_PARTY" });
   await friend.send({ type: "JOIN_ROOM", code: leader.ws.last("ROOM_CREATED").room.code });
-  assert.deepEqual(await modes(watcher), { classic: 0, team_up: 2 });
+  assert.deepEqual(await modes(watcher), { classic: 0, team_up: 2, quick: 0 });
 });
 
 test("modes: players who leave or go offline stop counting", async () => {
@@ -66,12 +66,12 @@ test("modes: players who leave or go offline stop counting", async () => {
   const b = await client("Ben");
   await a.send({ type: "CREATE_ROOM", player_count: 3 });
   await b.send({ type: "QUICK_MATCH", player_count: 4 });
-  assert.deepEqual(await modes(watcher), { classic: 2, team_up: 0 });
+  assert.deepEqual(await modes(watcher), { classic: 2, team_up: 0, quick: 0 });
   await a.send({ type: "LEAVE_ROOM" });
-  assert.deepEqual(await modes(watcher), { classic: 1, team_up: 0 }, "leaving a room");
+  assert.deepEqual(await modes(watcher), { classic: 1, team_up: 0, quick: 0 }, "leaving a room");
   b.conn.close();
   game.broadcastPresence();
-  assert.deepEqual(watcher.ws.last("PRESENCE").modes, { classic: 0, team_up: 0 }, "going offline");
+  assert.deepEqual(watcher.ws.last("PRESENCE").modes, { classic: 0, team_up: 0, quick: 0 }, "going offline");
 });
 
 test("modes: counts reach everyone when a room changes", async () => {
@@ -81,5 +81,15 @@ test("modes: counts reach everyone when a room changes", async () => {
   watcher.ws.inbox.length = 0;
   await a.send({ type: "QUICK_MATCH", player_count: 4, team: true });
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual(watcher.ws.last("PRESENCE").modes, { classic: 0, team_up: 1 }, "the watcher got new counts without asking");
+  assert.deepEqual(watcher.ws.last("PRESENCE").modes, { classic: 0, team_up: 1, quick: 0 }, "the watcher got new counts without asking");
+});
+
+test("modes: Quick mode searches and rooms count as Quick", async () => {
+  const { client, modes } = setup();
+  const watcher = await client("Watcher");
+  const a = await client("Ana");
+  const b = await client("Ben");
+  await a.send({ type: "QUICK_MATCH", player_count: 2, quick_game: true });
+  await b.send({ type: "CREATE_ROOM", player_count: 3, quick_game: true });
+  assert.deepEqual(await modes(watcher), { classic: 0, team_up: 0, quick: 2 });
 });

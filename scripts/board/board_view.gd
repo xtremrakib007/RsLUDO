@@ -223,7 +223,12 @@ func _grid_point_for(seat: int, pawn: int) -> Vector2:
 func _layout_pawns() -> void:
 	var cs := cell_size()
 	var groups := {}
+	var in_play := BoardLayout.PAWNS_PER_PLAYER if _state == null else _state.pawns_in_play
 	for id in _pawns:
+		# Quick mode: pawns sitting out are not shown.
+		(_pawns[id] as PawnToken).visible = id.y < in_play
+		if id.y >= in_play:
+			continue
 		var point := _grid_point_for(id.x, id.y)
 		if not groups.has(point):
 			groups[point] = []

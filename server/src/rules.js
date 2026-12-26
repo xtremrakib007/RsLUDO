@@ -8,14 +8,22 @@ const HOME = 56;
 const seatsFor = (n) => (n === 2 ? [0, 2] : n === 3 ? [0, 1, 2] : [0, 1, 2, 3]);
 const phaseName = (n) => ["AWAITING_ROLL", "AWAITING_MOVE", "GAME_OVER"][n] || "AWAITING_ROLL";
 
+/** Quick mode: how many pawns each player races (the others sit out, counted as home). */
+const QUICK_PAWNS = 2;
+
 /**
  * A new match. `options.team` (4 players only) plays Team Up: partners sit opposite
  * (seats 0+2 against 1+3), never capture each other, a partner whose pawns are all home
  * keeps rolling to move the other partner's pawns, and the team wins when both are home.
+ * `options.quick` (not with Team Up) plays Quick mode: each player races two pawns that
+ * start on their start square (pawns 2 and 3 sit out, stored as already home), and the
+ * match ends as soon as one player brings both home; everyone else is placed by how far
+ * they got. A captured pawn goes back to base and needs a 6 as usual.
  */
 function freshState(seats, options = {}) {
+  const quick = !!options.quick && !(options.team && seats.length === 4);
   const progress = {};
-  for (const seat of seats) progress[seat] = [-1, -1, -1, -1];
+  for (const seat of seats) progress[seat] = quick ? [0, 0, HOME, HOME] : [-1, -1, -1, -1];
   const state = {
     schema_version: 2, seats: [...seats], progress, turn_index: 0, phase: 0, last_roll: 0,
     consecutive_sixes: 0, finish_order: [], forfeited: [], sequence: 0,
@@ -25,6 +33,7 @@ function freshState(seats, options = {}) {
     state.teams = {};
     for (const seat of seats) state.teams[seat] = seat % 2;
   }
+  if (quick) { state.quick_game = true; state.pawns_in_play = QUICK_PAWNS; }
   return state;
 }
 function teamOf(s, seat) { return s.team ? s.teams[seat] : -1 - seat; }
@@ -115,7 +124,9 @@ function rankKey(s, seat) {
   return (s.forfeited || []).includes(seat) ? 100 : 50;
 }
 function gameOverIfDecided(s, events) {
-  if (s.team ? winningTeam(s) === -9 : activeSeats(s).length > 1) return false;
+  // Quick mode ends with the first player home; otherwise play on until the places are decided.
+  const decided = s.team ? winningTeam(s) !== -9 : activeSeats(s).length <= 1 || (!!s.quick_game && s.finish_order.length > 0);
+  if (!decided) return false;
   s.phase = 2;
   const order = ranking(s);
   events.push({ type: "GAME_OVER", winner: order[0], ranking: order });
@@ -230,5 +241,5 @@ function autoAction(s, rollDie) {
 module.exports = {
   seatsFor, phaseName, freshState, currentSeat, legalMoves, applyRoll, applyMove, forfeit,
   autoAction, autoMovePawn, ranking, activeSeats, trackIndex, isSafe, captureVictims, pawnsAt,
-  isOut, movingSeat, partnerOf, sameTeam, winningTeam,
+  isOut, movingSeat, partnerOf, sameTeam, winningTeam, QUICK_PAWNS, HOME,
 };

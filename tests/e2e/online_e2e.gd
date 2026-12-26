@@ -4,7 +4,7 @@ extends Node
 ##
 ##   RSLUDO_E2E_URL=ws://127.0.0.1:8787 godot --headless --path . res://tests/e2e/online_e2e.tscn
 ##
-## Covers random matchmaking (2 and 4 players), a friends' room joined by code,
+## Covers random matchmaking (2 and 4 players), Quick mode, a friends' room joined by code,
 ## Team Up with a friend (party code, search together against random players),
 ## an invite, a dropped connection that comes back mid-match, and plays matches
 ## to the end. Exits 0 when everything passed, 1 otherwise. Needs a server started
@@ -28,6 +28,7 @@ func _ready() -> void:
 	print("Online end-to-end tests against ", _url)
 	await _run("random match, 2 players, played to the end", _quick_match.bind(2))
 	await _run("random match, 4 players, played to the end", _quick_match.bind(4))
+	await _run("Quick mode, 3 players: two pawns each, the first home wins", _quick_mode.bind(3))
 	await _run("friends' room by code, with a dropped connection mid-match", _friends_room)
 	await _run("Team Up: a partner joins by code, then the pair plays random players", _team_party)
 	await _run("invite a player who is online", _invite)
@@ -194,6 +195,30 @@ func _quick_match(count: int) -> void:
 	_check(not seats.has(-1) and seats.size() == count, "every player knows their colour %s" % str(seats))
 	_check(await _play(clients), "the %d-player match finishes" % count)
 	await _all_received(clients, "MATCH_COMPLETED")
+	_check_result(clients, count)
+
+
+## Quick mode: two pawns each start on the board, and the match ends with the first player home.
+func _quick_mode(count: int) -> void:
+	var clients: Array = []
+	for i in count:
+		clients.append(_client("Fast %d-%d" % [count, i + 1]))
+	if not await _connected(clients):
+		return
+	for c in clients:
+		c.quick_match(count, false, true)
+		await get_tree().process_frame
+	if not await _all_received(clients, "MATCH_STARTED"):
+		return
+	var room: Dictionary = clients[0].room_snapshot
+	_check(bool(room.get("quick_game", false)), "the room is a Quick mode room")
+	var state: Dictionary = room.get("state", {}) if room.get("state") is Dictionary else {}
+	var pawns: Array = (state.get("progress", {}) as Dictionary).get(str(clients[0].local_seat), [])
+	_check(pawns.map(func(v: Variant) -> int: return int(v)) == [0, 0, 56, 56], "two pawns start on the board %s" % str(pawns))
+	_check(await _play(clients), "the Quick mode match finishes")
+	await _all_received(clients, "MATCH_COMPLETED")
+	var final: Dictionary = clients[0].room_snapshot.get("state", {}) if clients[0].room_snapshot.get("state") is Dictionary else {}
+	_check((final.get("finish_order", []) as Array).size() == 1, "the match ends with the first player home")
 	_check_result(clients, count)
 
 
