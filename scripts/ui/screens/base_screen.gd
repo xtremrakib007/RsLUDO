@@ -47,6 +47,8 @@ func _ready() -> void:
 	resized.connect(_fit_layout)
 	_fit_layout()
 	build()
+	# Sections fade and grow in one after another once the layout has settled.
+	call_deferred("_play_entrance")
 	# The column is only as tall as what it holds; the scroll area handles the rest.
 	content.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	# Keep each screen's main sections aligned in one centered responsive column.
@@ -117,6 +119,18 @@ func _fit_layout() -> void:
 		content.add_theme_constant_override("separation", clampi(int(size.x * 0.016), 8, 16))
 
 
+## Fades the screen's sections in one after another. Screens can turn it off.
+func _play_entrance() -> void:
+	if not _entrance_enabled() or content == null or not is_inside_tree():
+		return
+	Fx.enter(content.get_children(), 0.02, 0.04 if Fx.full() else 0.025)
+
+
+## False for screens that bring their content in their own way.
+func _entrance_enabled() -> bool:
+	return true
+
+
 ## True for screens whose content should sit in the middle of the screen
 ## instead of starting at the top.
 func _center_vertically() -> bool:
@@ -174,6 +188,13 @@ func add_header(title_text: String, show_back: bool = true) -> HBoxContainer:
 	heading.draw.connect(func() -> void:
 		var w := 54.0 * _screen_density
 		var bar := Rect2(Vector2((heading.size.x - w) * 0.5, heading.size.y - 4.0), Vector2(w, 4.0))
+		# A soft glow that fades out to each side, then the gold bar on top.
+		var glow_w := w * 3.0
+		var cx := heading.size.x * 0.5
+		var y := bar.position.y + 2.0
+		var clear := Color(Palette.GOLD_TOP, 0.0)
+		var glow := Color(Palette.GOLD_TOP, 0.35)
+		heading.draw_polygon(PackedVector2Array([Vector2(cx - glow_w * 0.5, y), Vector2(cx, y - 1.0), Vector2(cx + glow_w * 0.5, y), Vector2(cx, y + 1.0)]), PackedColorArray([clear, glow, clear, glow]))
 		heading.draw_style_box(UIKit.flat_style(Palette.ACCENT, 2, Color(0, 0, 0, 0), 0, 0), bar)
 	)
 	row.add_child(heading)
@@ -190,7 +211,11 @@ func show_toast(message: String) -> void:
 	if is_instance_valid(_toast):
 		_toast.queue_free()
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color("111c37"), 20, Palette.PANEL_BORDER, 1, 16))
+	var toast_style := UIKit.glass_style(22, 16)
+	toast_style.top_color = Color("26386e")
+	toast_style.bottom_color = Color("141f45")
+	toast_style.border_color = Color(Palette.GOLD_TOP, 0.45)
+	panel.add_theme_stylebox_override("panel", toast_style)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(UIKit.label(message, 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
 	panel.anchor_left = 0.08
@@ -205,6 +230,8 @@ func show_toast(message: String) -> void:
 	_toast = panel
 	var tween := panel.create_tween()
 	tween.tween_property(panel, "modulate:a", 1.0, 0.18)
+	# Rises into place with a little overshoot.
+	tween.parallel().tween_property(panel, "position:y", panel.position.y, 0.32).from(panel.position.y + 40.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_interval(2.0)
 	tween.tween_property(panel, "modulate:a", 0.0, 0.25)
 	tween.tween_callback(panel.queue_free)
@@ -255,6 +282,10 @@ func _build_background() -> void:
 	)
 	decor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(decor)
+	# Lights that drift slowly and specks that float up, so the screen feels alive.
+	var ambient := AmbientLayer.new()
+	ambient.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(ambient)
 
 
 static func _glow_texture(color: Color, strength: float) -> GradientTexture2D:

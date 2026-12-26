@@ -19,9 +19,14 @@ func build() -> void:
 	AppState.record_completed_match()
 	var winner := config.player_at_seat(ranking[0])
 	var hero := CenterContainer.new()
+	# Slowly turning rays of light and twinkles behind the winner.
+	var rays := Fx.rays(Color(winner.color().lerp(Palette.GOLD_TOP, 0.55), 0.20))
+	rays.custom_minimum_size = Vector2(520, 300)
+	hero.add_child(rays)
 	var preview := PawnPreview.new(winner.seat)
 	preview.custom_minimum_size = Vector2(220, 240)
 	hero.add_child(preview)
+	Fx.add_sparkles(rays, 12, Palette.GOLD_TOP.lerp(Color.WHITE, 0.4))
 	content.add_child(hero)
 	var winning_title := ("TEAM %s WINS!" % ("A" if config.team_for_seat(winner.seat) == 0 else "B")) if config.team_mode else ("%s wins!" % winner.display_name)
 	content.add_child(UIKit.title(winning_title, 60, winner.color().lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
@@ -34,7 +39,13 @@ func build() -> void:
 	var mode := ModeRegistry.get_mode(config.mode_id)
 	content.add_child(UIKit.label(mode.title, 28, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	if AppState.last_match_coins > 0:
-		content.add_child(coins_won_row(AppState.last_match_coins))
+		var coins_row := coins_won_row(AppState.last_match_coins)
+		content.add_child(coins_row)
+		if Fx.can_draw():
+			# The coins count up once the row has appeared.
+			var amount_label := coins_row.get_child(1) as Label
+			var amount := AppState.last_match_coins
+			(func() -> void: Fx.count_up(amount_label, 0, amount, 1.0, "+%d coins", 0.45)).call_deferred()
 
 	var table := UIKit.card()
 	var rows := VBoxContainer.new()
@@ -150,6 +161,17 @@ func _celebrate(target: Control) -> void:
 	var tween := create_tween().set_loops(3)
 	tween.tween_property(target, "scale", Vector2(1.12, 1.12), 0.22).set_trans(Tween.TRANS_SINE)
 	tween.tween_property(target, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_SINE)
+	# Confetti over the whole screen, and a burst of gold behind the winner.
+	Fx.confetti(self, 3.5, 90)
+	_winner_burst.call_deferred(target)
+
+
+func _winner_burst(target: Control) -> void:
+	if not is_instance_valid(target) or not target.is_inside_tree():
+		return
+	var at := target.global_position - global_position + target.size * 0.5
+	Fx.ring(self, at, Palette.GOLD_TOP, 220.0, 0.7, 8.0)
+	Fx.burst(self, at, Palette.GOLD_TOP, 24, 150.0, true)
 
 
 func handle_back() -> void:

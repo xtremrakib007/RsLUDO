@@ -25,6 +25,15 @@ func build() -> void:
 	test.pressed.connect(AudioManager.play_ui)
 	content.add_child(test)
 	content.add_child(UIKit.section_label("DISPLAY"))
+	var effects := CheckBox.new()
+	effects.text = "Full effects"
+	effects.button_pressed = Fx.full()
+	effects.add_theme_font_size_override("font_size", 22)
+	effects.toggled.connect(_set_effects)
+	var effects_box := VBoxContainer.new()
+	effects_box.add_child(effects)
+	effects_box.add_child(UIKit.label("Moving lights, sparkles and confetti. Turn off for smoother play on older phones.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	content.add_child(_setting_card(effects_box))
 	var note := UIKit.label("RsLUDO automatically scales its interface to your screen. Use your device's system display settings to change overall brightness.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	content.add_child(_setting_card(note))
 	var reset := UIKit.button("RESET AUDIO SETTINGS", UIKit.ButtonKind.GHOST)
@@ -35,6 +44,11 @@ func _setting_card(child: Control) -> Control:
 	var card := UIKit.card(Palette.PANEL, 20, 16)
 	card.add_child(child)
 	return card
+
+func _set_effects(on: bool) -> void:
+	Fx.set_full(on)
+	show_toast("Full effects on." if on else "Light effects: smoother on older phones.")
+
 
 func _reset_audio() -> void:
 	AudioManager.set_sfx_enabled(true)

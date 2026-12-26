@@ -33,6 +33,10 @@ func _ready() -> void:
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 2)
 	await _shot("game", out_dir, _setup_choice, "game_classic_2p_choice")
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
+	await _shot("game", out_dir, func() -> void: _current.call("_start_dice_pulse"), "game_dice_ready", 0, 0.8)
+	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
+	await _shot("game", out_dir, func() -> void: _current.call("_animate_dice", 6), "game_dice_six", 0, 1.02)
+	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
 	_capture_style = CaptureAnimator.Style.SNIPER
 	await _shot("game", out_dir, _setup_capture, "capture_sniper", 0, 1.36)
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
@@ -68,7 +72,7 @@ func _ready() -> void:
 	get_tree().quit()
 
 
-func _shot(screen_id: String, out_dir: String, setup: Callable, file_name: String = "", frames: int = 40, seconds: float = 0.0) -> void:
+func _shot(screen_id: String, out_dir: String, setup: Callable, file_name: String = "", frames: int = 70, seconds: float = 0.0) -> void:
 	var packed: PackedScene = load(SceneRouterScript.SCREENS[screen_id])
 	var screen := packed.instantiate()
 	get_tree().root.add_child(screen)

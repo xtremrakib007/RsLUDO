@@ -10,6 +10,8 @@ var _busy := false
 var _dice: Dice3DView
 var _dice_button: Button
 var _dice_pulse: Tween
+## Gold glow behind the dice while it waits for a tap.
+var _dice_halo: DiceHalo
 ## seat -> the spot next to that player's name card where the dice sits.
 var _dice_slots: Dictionary = {}
 var _dice_seat: int = -1
@@ -137,6 +139,8 @@ func _finish_setup() -> void:
 	if not _is_online():
 		AppState.set_match_open(true)
 		_marked_open = true
+	# A soft spotlight behind the board gives the table some depth.
+	_add_spotlight()
 	# The dice floats above the layout so it can fly between players.
 	add_child(_dice_button)
 	_build_banner()
@@ -145,6 +149,23 @@ func _finish_setup() -> void:
 
 func _subtitle() -> String:
 	return "%d players - pass and play" % _config.player_count()
+
+
+## Warm light pooled in the middle of the screen, under the board (drawn once).
+func _add_spotlight() -> void:
+	var warm := BaseScreen._glow_texture(Color("ffd98a"), 0.16)
+	var cool := BaseScreen._glow_texture(Color("7d8bff"), 0.22)
+	var light := StillPicture.new(func(canvas: Control) -> void:
+		var s := canvas.size
+		var d := minf(maxf(s.x, s.y) * 1.15, s.y * 1.1)
+		canvas.draw_texture_rect(cool, Rect2(s * 0.5 - Vector2(d, d) * 0.5, Vector2(d, d)), false)
+		var w := d * 0.7
+		canvas.draw_texture_rect(warm, Rect2(s * 0.5 - Vector2(w, w) * 0.5, Vector2(w, w)), false)
+	)
+	light.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(light)
+	# Behind the layout, just above the background layers.
+	move_child(light, _margin.get_index())
 
 
 # --- Player panels ------------------------------------------------------
@@ -201,7 +222,16 @@ func _player_panel(seat: int) -> Control:
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(UIKit.color_dot(player.color(), 22))
+	# The player's own pawn as their picture, standing on a ring of their colour.
+	var avatar := PawnPreview.new(seat)
+	avatar.custom_minimum_size = Vector2(40, 50)
+	avatar.draw.connect(func() -> void:
+		var c := avatar.size * Vector2(0.5, 0.66)
+		avatar.draw_set_transform(c, 0.0, Vector2(1.0, 0.38))
+		avatar.draw_circle(Vector2.ZERO, avatar.size.x * 0.42, Color(player.color(), 0.55))
+		avatar.draw_arc(Vector2.ZERO, avatar.size.x * 0.42, 0.0, TAU, 24, player.color().lightened(0.4), 2.0, true)
+		avatar.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
+	row.add_child(avatar)
 	var texts := VBoxContainer.new()
 	texts.add_theme_constant_override("separation", 0)
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -289,6 +319,9 @@ func _dice_panel() -> Control:
 	_dice_button.size = Vector2(76, 76)
 	_dice_button.focus_mode = Control.FOCUS_NONE
 	UIKit.style_button(_dice_button, Color(0, 0, 0, 0), Palette.TEXT, 0, 24)
+	_dice_halo = DiceHalo.new()
+	_dice_halo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dice_button.add_child(_dice_halo)
 	_dice = Dice3DView.new()
 	_dice.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dice_button.add_child(_dice)
@@ -356,11 +389,34 @@ func _on_dice_pressed() -> void:
 
 
 func _animate_dice(value: int) -> void:
+	# The camera looks straight down at the dice, so its bounces are shown by growing
+	# (closer) and shrinking (back on the table) in step with the 3D tumble.
+	_dice.pivot_offset = _dice.size * 0.5
+	var lift := create_tween()
+	lift.tween_property(_dice, "scale", Vector2(1.34, 1.34), 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	lift.tween_property(_dice, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	lift.tween_property(_dice, "scale", Vector2(1.12, 1.12), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	lift.tween_property(_dice, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await _dice.roll_to(value)
+	if lift.is_valid():
+		lift.kill()
+	_dice_landed(value)
 	var pop := create_tween()
-	pop.tween_property(_dice, "scale", Vector2(1.12, 1.12), 0.08)
-	pop.tween_property(_dice, "scale", Vector2.ONE, 0.12)
+	pop.tween_property(_dice, "scale", Vector2(1.18, 1.18) if value == 6 else Vector2(1.12, 1.12), 0.08)
+	pop.tween_property(_dice, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await pop.finished
+
+
+## A ring of light where the dice lands; a six gets a shower of gold stars.
+func _dice_landed(value: int) -> void:
+	if _dice_button == null:
+		return
+	var centre := _dice_button.position + _dice_button.size * 0.5
+	var r := _dice_button.size.x * 0.5
+	Fx.ring(self, centre, Color(1, 1, 1, 0.7), r * 1.5, 0.4, maxf(2.0, r * 0.08))
+	if value == 6:
+		Fx.ring(self, centre, Palette.GOLD_TOP, r * 2.3, 0.6, maxf(3.0, r * 0.12))
+		Fx.burst(self, centre, Palette.GOLD_TOP, 18, r * 1.4, true)
 
 
 func _start_dice_pulse() -> void:
@@ -368,12 +424,16 @@ func _start_dice_pulse() -> void:
 	_dice_pulse = create_tween().set_loops()
 	_dice_pulse.tween_property(_dice, "scale", Vector2(1.08, 1.08), 0.45).set_trans(Tween.TRANS_SINE)
 	_dice_pulse.tween_property(_dice, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
+	if _dice_halo != null:
+		_dice_halo.active = true
 
 
 func _stop_dice_pulse() -> void:
 	if _dice_pulse != null and _dice_pulse.is_valid():
 		_dice_pulse.kill()
 	_dice.scale = Vector2.ONE
+	if _dice_halo != null:
+		_dice_halo.active = false
 
 
 # --- Messages and timing ------------------------------------------------
@@ -395,14 +455,23 @@ func _build_banner() -> void:
 
 func _show_banner(text: String, color: Color) -> void:
 	_banner_label.text = text
-	_banner.add_theme_stylebox_override("panel", UIKit.flat_style(Color("111c37"), 22, color, 2, 16))
+	# Glossy glass in the message's colour, with a glowing edge.
+	var style := GlossStyle.make(Color("2a3a78"), Color("111c43"), 22, 16)
+	style.border_color = color
+	style.border_width = 2.5
+	style.gloss = 0.12
+	style.shadow_color = Color(color, 0.35)
+	style.shadow_size = 18.0
+	_banner.add_theme_stylebox_override("panel", style)
 	_banner.pivot_offset = _banner.size * 0.5
-	_banner.scale = Vector2(0.85, 0.85)
+	_banner.scale = Vector2(0.6, 0.6)
 	var tween := _banner.create_tween()
 	tween.tween_property(_banner, "modulate:a", 1.0, 0.12)
-	tween.parallel().tween_property(_banner, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.tween_interval(0.9)
+	tween.parallel().tween_property(_banner, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(0.78)
 	tween.tween_property(_banner, "modulate:a", 0.0, 0.25)
+	tween.parallel().tween_property(_banner, "scale", Vector2(1.08, 1.08), 0.25)
+	Fx.burst(self, _banner.position + _banner.size * 0.5, color.lightened(0.25), 10, minf(_banner.size.x * 0.25, 120.0), true)
 
 
 ## Waits using a tween owned by this screen, so nothing resumes after the screen closes.

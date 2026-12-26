@@ -38,7 +38,7 @@ func _shot(screen_id: String, out_dir: String, file_name: String = "") -> void:
 	var packed: PackedScene = load(SceneRouterScript.SCREENS[screen_id])
 	var screen := packed.instantiate()
 	get_tree().root.add_child(screen)
-	for i in 40:
+	for i in 70:
 		await get_tree().process_frame
 	var image := get_viewport().get_texture().get_image()
 	var path := out_dir.path_join(OS.get_environment("SCREENSHOT_PREFIX") + (file_name if not file_name.is_empty() else screen_id) + ".png")

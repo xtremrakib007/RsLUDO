@@ -179,11 +179,26 @@ func _hero_panel() -> Control:
 	stack.add_child(logo)
 	stack.add_child(UIKit.section_label("Roll the dice. Rule the board."))
 	(stack.get_child(stack.get_child_count() - 1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# The board art stands in slowly turning rays of light.
+	var art_box := Control.new()
+	art_box.custom_minimum_size = Vector2(0, 190)
+	art_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	art_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var glow := Fx.rays(Color(1.0, 0.88, 0.5, 0.26), 14)
+	glow.reach_factor = 1.2
+	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	art_box.add_child(glow)
 	var art := ModeArt.new(ClassicMode.ID)
-	art.custom_minimum_size = Vector2(0, 190)
-	art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stack.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	art_box.add_child(art)
+	stack.add_child(art_box)
 	stack.add_child(UIKit.title("LET THE FUN BEGIN!", 21, Color("fff1b5"), HORIZONTAL_ALIGNMENT_CENTER))
+	# Twinkles over the hero, and the board art gently breathing.
+	var sparkles := Fx.add_sparkles(panel, 12)
+	if sparkles != null:
+		# A panel lays its children over each other; keep the twinkles out of the way of taps.
+		sparkles.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	(func() -> void: Fx.breathe(art, 1.035, 3.2)).call_deferred()
 	return panel
 
 
@@ -200,7 +215,13 @@ func _style_tile(button: Button, tint: Color, radius: int) -> void:
 	for style in [normal, pressed]:
 		style.border_color = Color(1, 1, 1, 0.28)
 		style.gloss = 0.20
+		# A soft glow in the tile's own colour under it.
+		style.shadow_color = Color(tint.lightened(0.1), 0.28)
+		style.shadow_size = 12.0
 	UIKit.style_raised_button(button, normal, pressed)
+	# Every tile catches the light now and then, each at its own moment.
+	Fx.add_shine(button, radius, randf_range(5.5, 8.0), 0.22)
+	UIKit.add_press_feedback(button)
 
 
 ## A drawn GameIcon (for kinds) or a font symbol (for text such as "⚔").
@@ -256,11 +277,13 @@ func _game_tile(emoji: Variant, title_text: String, subtitle: String, tint: Colo
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 3)
 	button.add_child(stack)
-	stack.add_child(_tile_icon(emoji, 46))
+	var icon := _tile_icon(emoji, 46)
+	stack.add_child(icon)
+	# The game's icon rocks gently, inviting a tap.
+	(func() -> void: Fx.sway(icon, 6.0, 2.6 + randf() * 0.6)).call_deferred()
 	stack.add_child(UIKit.title(title_text, 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 	stack.add_child(UIKit.label(subtitle, 13, Color(1, 1, 1, 0.82), HORIZONTAL_ALIGNMENT_CENTER))
 	button.pressed.connect(_open_mode.bind(mode_id))
-	UIKit.add_press_feedback(button)
 	return button
 
 
@@ -320,8 +343,15 @@ func show_daily_bonus() -> void:
 	title.add_theme_constant_override("outline_size", 6)
 	box.add_child(title)
 	var art := CenterContainer.new()
-	art.add_child(GameIcon.new(GameIcon.Kind.GIFT, 96))
+	# The gift sits in turning rays of light, rocking as if it wants to be opened.
+	var gift_rays := Fx.rays(Color(1.0, 0.86, 0.45, 0.30), 12)
+	gift_rays.custom_minimum_size = Vector2(150, 130)
+	gift_rays.reach_factor = 0.85
+	art.add_child(gift_rays)
+	var gift := GameIcon.new(GameIcon.Kind.GIFT, 96)
+	art.add_child(gift)
 	box.add_child(art)
+	(func() -> void: Fx.sway(gift, 8.0, 1.2)).call_deferred()
 	box.add_child(UIKit.label("Day %d of your streak. Come back every day for bigger bonuses, up to %d coins on day 7." % [posmod(streak - 1, Rewards.DAILY_COINS.size()) + 1, Rewards.DAILY_COINS[-1]], 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var claim := UIKit.button("CLAIM %d COINS" % AppState.daily_bonus_preview(), UIKit.ButtonKind.PRIMARY, 62)
 	claim.name = "ClaimDaily"
