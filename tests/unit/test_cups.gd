@@ -71,7 +71,11 @@ func test_tournaments_screen_shows_live_matches_and_your_open_match() -> void:
 		{"tournament_id": "t2", "name": "Sunday Cup", "status": "REGISTRATION", "capacity": 8, "entrant_count": 1, "registered": false, "needs_approval": true, "request_status": "pending", "first_round_at": _iso_in(3600)},
 	]})
 	var live: VBoxContainer = screen.get("_live_box")
-	assert_eq(live.get_child_count(), 1, "one live match is listed")
+	var rows := 0
+	for child in live.get_children():
+		if not child.is_queued_for_deletion():
+			rows += 1
+	assert_eq(rows, 1, "one live match is listed")
 	var found_watch := false
 	for b in live.find_children("*", "Button", true, false):
 		if (b as Button).text == "WATCH":
