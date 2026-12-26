@@ -782,3 +782,55 @@ test("health names the deployed build", async () => {
   const plain = JSON.parse((await createRoutes(game, {})({ method: "GET", url: new URL("http://x/health"), ip: "1.2.3.4" })).body);
   assert.equal(plain.build, null);
 });
+
+// --- Rejoin after a dropped connection ---------------------------------------
+
+test("rejoin: an offline player's turns play quickly, never count as idle, and the seat is kept", async () => {
+  const { advance, first, other, client } = await startTimedMatch({ rollDie: () => 3, maxIdleTurns: 1, awayTurnMs: 3_000 });
+  const token = first.ws.last("WELCOME").reconnect_token;
+  first.conn.close();
+  const seen = other.ws.last("ROOM_SNAPSHOT").room.players.find((p) => p && p.player_id === first.id);
+  assert.equal(seen.connected, false, "the others see the player is offline");
+  assert.equal(seen.away_ms_left, 90_000, "and how long the seat is kept");
+  advance(3_000);
+  const auto = other.ws.last("MATCH_EVENT");
+  assert.equal(auto.auto, true, "the offline player's turn plays after a short wait, not the full timer");
+  // Rolls of 3 never leave base, so turns alternate. Many missed turns while offline.
+  for (let i = 0; i < 6; i++) {
+    const s = other.ws.last("MATCH_EVENT").room.state;
+    if (s.seats[s.turn_index] !== auto.auto_seat) await other.send({ type: "ROLL_REQUEST", action_id: actionId() });
+    advance(3_000);
+  }
+  const room = other.ws.last("MATCH_EVENT").room;
+  assert.equal(room.status, "PLAYING", "missed turns while offline do not forfeit the seat");
+  assert.ok(room.players.find((p) => p.player_id === first.id).away_ms_left < 90_000, "the countdown runs");
+  const back = await client("Alice", { reconnect_token: token });
+  assert.equal(back.ws.last("RESYNC").room.status, "PLAYING", "the player is back in the same match");
+  assert.equal(back.ws.last("RESYNC").room.players.find((p) => p.player_id === first.id).connected, true);
+});
+
+test("rejoin: back on your own turn you get the full timer again", async () => {
+  const { advance, first, other, client } = await startTimedMatch({ rollDie: () => 3, awayTurnMs: 3_000 });
+  const token = first.ws.last("WELCOME").reconnect_token;
+  first.conn.close();
+  const before = other.ws.all("MATCH_EVENT").length;
+  advance(1_000);
+  const back = await client("Alice", { reconnect_token: token });
+  assert.equal(back.ws.last("RESYNC").room.turn_ms_left, 10_000, "a fresh 10 seconds to roll");
+  advance(5_000);
+  assert.equal(other.ws.all("MATCH_EVENT").length, before, "no automatic roll while they are back in time");
+  await back.send({ type: "ROLL_REQUEST", action_id: actionId() });
+  assert.ok(!other.ws.last("MATCH_EVENT").auto, "they rolled themselves");
+});
+
+test("rejoin: an app that stops sending keep-alives counts as offline; one that never sent any does not", async () => {
+  const { advance, first, other } = await startTimedMatch({ rollDie: () => 3, silenceMs: 40_000 });
+  await first.send({ type: "PING" });
+  await other.send({ type: "ROLL_REQUEST", action_id: actionId() }); // not their turn: ignored
+  advance(39_000);
+  const player = (c) => (other.ws.last("ROOM_SNAPSHOT") || other.ws.last("MATCH_EVENT")).room.players.find((p) => p.player_id === c.id);
+  advance(2_000);
+  assert.equal(player(first).connected, false, "silent for 40 seconds after keep-alives: offline");
+  assert.equal(first.ws.readyState, 3, "the dead socket is closed");
+  assert.equal(player(other).connected, true, "a client that never pings is not judged by silence");
+});

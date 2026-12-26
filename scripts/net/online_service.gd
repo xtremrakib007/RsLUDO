@@ -95,6 +95,10 @@ var _cloud_dirty: Dictionary = {}
 var _cloud_next_ms := 0
 ## Last known: this device was in an online room (reconnect at launch to continue).
 var _was_in_room := false
+## How long the server keeps a seat for a player who lost their connection mid-match.
+var rejoin_grace_ms := 90000
+## Ticks (ms) when this device lost its connection during a match; -1 while connected.
+var _offline_since_ms := -1
 
 
 func _ready() -> void:
@@ -157,6 +161,9 @@ func _process(_delta: float) -> void:
 		_socket_active = false
 		_hello_sent = false
 		var was_connected := _connected_once
+		if was_connected and active_match and _offline_since_ms < 0:
+			# The server starts holding the seat about when it last heard from us.
+			_offline_since_ms = _last_rx_ms if _last_rx_ms > 0 else Time.get_ticks_msec()
 		_connected_once = false
 		# Keep trying while the player wants to be online: the network or the server
 		# may be back any moment, and the server keeps rooms and matches meanwhile.
@@ -206,6 +213,8 @@ func _handle(message: Dictionary) -> void:
 		return
 	if message.get("room") is Dictionary:
 		room_snapshot = message.room
+		if room_snapshot.get("rejoin_grace_ms") != null:
+			rejoin_grace_ms = int(room_snapshot.rejoin_grace_ms)
 	match kind:
 		"WELCOME":
 			player_id = str(message.get("player_id", ""))
@@ -216,6 +225,9 @@ func _handle(message: Dictionary) -> void:
 			_save_profile()
 			_connected_once = true
 			_retry_attempt = 0
+			_offline_since_ms = -1
+			if message.get("rejoin_grace_ms") != null:
+				rejoin_grace_ms = int(message.rejoin_grace_ms)
 			social_providers = message.get("social_sign_in", []) if message.get("social_sign_in") is Array else []
 			connection_changed.emit(true, "Connected to RsLUDO online.")
 			if is_social_sign_in_pending():
@@ -349,6 +361,7 @@ func reconnect_server() -> Error:
 func disconnect_server() -> void:
 	_want_connection = false
 	_retry_at_ms = -1
+	_offline_since_ms = -1
 	active_match = false
 	local_seat = -1
 	room_snapshot = {}
@@ -372,6 +385,14 @@ func is_connected_to_server() -> bool:
 ## True only after a live WebSocket connection is established.
 func is_available() -> bool:
 	return is_connected_to_server()
+
+
+## Mid-match without a connection: about how long the server still keeps this
+## player's seat (never more than it really does). -1 while connected or not in a match.
+func seat_kept_ms_left() -> int:
+	if _offline_since_ms < 0 or not active_match or is_connected_to_server():
+		return -1
+	return maxi(0, rejoin_grace_ms - (Time.get_ticks_msec() - _offline_since_ms))
 
 
 func is_connecting() -> bool:
