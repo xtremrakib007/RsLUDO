@@ -7,6 +7,10 @@ name: Deploy online server
 # the "Edit Cloudflare Workers" template (Cloudflare > My Profile > API Tokens).
 # CLOUDFLARE_ACCOUNT_ID is only needed when that token can reach more than one
 # Cloudflare account. Without the token this workflow skips the deploy and says so.
+#
+# The repository variable RSLUDO_ADMIN_EMAILS (Settings > Secrets and variables >
+# Actions > Variables) names who may set up cups in the app: the Google sign-in email
+# of each admin, comma-separated. Without it nobody sees the Admin screen.
 
 on:
   push:
@@ -33,6 +37,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RSLUDO_ADMIN_EMAILS: ${{ vars.RSLUDO_ADMIN_EMAILS }}
       SERVER_URL: https://rsludo-online.xtremrakib.workers.dev
     steps:
       - name: Check for the Cloudflare token
@@ -67,7 +72,7 @@ jobs:
         working-directory: server/cloudflare
         run: |
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
-          npx wrangler deploy --var "RSLUDO_BUILD:${GITHUB_SHA::7}"
+          npx wrangler deploy --var "RSLUDO_BUILD:${GITHUB_SHA::7}" --var "RSLUDO_ADMIN_EMAILS:${RSLUDO_ADMIN_EMAILS:-}"
       - name: Check the live server runs this commit
         if: steps.token.outputs.ready == 'true'
         run: |

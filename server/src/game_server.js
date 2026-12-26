@@ -9,6 +9,7 @@ const { AccountService } = require("./accounts");
 const { providerName } = require("./firebase");
 const { createMatchChat } = require("./chat");
 const coins = require("./coins");
+const wallet = require("./wallet");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
@@ -20,7 +21,7 @@ const RATE_WINDOWS = {
   REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
   PING: [20, 60_000],
   CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
-  INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000],
+  INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000], SPECTATE: [30, 60_000], TOURNAMENT_READY: [20, 60_000],
   DEFAULT: [40, 10_000],
 };
 const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN"]);
@@ -36,7 +37,7 @@ const ERROR_TEXT = {
   ACCOUNT_REQUIRED: "Sign in or create an account to join tournaments.",
   NOT_SIGNED_IN: "You are not signed in.",
   ALREADY_IN_ROOM: "Leave your current room first.",
-  IN_TOURNAMENT: "You are registered in a tournament. Withdraw or finish it first.",
+  IN_TOURNAMENT: "You are ready for a cup match. Play it first.",
   INVALID_ROOM_CODE: "Room codes are 8 letters or numbers.",
   ROOM_UNAVAILABLE: "That room is full, already playing, or no longer exists.",
   ROOM_NOT_FOUND: "You are not in a room.",
@@ -57,6 +58,17 @@ const ERROR_TEXT = {
   TOURNAMENT_FULL: "This tournament is full.",
   NOT_REGISTERED: "You are not registered in this tournament.",
   TOURNAMENT_NOT_FOUND: "Tournament not found.",
+  NOT_ENOUGH_COINS: "You do not have enough cup coins for the entry fee. Win online matches to earn more.",
+  NO_MATCH_OPEN: "Your cup match is not open yet. Come back at its start time.",
+  ADMIN_ONLY: "Only the game's admin can do that.",
+  INVALID_CAPACITY: "Pick 4, 8 or 16 players.",
+  INVALID_START_TIME: "Pick a sign-up closing time in the future.",
+  INVALID_ROUND_TIMES: "Give every round a start time, in order, after sign-ups close.",
+  INVALID_ENTRY_FEE: "The entry fee must be a whole number of coins.",
+  ALREADY_STARTED: "This cup has already started.",
+  NOT_ENOUGH_PLAYERS: "A cup needs at least 2 players to start.",
+  TOURNAMENT_CLOSED: "This cup is already finished or cancelled.",
+  NOT_WATCHABLE: "That match has finished or cannot be watched.",
   INVALID_NAME: "Enter a display name.",
   INVALID_SAVE: "That saved game could not be stored.",
   SAVE_TOO_LARGE: "That saved game is too large to store.",
@@ -150,6 +162,13 @@ function createGameServer(options = {}) {
   const BOT_ROLL_MS = options.botRollMs ?? [600, 1400];
   const BOT_MOVE_MS = options.botMoveMs ?? [500, 1100];
   const autoTournaments = options.autoTournaments ?? true;
+  // Cup matches: when a round opens, both players have this long to press READY.
+  // Whoever does not come loses by walkover.
+  const CHECKIN_MS = options.checkinMs ?? 5 * 60_000;
+  // Admins set up cups from the app: account ids, or emails of accounts that signed in with
+  // Google (a verified email; an email typed with a password is never trusted for this).
+  const ADMIN_ACCOUNTS = new Set((options.adminAccounts || []).map(String));
+  const ADMIN_EMAILS = new Set((options.adminEmails || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   const rateLimits = options.rateLimits ?? true;
 
   const accounts = new AccountService(store, clock, { passwordHash: options.passwordHash });
@@ -173,7 +192,7 @@ function createGameServer(options = {}) {
   // account id -> { profile, match, updated_at }: each signed-in player's saved game and stats.
   const cloud = new Map(Object.entries(store.load("cloud", {}) || {}));
   function persistCloud() { store.save("cloud", Object.fromEntries(cloud)); }
-  const tournaments = new Map(store.load("tournaments", []).map((t) => [t.id, t]));
+  const tournaments = new Map(store.load("tournaments", []).map((t) => [t.id, T.upgrade(t)]));
   let presenceTimer = null;
 
   // --- helpers -----------------------------------------------------------
@@ -208,6 +227,20 @@ function createGameServer(options = {}) {
     tokens.set(session.token_hash, session.id);
   }
   function persistTournaments() { store.save("tournaments", [...tournaments.values()]); }
+  function isAdminAccount(account) {
+    if (!account) return false;
+    return ADMIN_ACCOUNTS.has(account.id) || (!!account.firebase_uid && !!account.email && ADMIN_EMAILS.has(account.email));
+  }
+  function isAdmin(session) { return !!session.account_id && isAdminAccount(accounts.get(session.account_id)); }
+  /** The signed-in player's own account, with their cup coins and whether they run cups. */
+  function accountView(account) {
+    const view = AccountService.privateView(account);
+    if (!view) return null;
+    view.cup_coins = wallet.balance(account);
+    view.cup_points = (account.stats && account.stats.cup_points) || 0;
+    view.is_admin = isAdminAccount(account);
+    return view;
+  }
 
   // --- live state (survives restarts) -------------------------------------
   // Sessions in a room, guests' identities and every open room and match in progress
@@ -341,13 +374,27 @@ function createGameServer(options = {}) {
       tournament_id: room.tournament_id || null,
       tournament_name: room.tournament_id && tournaments.get(room.tournament_id) ? tournaments.get(room.tournament_id).name : null,
       tournament_round: room.tournament_round ?? null,
+      tournament_rounds: room.tournament_id && tournaments.get(room.tournament_id) ? tournaments.get(room.tournament_id).rounds.length : null,
+      // People watching this match live (tournament matches can be watched by anyone).
+      viewers: watchers(room).length,
     };
+  }
+  /** Connected sessions watching this room. */
+  function watchers(room) {
+    const out = [];
+    for (const p of players.values()) if (p.watching === room.id && p.connected) out.push(p);
+    return out;
   }
   function broadcast(room, message) {
     const payload = { ...message, room: snapshot(room) };
     for (const m of room.seats) if (m) {
       const p = players.get(m.id);
       if (p && p.room_id === room.id) sendTo(p, payload);
+    }
+    const viewers = watchers(room);
+    if (viewers.length) {
+      const watched = { ...payload, spectator: true };
+      for (const p of viewers) sendTo(p, watched);
     }
   }
   function sendRoom(room) { broadcast(room, { type: "ROOM_SNAPSHOT" }); schedulePresence(); }
@@ -387,6 +434,7 @@ function createGameServer(options = {}) {
     if (slot < 0 || seat === undefined) throw Error("ROOM_UNAVAILABLE");
     room.seats[slot] = { id: session.id, account_id: session.account_id, seat, ready, idle_turns: 0 };
     session.room_id = room.id;
+    session.watching = null;
     session.seat = seat;
     if (!room.host_id) room.host_id = session.id;
   }
@@ -564,7 +612,7 @@ function createGameServer(options = {}) {
   function requireCasualFree(session) {
     releaseFinishedRoom(session);
     if (session.room_id) throw Error("ALREADY_IN_ROOM");
-    if (session.account_id && [...tournaments.values()].some((t) => T.isActiveFor(t, session.account_id))) throw Error("IN_TOURNAMENT");
+    if (session.account_id && [...tournaments.values()].some((t) => T.isBusyFor(t, session.account_id))) throw Error("IN_TOURNAMENT");
   }
 
   function startMatch(room) {
@@ -645,7 +693,7 @@ function createGameServer(options = {}) {
     broadcast(room, { type: "MATCH_COMPLETED", result: publicResult(result) });
     for (const m of room.seats) if (m) {
       const p = players.get(m.id);
-      if (p && p.account_id && p.room_id === room.id) sendTo(p, { type: "ACCOUNT", account: AccountService.privateView(accounts.get(p.account_id)) });
+      if (p && p.account_id && p.room_id === room.id) sendTo(p, { type: "ACCOUNT", account: accountView(accounts.get(p.account_id)) });
     }
     persistLive(true);
     if (room.tournament_id) onTournamentMatchDone(room, result);
@@ -667,6 +715,10 @@ function createGameServer(options = {}) {
   }
 
   // --- tournaments -------------------------------------------------------
+  // Cups run on the times their admin set. When a round opens, each match waits for both
+  // players to press READY (TOURNAMENT_READY); the room opens once both are ready. A player
+  // who has not pressed READY when the check-in time runs out loses by walkover.
+  // Entry fees and prizes go through wallet.js only.
   function ensureQuickCup() {
     if (!autoTournaments) return;
     const open = [...tournaments.values()].some((t) => t.auto && t.status === "REGISTRATION");
@@ -676,21 +728,78 @@ function createGameServer(options = {}) {
     tournaments.set(t.id, t);
     persistTournaments();
   }
+  /** Room id -> how many people are watching it. */
+  function viewerCounts() {
+    const counts = new Map();
+    for (const p of players.values()) if (p.watching && p.connected) counts.set(p.watching, (counts.get(p.watching) || 0) + 1);
+    return counts;
+  }
+  function tournamentDetail(t, accountId) { return T.detail(t, accountId, viewerCounts()); }
+  /** Entrants who are online, and anyone looking at this cup's bracket. */
   function tournamentAudience(t) {
-    const out = [];
-    for (const e of t.entrants) { const p = sessionForAccount(e.account_id); if (p) out.push(p); }
-    return out;
+    const out = new Set();
+    for (const e of t.entrants) { const p = sessionForAccount(e.account_id); if (p && p.connected) out.add(p); }
+    for (const p of players.values()) if (p.connected && p.viewing_tournament === t.id) out.add(p);
+    return [...out];
   }
   function notifyTournament(t) {
-    for (const p of tournamentAudience(t)) sendTo(p, { type: "TOURNAMENT_UPDATE", tournament: T.detail(t, p.account_id) });
+    const counts = viewerCounts();
+    for (const p of tournamentAudience(t)) sendTo(p, { type: "TOURNAMENT_UPDATE", tournament: T.detail(t, p.account_id, counts) });
+  }
+  /** Tells both players that their match is open and they should press READY. */
+  function callPlayers(t, match) {
+    for (const accountId of match.players) {
+      const p = sessionForAccount(accountId);
+      if (!p) continue;
+      const opponent = match.players.find((x) => x && x !== accountId);
+      sendTo(p, {
+        type: "TOURNAMENT_CALL", tournament_id: t.id, tournament_name: t.name, round: match.round, rounds: t.rounds.length,
+        opponent_name: T.nameOf(t, opponent), checkin_deadline: new Date(match.checkin_deadline).toISOString(),
+        checkin_ms_left: Math.max(0, match.checkin_deadline - clock()),
+      });
+    }
+  }
+  /** Opens every match whose time has come, plays walkovers, and starts matches where both are ready. */
+  function tournamentTick(t, now = clock()) {
+    let changed = false;
+    for (let guard = 0; guard < 64 && t.status === "IN_PROGRESS"; guard++) {
+      const opened = T.openDue(t, now, CHECKIN_MS);
+      for (const match of opened) callPlayers(t, match);
+      const expired = T.expiredCheckins(t, now);
+      for (const match of expired) T.resolveNoShow(t, match, now);
+      if (!opened.length && !expired.length) break;
+      changed = true;
+    }
+    if (changed) {
+      persistTournaments();
+      if (t.status === "COMPLETED") finishTournament(t);
+      notifyTournament(t);
+    }
   }
   function startTournament(t) {
-    const ready = T.start(t, clock(), randomInt);
+    T.start(t, clock(), randomInt);
     persistTournaments();
-    for (const match of ready) launchTournamentMatch(t, match);
     if (t.status === "COMPLETED") finishTournament(t);
+    tournamentTick(t);
     notifyTournament(t);
     ensureQuickCup();
+  }
+  /** Cancels a cup and gives every entry fee back. */
+  function cancelTournament(t, reason, by) {
+    T.cancel(t, reason, by, clock());
+    refundAll(t);
+    persistTournaments();
+    notifyTournament(t);
+  }
+  function refundAll(t) {
+    for (const [accountId, fee] of Object.entries(t.fees || {})) wallet.refund(accounts.get(accountId), fee);
+    t.fees = {};
+    t.pool = 0;
+    accounts.saveAccounts();
+    for (const e of t.entrants) {
+      const p = sessionForAccount(e.account_id);
+      if (p && p.connected) sendTo(p, { type: "ACCOUNT", account: accountView(accounts.get(e.account_id)) });
+    }
   }
   function launchTournamentMatch(t, match) {
     const room = makeRoom(2, { tournament_id: t.id, tournament_round: match.round, tournament_match: match.index });
@@ -700,11 +809,15 @@ function createGameServer(options = {}) {
       if (session.room_id) {
         const old = rooms.get(session.room_id);
         if (old && old.status !== "PLAYING") removeFromRoom(session, old);
-        else if (old) continue; // should not happen: casual play is blocked while registered
+        else if (old) continue; // should not happen: a ready player cannot start a casual match
       }
       seatPlayer(room, session, true);
     }
-    if (room.seats.some((m) => !m)) { rooms.delete(room.id); return; }
+    if (room.seats.some((m) => !m)) {
+      for (const m of room.seats) if (m) { const p = players.get(m.id); if (p) { p.room_id = null; p.seat = null; } }
+      rooms.delete(room.id);
+      return;
+    }
     match.status = "PLAYING";
     match.room_id = room.id;
     startMatch(room);
@@ -716,28 +829,47 @@ function createGameServer(options = {}) {
     if (!t || t.status !== "IN_PROGRESS") return;
     const winnerRow = result.players.find((p) => p.place === 1);
     const winnerAccount = winnerRow && winnerRow.account_id;
-    const ready = T.recordResult(t, room.tournament_round, room.tournament_match, winnerAccount, result.status, clock());
+    T.recordResult(t, room.tournament_round, room.tournament_match, winnerAccount, result.status, clock());
     persistTournaments();
-    for (const match of ready) launchTournamentMatch(t, match);
     if (t.status === "COMPLETED") finishTournament(t);
+    tournamentTick(t);
     notifyTournament(t);
   }
+  /** Stats, cup points and prizes once the cup has a result. */
   function finishTournament(t) {
-    for (const e of t.entrants) accounts.addStats(e.account_id, { tournaments_played: 1, tournament_wins: e.account_id === t.champion ? 1 : 0 });
+    if (t.finished) return;
+    t.finished = true;
+    t.points = T.computePoints(t);
+    for (const e of t.entrants) {
+      accounts.addStats(e.account_id, { tournaments_played: 1, tournament_wins: e.account_id === t.champion ? 1 : 0, cup_points: t.points[e.account_id] || 0 });
+    }
+    if (t.champion) {
+      t.prizes = T.computePrizes(t);
+      for (const [accountId, amount] of Object.entries(t.prizes)) wallet.payout(accounts.get(accountId), amount);
+    } else if (t.pool) {
+      // Nobody came to the final: everyone gets their entry fee back.
+      refundAll(t);
+    }
     accounts.saveAccounts();
     persistTournaments();
+    for (const e of t.entrants) {
+      const p = sessionForAccount(e.account_id);
+      if (p && p.connected) sendTo(p, { type: "ACCOUNT", account: accountView(accounts.get(e.account_id)) });
+    }
   }
   function resumeTournamentsAfterRestart() {
     for (const t of tournaments.values()) {
+      if (t.status === "COMPLETED" && !t.finished) finishTournament(t);
       if (t.status !== "IN_PROGRESS") continue;
       for (const round of t.rounds) for (const match of round) if (match.status === "PLAYING") {
         const room = rooms.get(match.room_id);
         if (room && room.status === "PLAYING" && room.tournament_id === t.id) continue; // restored with the server
-        match.status = "PENDING";
+        // Both had pressed READY: their match starts again.
         match.room_id = null;
         t.audit.push({ at: clock(), action: "MATCH_RESTARTED_AFTER_SERVER_RESTART", round: match.round, index: match.index });
+        launchTournamentMatch(t, match);
       }
-      for (const match of T.pendingMatches(t)) launchTournamentMatch(t, match);
+      tournamentTick(t);
     }
     persistTournaments();
   }
@@ -779,7 +911,7 @@ function createGameServer(options = {}) {
   function sendAuth(ws, session, token) {
     ensureToken(session);
     const account = accounts.get(session.account_id);
-    send(ws, { type: "AUTH_OK", player_id: session.id, reconnect_token: session.token, session_token: token, account: AccountService.privateView(account) });
+    send(ws, { type: "AUTH_OK", player_id: session.id, reconnect_token: session.token, session_token: token, account: accountView(account) });
     afterIdentity(ws, session);
   }
   function afterIdentity(ws, session) {
@@ -797,7 +929,7 @@ function createGameServer(options = {}) {
       send(ws, { type: "RESYNC", room: snapshot(room) });
     }
     if (session.account_id) {
-      for (const t of tournaments.values()) if (T.isActiveFor(t, session.account_id)) send(ws, { type: "TOURNAMENT_UPDATE", tournament: T.detail(t, session.account_id) });
+      for (const t of tournaments.values()) if (T.isActiveFor(t, session.account_id)) send(ws, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, session.account_id) });
     }
     schedulePresence();
   }
@@ -853,7 +985,7 @@ function createGameServer(options = {}) {
     ws.player = session;
     send(ws, {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
-      account: AccountService.privateView(accounts.get(session.account_id)), auth_error: authError,
+      account: accountView(accounts.get(session.account_id)), auth_error: authError,
       in_room: !!(session.room_id && rooms.has(session.room_id)),
       turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
@@ -901,7 +1033,7 @@ function createGameServer(options = {}) {
     UNLINK_SOCIAL(ws, session) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");
       accounts.unlinkFirebase(session.account_id);
-      send(ws, { type: "ACCOUNT", account: AccountService.privateView(accounts.get(session.account_id)) });
+      send(ws, { type: "ACCOUNT", account: accountView(accounts.get(session.account_id)) });
     },
     LOGOUT(ws, session, msg) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");
@@ -920,7 +1052,7 @@ function createGameServer(options = {}) {
       if (!String(msg.display_name || "").trim()) throw Error("INVALID_NAME");
       session.name = name;
       if (session.account_id) accounts.setDisplayName(session.account_id, name);
-      send(ws, { type: "PROFILE_UPDATED", display_name: name, account: AccountService.privateView(accounts.get(session.account_id)) });
+      send(ws, { type: "PROFILE_UPDATED", display_name: name, account: accountView(accounts.get(session.account_id)) });
       const room = rooms.get(session.room_id);
       if (room) sendRoom(room); else schedulePresence();
     },
@@ -950,7 +1082,7 @@ function createGameServer(options = {}) {
       send(ws, { type: "CLOUD_SAVED", updated_at: current.updated_at, slots: CLOUD_SLOTS.filter((slot) => slot in incoming), request_id: typeof msg.request_id === "string" ? msg.request_id.slice(0, 64) : null });
     },
     ACCOUNT(ws, session) {
-      send(ws, { type: "ACCOUNT", account: AccountService.privateView(accounts.get(session.account_id)) });
+      send(ws, { type: "ACCOUNT", account: accountView(accounts.get(session.account_id)) });
     },
     ONLINE_PLAYERS(ws) { send(ws, { type: "PRESENCE", ...presenceList() }); },
     /**
@@ -1095,6 +1227,10 @@ function createGameServer(options = {}) {
     ROLL_REQUEST(ws, session, msg) { matchAction(ws, session, msg, (state) => rules.applyRoll(state, rollDie())); },
     MOVE_REQUEST(ws, session, msg) { matchAction(ws, session, msg, (state) => rules.applyMove(state, Number(msg.pawn_index))); },
     RESYNC_REQUEST(ws, session) {
+      if (!session.room_id && session.watching && rooms.has(session.watching)) {
+        send(ws, { type: "RESYNC", room: snapshot(rooms.get(session.watching)), spectator: true });
+        return;
+      }
       const room = rooms.get(session.room_id);
       if (!room) throw Error("ROOM_NOT_FOUND");
       send(ws, { type: "RESYNC", room: snapshot(room) });
@@ -1136,28 +1272,52 @@ function createGameServer(options = {}) {
 
     TOURNAMENT_LIST(ws, session) {
       ensureQuickCup();
+      const counts = viewerCounts();
       const list = [...tournaments.values()]
         .filter((t) => t.status !== "CANCELLED" || clock() - (t.completed_at || 0) < 24 * 60 * 60_000)
         .sort((a, b) => (a.status === "COMPLETED") - (b.status === "COMPLETED") || b.created_at - a.created_at)
         .slice(0, 30)
         .map((t) => T.summary(t, session.account_id));
-      send(ws, { type: "TOURNAMENT_LIST", tournaments: list });
+      // Cup matches being played right now: anyone can watch them.
+      const live = [...rooms.values()]
+        .filter((r) => r.status === "PLAYING" && r.tournament_id && tournaments.has(r.tournament_id))
+        .map((r) => {
+          const t = tournaments.get(r.tournament_id);
+          return {
+            room_id: r.id, tournament_id: t.id, tournament_name: t.name, round: r.tournament_round ?? 0, rounds: t.rounds.length,
+            players: r.seats.filter(Boolean).map((m) => { const p = players.get(m.id); return p ? p.name : "Player"; }),
+            viewers: counts.get(r.id) || 0,
+          };
+        });
+      send(ws, { type: "TOURNAMENT_LIST", tournaments: list, live, cup_coins: session.account_id ? wallet.balance(accounts.get(session.account_id)) : null, is_admin: isAdmin(session) });
     },
     TOURNAMENT_DETAIL(ws, session, msg) {
       const t = tournaments.get(String(msg.tournament_id || ""));
       if (!t) throw Error("TOURNAMENT_NOT_FOUND");
-      send(ws, { type: "TOURNAMENT_UPDATE", tournament: T.detail(t, session.account_id) });
+      // Updates to this bracket now reach this player too, until they look at another one.
+      session.viewing_tournament = t.id;
+      send(ws, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, session.account_id) });
     },
     TOURNAMENT_REGISTER(ws, session, msg) {
       if (!session.account_id) throw Error("ACCOUNT_REQUIRED");
       const t = tournaments.get(String(msg.tournament_id || ""));
       if (!t) throw Error("TOURNAMENT_NOT_FOUND");
-      releaseFinishedRoom(session);
-      if (session.room_id) throw Error("ALREADY_IN_ROOM");
-      if ([...tournaments.values()].some((other) => other !== t && T.isActiveFor(other, session.account_id))) throw Error("IN_TOURNAMENT");
+      const account = accounts.get(session.account_id);
+      if (t.status !== "REGISTRATION") throw Error("REGISTRATION_CLOSED");
+      if (T.isEntrant(t, session.account_id)) throw Error("ALREADY_REGISTERED");
+      if (t.entrants.length >= t.capacity) throw Error("TOURNAMENT_FULL");
+      if (wallet.balance(account) < (t.entry_fee || 0)) throw Error("NOT_ENOUGH_COINS");
       T.register(t, { account_id: session.account_id, display_name: session.name }, clock());
+      const paid = wallet.charge(account, t.entry_fee || 0);
+      if (paid) {
+        t.fees[session.account_id] = paid;
+        t.pool = (t.pool || 0) + paid;
+        t.audit.push({ at: clock(), action: "ENTRY_FEE", account_id: session.account_id, amount: paid, currency: wallet.CURRENCY });
+      }
+      accounts.saveAccounts();
       persistTournaments();
-      if (t.entrants.length >= t.capacity) startTournament(t);
+      send(ws, { type: "ACCOUNT", account: accountView(account) });
+      if (t.entrants.length >= t.capacity && !t.starts_at) startTournament(t);
       else notifyTournament(t);
     },
     TOURNAMENT_WITHDRAW(ws, session, msg) {
@@ -1165,9 +1325,77 @@ function createGameServer(options = {}) {
       const t = tournaments.get(String(msg.tournament_id || ""));
       if (!t) throw Error("TOURNAMENT_NOT_FOUND");
       T.withdraw(t, session.account_id, clock());
+      const fee = t.fees[session.account_id] || 0;
+      if (fee) {
+        wallet.refund(accounts.get(session.account_id), fee);
+        delete t.fees[session.account_id];
+        t.pool = Math.max(0, (t.pool || 0) - fee);
+        t.audit.push({ at: clock(), action: "ENTRY_FEE_REFUNDED", account_id: session.account_id, amount: fee, currency: wallet.CURRENCY });
+        accounts.saveAccounts();
+      }
       persistTournaments();
-      send(ws, { type: "TOURNAMENT_UPDATE", tournament: T.detail(t, session.account_id) });
+      send(ws, { type: "ACCOUNT", account: accountView(accounts.get(session.account_id)) });
+      send(ws, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, session.account_id) });
       notifyTournament(t);
+    },
+    /** READY for an open cup match. The match starts once both players are ready. */
+    TOURNAMENT_READY(ws, session, msg) {
+      if (!session.account_id) throw Error("ACCOUNT_REQUIRED");
+      const t = tournaments.get(String(msg.tournament_id || ""));
+      if (!t) throw Error("TOURNAMENT_NOT_FOUND");
+      if (!T.openMatchFor(t, session.account_id)) throw Error("NO_MATCH_OPEN");
+      releaseFinishedRoom(session);
+      const room = rooms.get(session.room_id);
+      if (room && room.status === "PLAYING") throw Error("ALREADY_IN_ROOM");
+      if (room) removeFromRoom(session, room); // a waiting casual room or search is left
+      if (session.room_id) { session.room_id = null; session.seat = null; }
+      session.watching = null;
+      const match = T.checkIn(t, session.account_id, clock());
+      if (T.bothCheckedIn(match)) launchTournamentMatch(t, match);
+      persistTournaments();
+      notifyTournament(t);
+      schedulePresence();
+    },
+    /** Cup points of every signed-in player, best first. */
+    TOURNAMENT_POINTS(ws, session) {
+      const ranked = accounts.accounts
+        .filter((a) => a.stats && a.stats.cup_points > 0)
+        .sort((a, b) => b.stats.cup_points - a.stats.cup_points || (b.stats.tournament_wins || 0) - (a.stats.tournament_wins || 0) || a.display_name.localeCompare(b.display_name));
+      const row = (a, i) => ({ rank: i + 1, player_id: a.id, display_name: a.display_name, points: a.stats.cup_points, cups: a.stats.tournament_wins || 0 });
+      const entries = ranked.slice(0, 20).map(row);
+      const meIndex = session.account_id ? ranked.findIndex((a) => a.id === session.account_id) : -1;
+      send(ws, { type: "TOURNAMENT_POINTS", entries, me: meIndex >= 0 ? row(ranked[meIndex], meIndex) : null });
+    },
+    /** Watch a cup match live. Anyone can, guests too; watchers only see the board. */
+    SPECTATE(ws, session, msg) {
+      const room = rooms.get(String(msg.room_id || ""));
+      if (!room || !room.tournament_id || room.status !== "PLAYING") throw Error("NOT_WATCHABLE");
+      releaseFinishedRoom(session);
+      if (session.room_id) throw Error("ALREADY_IN_ROOM");
+      session.watching = room.id;
+      send(ws, { type: "SPECTATING", room: snapshot(room), spectator: true });
+      sendRoom(room); // the players see the new viewer count
+    },
+    STOP_SPECTATING(ws, session) {
+      const room = rooms.get(session.watching);
+      session.watching = null;
+      send(ws, { type: "STOPPED_SPECTATING" });
+      if (room && room.status === "PLAYING") sendRoom(room);
+    },
+    ADMIN_CREATE_TOURNAMENT(ws, session, msg) {
+      if (!isAdmin(session)) throw Error("ADMIN_ONLY");
+      const t = createCup(msg, "admin:" + session.account_id);
+      send(ws, { type: "ADMIN_TOURNAMENT_CREATED", tournament: tournamentDetail(t, session.account_id) });
+    },
+    ADMIN_START_TOURNAMENT(ws, session, msg) {
+      if (!isAdmin(session)) throw Error("ADMIN_ONLY");
+      admin.startTournament(String(msg.tournament_id || ""), "admin:" + session.account_id);
+      send(ws, { type: "ADMIN_DONE", action: "start" });
+    },
+    ADMIN_CANCEL_TOURNAMENT(ws, session, msg) {
+      if (!isAdmin(session)) throw Error("ADMIN_ONLY");
+      admin.cancelTournament(String(msg.tournament_id || ""), msg.reason, "admin:" + session.account_id);
+      send(ws, { type: "ADMIN_DONE", action: "cancel" });
     },
   };
 
@@ -1181,7 +1409,7 @@ function createGameServer(options = {}) {
     const account = accounts.get(result.account_id);
     if (!account) { fail(ws, "ACCOUNT_NOT_FOUND"); return; }
     if (result.linked) {
-      send(ws, { type: "SOCIAL_LINKED", account: AccountService.privateView(account) });
+      send(ws, { type: "SOCIAL_LINKED", account: accountView(account) });
       return;
     }
     const current = bindAccount(ws, session, account);
@@ -1359,12 +1587,15 @@ function createGameServer(options = {}) {
         rooms.delete(room.id);
       }
     }
-    for (const t of tournaments.values()) {
+    for (const t of [...tournaments.values()]) {
       if (t.status === "REGISTRATION" && t.starts_at && now >= t.starts_at) {
         if (t.entrants.length >= 2) startTournament(t);
-        else { T.cancel(t, "NOT_ENOUGH_PLAYERS", "system", now); persistTournaments(); notifyTournament(t); }
+        else cancelTournament(t, "NOT_ENOUGH_PLAYERS", "system");
       }
+      if (t.status === "IN_PROGRESS") tournamentTick(t, now);
     }
+    // Watchers of a room that is gone stop watching.
+    for (const p of players.values()) if (p.watching && !rooms.has(p.watching)) p.watching = null;
     // Forget guest sessions that have been offline for a day and hold nothing.
     for (const p of [...players.values()]) {
       if (!p.connected && !p.room_id && now - p.disconnected_at > 24 * 60 * 60_000) dropSession(p);
@@ -1376,27 +1607,32 @@ function createGameServer(options = {}) {
   }
 
   // --- admin ---------------------------------------------------------------
+  // Cups are set up from the app's Admin screen (admin accounts) or the HTTP admin API.
+  function createCup(body, by) {
+    const t = T.createTournament({
+      name: body.name, capacity: body.capacity, starts_at: body.starts_at, round_times: body.round_times,
+      entry_fee: body.entry_fee, created_by: by,
+    }, clock());
+    tournaments.set(t.id, t);
+    persistTournaments();
+    return t;
+  }
   const admin = {
-    createTournament(body) {
-      const t = T.createTournament({ name: body.name, capacity: body.capacity, starts_at: body.starts_at, created_by: "admin" }, clock());
-      tournaments.set(t.id, t);
-      persistTournaments();
-      return T.detail(t, null);
-    },
+    createTournament(body) { return T.detail(createCup(body || {}, "admin"), null); },
     listTournaments() { return [...tournaments.values()].map((t) => ({ ...T.detail(t, null), audit: t.audit })); },
-    startTournament(tournamentId) {
+    startTournament(tournamentId, by = "admin") {
       const t = tournaments.get(tournamentId);
       if (!t) throw Error("TOURNAMENT_NOT_FOUND");
-      t.audit.push({ at: clock(), action: "STARTED_BY_ADMIN", by: "admin" });
+      if (t.status !== "REGISTRATION") throw Error("ALREADY_STARTED");
+      if (t.entrants.length < 2) throw Error("NOT_ENOUGH_PLAYERS");
+      t.audit.push({ at: clock(), action: "STARTED_BY_ADMIN", by });
       startTournament(t);
       return T.detail(t, null);
     },
-    cancelTournament(tournamentId, reason) {
+    cancelTournament(tournamentId, reason, by = "admin") {
       const t = tournaments.get(tournamentId);
       if (!t) throw Error("TOURNAMENT_NOT_FOUND");
-      T.cancel(t, String(reason || "CANCELLED_BY_ADMIN").slice(0, 80), "admin", clock());
-      persistTournaments();
-      notifyTournament(t);
+      cancelTournament(t, String(reason || "CANCELLED_BY_ADMIN").slice(0, 80), by);
       return T.detail(t, null);
     },
   };
@@ -1407,6 +1643,7 @@ function createGameServer(options = {}) {
       active_matches: [...rooms.values()].filter((r) => r.status === "PLAYING").length,
       connected_players: [...players.values()].filter((p) => p.connected && !p.bot).length,
       open_tournaments: [...tournaments.values()].filter((t) => t.status === "REGISTRATION" || t.status === "IN_PROGRESS").length,
+      live_cup_matches: [...rooms.values()].filter((r) => r.status === "PLAYING" && r.tournament_id).length,
     };
   }
 

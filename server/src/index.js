@@ -54,6 +54,11 @@ function boot() {
     autoTournaments: process.env.RSLUDO_AUTO_TOURNAMENTS !== "0",
     // Seconds a quick match waits before bots take its empty seats (0 turns bots off).
     botFillMs: Number(process.env.RSLUDO_BOT_SECONDS ?? 20) * 1000,
+    // Cup matches: minutes both players get to press READY before a walkover.
+    checkinMs: Number(process.env.RSLUDO_CHECKIN_MINUTES ?? 5) * 60_000,
+    // Who may set up cups in the app: Google sign-in emails and/or account ids, comma-separated.
+    adminEmails: String(process.env.RSLUDO_ADMIN_EMAILS || "").split(",").map((e) => e.trim()).filter(Boolean),
+    adminAccounts: String(process.env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
     // Only for local end-to-end tests, where every test player shares one address.
     rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
     social: createFirebaseAuth({

@@ -1,23 +1,53 @@
 "use strict";
-// Free-entry single-elimination tournaments. Pure bracket logic: no sockets,
-// no rooms. The game server creates a room for every match this returns.
+// Single-elimination tournaments. Pure bracket logic: no sockets, no rooms, no coins.
+// The game server opens a room for a match once both players have pressed READY.
+//
+// Real cups: an admin sets the entry fee, when sign-ups close (starts_at) and the start
+// time of every round (round_times). At a round's time each of its matches opens for
+// check-in: both players have a few minutes to press READY. A player who does not
+// come loses by walkover and the one who came wins; if neither comes, both are out
+// and their next opponent goes through. Cups without round times (the free Quick Cup)
+// open each match as soon as both players are known.
 const crypto = require("node:crypto");
 
 const CAPACITIES = [4, 8, 16];
 const MAX_NAME = 40;
+const MAX_ENTRY_FEE = 1_000_000;
+/** Cup points: per match won (walkovers too), for reaching the final, for winning the cup. */
+const POINTS = { match_win: 10, finalist: 20, champion: 50 };
+/** Shares of the prize pool: champion, runner-up, and each losing semi-finalist. */
+const PRIZE_SHARES = { champion: 0.6, runner_up: 0.3, semi_finalist: 0.05 };
 
 function cleanName(value, fallback) {
   const name = String(value || "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, MAX_NAME);
   return name || fallback;
 }
 
-function createTournament({ name, capacity = 4, starts_at = null, created_by = "system", auto = false }, now) {
+function parseTime(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const ms = typeof value === "number" ? value : Date.parse(value);
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+function createTournament({ name, capacity = 4, starts_at = null, round_times = null, entry_fee = 0, created_by = "system", auto = false }, now) {
   capacity = Number(capacity);
   if (!CAPACITIES.includes(capacity)) throw Error("INVALID_CAPACITY");
-  let startsAt = null;
-  if (starts_at !== null && starts_at !== undefined && starts_at !== "") {
-    startsAt = typeof starts_at === "number" ? starts_at : Date.parse(starts_at);
-    if (!Number.isFinite(startsAt) || startsAt <= now) throw Error("INVALID_START_TIME");
+  const startsAt = parseTime(starts_at);
+  if (Number.isNaN(startsAt) || (startsAt !== null && startsAt <= now)) throw Error("INVALID_START_TIME");
+  const fee = Number(entry_fee || 0);
+  if (!Number.isInteger(fee) || fee < 0 || fee > MAX_ENTRY_FEE) throw Error("INVALID_ENTRY_FEE");
+  let roundTimes = [];
+  if (Array.isArray(round_times) && round_times.length > 0) {
+    if (startsAt === null) throw Error("INVALID_ROUND_TIMES");
+    if (round_times.length !== Math.log2(capacity)) throw Error("INVALID_ROUND_TIMES");
+    roundTimes = round_times.map(parseTime);
+    let previous = startsAt - 1;
+    for (const at of roundTimes) {
+      if (!Number.isFinite(at) || at < startsAt || at <= previous) throw Error("INVALID_ROUND_TIMES");
+      previous = at;
+    }
+  } else if (round_times !== null && round_times !== undefined && !Array.isArray(round_times)) {
+    throw Error("INVALID_ROUND_TIMES");
   }
   return {
     id: crypto.randomUUID(),
@@ -30,6 +60,11 @@ function createTournament({ name, capacity = 4, starts_at = null, created_by = "
     created_by,
     created_at: now,
     starts_at: startsAt,
+    round_times: roundTimes,
+    entry_fee: fee,
+    // Entry fees actually paid, by account (refunded on withdraw or cancel).
+    fees: {},
+    pool: 0,
     started_at: null,
     completed_at: null,
     entrants: [],
@@ -37,9 +72,29 @@ function createTournament({ name, capacity = 4, starts_at = null, created_by = "
     rounds: [],
     champion: null,
     runner_up: null,
+    points: {},
+    prizes: {},
     cancel_reason: null,
     audit: [{ at: now, action: "CREATED", by: created_by }],
   };
+}
+
+/** Older saved cups (before check-in and fees) get the fields this module expects. */
+function upgrade(t) {
+  t.round_times = Array.isArray(t.round_times) ? t.round_times : [];
+  t.entry_fee = t.entry_fee || 0;
+  t.fees = t.fees || {};
+  t.pool = t.pool || 0;
+  t.points = t.points || {};
+  t.prizes = t.prizes || {};
+  for (const round of t.rounds || []) for (const m of round) {
+    if (!Array.isArray(m.decided)) m.decided = m.players.map((p) => !!p || m.status === "COMPLETED");
+    if (!Array.isArray(m.checked_in)) m.checked_in = m.status === "PLAYING" ? m.players.filter(Boolean) : [];
+    if (!Array.isArray(m.no_show)) m.no_show = [];
+    if (m.opens_at === undefined) m.opens_at = null;
+    if (m.checkin_deadline === undefined) m.checkin_deadline = null;
+  }
+  return t;
 }
 
 function isEntrant(t, accountId) { return t.entrants.some((e) => e.account_id === accountId); }
@@ -77,7 +132,14 @@ function shuffled(items, randomInt) {
   return out;
 }
 
-/** Seeds randomly and builds the bracket. Returns the matches ready to play. */
+function newMatch(round, index) {
+  return {
+    round, index, players: [null, null], decided: [false, false], status: "WAITING", winner: null, result: null,
+    room_id: null, match_id: null, opens_at: null, checkin_deadline: null, checked_in: [], no_show: [],
+  };
+}
+
+/** Seeds randomly and builds the bracket. Returns the matches whose players are known. */
 function start(t, now, randomInt = (n) => crypto.randomInt(n)) {
   if (t.status !== "REGISTRATION") throw Error("ALREADY_STARTED");
   if (t.entrants.length < 2) throw Error("NOT_ENOUGH_PLAYERS");
@@ -89,9 +151,7 @@ function start(t, now, randomInt = (n) => crypto.randomInt(n)) {
   t.rounds = [];
   for (let r = 0; r < roundCount; r++) {
     const matches = [];
-    for (let m = 0; m < size / 2 ** (r + 1); m++) {
-      matches.push({ round: r, index: m, players: [null, null], status: "WAITING", winner: null, result: null, room_id: null, match_id: null });
-    }
+    for (let m = 0; m < size / 2 ** (r + 1); m++) matches.push(newMatch(r, m));
     t.rounds.push(matches);
   }
   // Byes go to the first seeds so no match is bye-versus-bye.
@@ -101,34 +161,44 @@ function start(t, now, randomInt = (n) => crypto.randomInt(n)) {
   for (let m = 0; m < first.length; m++) {
     first[m].players[0] = seeds[next++];
     first[m].players[1] = m < byes ? null : seeds[next++];
+    first[m].decided = [true, true];
   }
   t.status = "IN_PROGRESS";
   t.started_at = now;
   t.audit.push({ at: now, action: "STARTED", seed_order: seeds });
-  for (let m = 0; m < byes; m++) {
-    const match = first[m];
-    match.status = "COMPLETED";
-    match.result = "bye";
-    match.winner = match.players[0];
-    advance(t, match, now);
-  }
-  for (const match of first) if (match.status === "WAITING" && match.players.every(Boolean)) match.status = "PENDING";
+  for (const match of first) settle(t, match, now);
   return pendingMatches(t);
 }
 
+/** A match whose two slots are decided either waits to be played, or is settled without play. */
+function settle(t, match, now) {
+  if (match.status !== "WAITING" || !match.decided.every(Boolean)) return;
+  const present = match.players.filter(Boolean);
+  if (present.length === 2) { match.status = "PENDING"; return; }
+  match.status = "COMPLETED";
+  match.winner = present[0] || null;
+  match.result = present.length ? "bye" : "no_contest";
+  advance(t, match, now);
+}
+
 function advance(t, match, now) {
+  if (t.status !== "IN_PROGRESS") return;
   const nextRound = t.rounds[match.round + 1];
   if (!nextRound) {
     t.status = "COMPLETED";
     t.completed_at = now;
     t.champion = match.winner;
-    t.runner_up = match.players.find((p) => p && p !== match.winner) || null;
+    // A finalist who never came is not the runner-up.
+    const played = ["completed", "forfeit"].includes(match.result);
+    t.runner_up = played ? match.players.find((p) => p && p !== match.winner) || null : null;
     t.audit.push({ at: now, action: "COMPLETED", champion: t.champion });
     return;
   }
   const next = nextRound[Math.floor(match.index / 2)];
-  next.players[match.index % 2] = match.winner;
-  if (next.players.every(Boolean) && next.status === "WAITING") next.status = "PENDING";
+  const slot = match.index % 2;
+  next.players[slot] = match.winner;
+  next.decided[slot] = true;
+  settle(t, next, now);
 }
 
 function findMatch(t, round, index) {
@@ -137,7 +207,7 @@ function findMatch(t, round, index) {
   return match;
 }
 
-/** Records a verified result once and advances the winner. Returns newly playable matches. */
+/** Records a verified result once and advances the winner. Returns matches waiting to be played. */
 function recordResult(t, round, index, winnerId, result, now) {
   if (t.status !== "IN_PROGRESS") throw Error("TOURNAMENT_NOT_ACTIVE");
   const match = findMatch(t, round, index);
@@ -158,6 +228,74 @@ function pendingMatches(t) {
   return out;
 }
 
+/** The start time the admin set for this round, or null (open as soon as the players are known). */
+function roundTime(t, round) {
+  const times = t.round_times || [];
+  if (!times.length || !t.rounds.length) return null;
+  // Fewer players than places: the bracket has fewer rounds, and the last times are used.
+  const at = times[times.length - t.rounds.length + round];
+  return Number.isFinite(at) ? at : null;
+}
+
+/** Opens check-in for every waiting match whose round time has come. Returns the opened matches. */
+function openDue(t, now, checkinMs) {
+  const opened = [];
+  for (const match of pendingMatches(t)) {
+    const at = roundTime(t, match.round);
+    if (at !== null && now < at) continue;
+    match.status = "CHECKIN";
+    match.opens_at = now;
+    match.checkin_deadline = now + checkinMs;
+    match.checked_in = [];
+    t.audit.push({ at: now, action: "CHECKIN_OPEN", round: match.round, index: match.index });
+    opened.push(match);
+  }
+  return opened;
+}
+
+/** The player's match that is open for check-in, or null. */
+function openMatchFor(t, accountId) {
+  if (t.status !== "IN_PROGRESS") return null;
+  for (const round of t.rounds) for (const m of round) if (m.status === "CHECKIN" && m.players.includes(accountId)) return m;
+  return null;
+}
+
+/** READY: the player is here for their match. Returns the match. */
+function checkIn(t, accountId, now) {
+  const match = openMatchFor(t, accountId);
+  if (!match) throw Error("NO_MATCH_OPEN");
+  if (!match.checked_in.includes(accountId)) {
+    match.checked_in.push(accountId);
+    t.audit.push({ at: now, action: "CHECKED_IN", round: match.round, index: match.index, account_id: accountId });
+  }
+  return match;
+}
+
+function bothCheckedIn(match) { return match.players.every((p) => p && match.checked_in.includes(p)); }
+
+/** Check-in matches whose time ran out before both players were ready. */
+function expiredCheckins(t, now) {
+  if (t.status !== "IN_PROGRESS") return [];
+  const out = [];
+  for (const round of t.rounds) for (const m of round) {
+    if (m.status === "CHECKIN" && m.checkin_deadline !== null && now >= m.checkin_deadline && !bothCheckedIn(m)) out.push(m);
+  }
+  return out;
+}
+
+/** Walkover for the player who came, or no contest when neither came. */
+function resolveNoShow(t, match, now) {
+  const came = match.players.filter((p) => p && match.checked_in.includes(p));
+  match.no_show = match.players.filter((p) => p && !came.includes(p));
+  if (came.length === 1) return recordResult(t, match.round, match.index, came[0], "walkover", now);
+  match.status = "COMPLETED";
+  match.winner = null;
+  match.result = "no_contest";
+  t.audit.push({ at: now, action: "MATCH_RESULT", round: match.round, index: match.index, winner: null, result: "no_contest" });
+  advance(t, match, now);
+  return pendingMatches(t);
+}
+
 /** True while the player still has tournament games to play (or is waiting to start). */
 function isActiveFor(t, accountId) {
   if (!isEntrant(t, accountId)) return false;
@@ -169,38 +307,125 @@ function isActiveFor(t, accountId) {
   return true;
 }
 
+/** True while the player has pressed READY and waits, or is playing a match of this cup. */
+function isBusyFor(t, accountId) {
+  if (t.status !== "IN_PROGRESS") return false;
+  for (const round of t.rounds) for (const m of round) {
+    if (m.status === "PLAYING" && m.players.includes(accountId)) return true;
+    if (m.status === "CHECKIN" && m.checked_in.includes(accountId)) return true;
+  }
+  return false;
+}
+
+/** The player's next unfinished match, or null. */
+function nextMatchFor(t, accountId) {
+  if (t.status !== "IN_PROGRESS" || !isActiveFor(t, accountId)) return null;
+  for (const round of t.rounds) for (const m of round) {
+    if (m.status !== "COMPLETED" && m.players.includes(accountId)) return m;
+  }
+  return null;
+}
+
+/** Cup points for each player: match wins (walkovers too), the final and the cup. */
+function computePoints(t) {
+  const points = {};
+  const add = (id, n) => { if (id) points[id] = (points[id] || 0) + n; };
+  for (const round of t.rounds) for (const m of round) {
+    if (m.status === "COMPLETED" && m.winner && ["completed", "forfeit", "walkover"].includes(m.result)) add(m.winner, POINTS.match_win);
+  }
+  if (t.status === "COMPLETED" && t.rounds.length) {
+    const final = t.rounds[t.rounds.length - 1][0];
+    for (const p of final.players) if (p && !final.no_show.includes(p)) add(p, POINTS.finalist);
+    add(t.champion, POINTS.champion);
+  }
+  return points;
+}
+
+/**
+ * Prize for each player from the entry fees: 60% to the champion, 30% to the runner-up,
+ * 5% to each semi-finalist who lost a played match. Shares nobody earned go to the champion.
+ * With no champion (nobody came to the final) nothing is paid; the server refunds instead.
+ */
+function computePrizes(t) {
+  const prizes = {};
+  if (t.status !== "COMPLETED" || !t.champion || !t.pool) return prizes;
+  let paid = 0;
+  const give = (id, amount) => { if (id && amount > 0) { prizes[id] = (prizes[id] || 0) + amount; paid += amount; } };
+  give(t.runner_up, Math.floor(t.pool * PRIZE_SHARES.runner_up));
+  if (t.rounds.length >= 2) {
+    for (const m of t.rounds[t.rounds.length - 2]) {
+      if (m.status !== "COMPLETED" || !["completed", "forfeit"].includes(m.result)) continue;
+      give(m.players.find((p) => p && p !== m.winner), Math.floor(t.pool * PRIZE_SHARES.semi_finalist));
+    }
+  }
+  give(t.champion, t.pool - paid);
+  return prizes;
+}
+
 function nameOf(t, accountId) {
   const entrant = t.entrants.find((e) => e.account_id === accountId);
   return entrant ? entrant.display_name : null;
 }
 
+const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISOString());
+
 function summary(t, accountId) {
+  const firstRound = t.round_times && t.round_times.length ? t.round_times[0] : null;
   return {
     tournament_id: t.id, name: t.name, mode: t.mode, status: t.status, capacity: t.capacity,
     entrant_count: t.entrants.length, auto: t.auto,
-    starts_at: t.starts_at ? new Date(t.starts_at).toISOString() : null,
+    starts_at: iso(t.starts_at),
+    first_round_at: iso(firstRound),
+    entry_fee: t.entry_fee || 0,
+    // During sign-ups: the fees paid so far. The prizes are shared out of this.
+    prize_pool: t.pool || 0,
     registered: !!accountId && isEntrant(t, accountId),
     champion_name: t.champion ? nameOf(t, t.champion) : null,
     cancel_reason: t.cancel_reason,
   };
 }
 
-/** Public view: display names only, never emails or tokens. */
-function detail(t, accountId) {
+/** Public view: display names only, never emails or tokens. `viewers` maps room id -> people watching. */
+function detail(t, accountId, viewers = new Map()) {
+  const player = (id) => (id ? { player_id: id, display_name: nameOf(t, id) } : null);
+  const mine = accountId ? nextMatchFor(t, accountId) : null;
+  const points = t.status === "COMPLETED" ? t.points : computePoints(t);
   return {
     ...summary(t, accountId),
+    round_times: (t.round_times || []).map(iso),
     entrants: t.entrants.map((e) => ({ player_id: e.account_id, display_name: e.display_name })),
     seed_order: t.seed_order.map((id) => nameOf(t, id)),
     rounds: t.rounds.map((round) => round.map((m) => ({
       round: m.round, index: m.index, status: m.status, result: m.result,
-      players: m.players.map((id) => (id ? { player_id: id, display_name: nameOf(t, id) } : null)),
+      players: m.players.map(player),
       winner_name: m.winner ? nameOf(t, m.winner) : null,
+      opens_at: iso(m.opens_at ?? roundTime(t, m.round)),
+      checkin_deadline: iso(m.checkin_deadline),
+      ready_count: m.checked_in.length,
+      no_show_names: m.no_show.map((id) => nameOf(t, id)),
+      // Anyone can watch a match while it is being played.
+      room_id: m.status === "PLAYING" ? m.room_id : null,
+      viewers: m.status === "PLAYING" && m.room_id ? viewers.get(m.room_id) || 0 : 0,
     }))),
     runner_up_name: t.runner_up ? nameOf(t, t.runner_up) : null,
+    points: Object.entries(points).map(([id, n]) => ({ display_name: nameOf(t, id), points: n, prize: (t.prizes || {})[id] || 0 }))
+      .sort((a, b) => b.points - a.points || b.prize - a.prize),
+    my_match: mine ? {
+      round: mine.round, status: mine.status,
+      opponent_name: nameOf(t, mine.players.find((p) => p && p !== accountId)) || null,
+      opens_at: iso(mine.opens_at ?? roundTime(t, mine.round)),
+      checkin_deadline: iso(mine.checkin_deadline),
+      ready: mine.checked_in.includes(accountId),
+      opponent_ready: mine.checked_in.some((p) => p !== accountId),
+      room_id: mine.status === "PLAYING" ? mine.room_id : null,
+    } : null,
+    my_points: accountId ? points[accountId] || 0 : 0,
+    my_prize: accountId ? (t.prizes || {})[accountId] || 0 : 0,
   };
 }
 
 module.exports = {
-  CAPACITIES, createTournament, register, withdraw, cancel, start, recordResult, pendingMatches,
-  isEntrant, isActiveFor, summary, detail, nameOf,
+  CAPACITIES, POINTS, PRIZE_SHARES, createTournament, upgrade, register, withdraw, cancel, start, recordResult, pendingMatches,
+  roundTime, openDue, openMatchFor, checkIn, bothCheckedIn, expiredCheckins, resolveNoShow,
+  isEntrant, isActiveFor, isBusyFor, nextMatchFor, computePoints, computePrizes, summary, detail, nameOf,
 };

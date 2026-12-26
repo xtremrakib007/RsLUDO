@@ -46,6 +46,11 @@ export class GameHub extends DurableObject {
       autoTournaments: env.RSLUDO_AUTO_TOURNAMENTS !== "0",
       // Seconds a quick match waits before bots take its empty seats (0 turns bots off).
       botFillMs: Number(env.RSLUDO_BOT_SECONDS ?? 20) * 1000,
+      // Cup matches: minutes both players get to press READY before a walkover.
+      checkinMs: Number(env.RSLUDO_CHECKIN_MINUTES ?? 5) * 60_000,
+      // Who may set up cups in the app: Google sign-in emails and/or account ids, comma-separated.
+      adminEmails: String(env.RSLUDO_ADMIN_EMAILS || "").split(",").map((e) => e.trim()).filter(Boolean),
+      adminAccounts: String(env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
       passwordHash: "pbkdf2",
       historyLimit: 5000,
       social: publicUrl ? createFirebaseAuth({
