@@ -45,6 +45,7 @@ var _room_info: Label
 var _ready_button: Button
 var _start_button: Button
 var _copy_code_button: Button
+var _share_button: Button
 var _leave_button: Button
 ## The sign-in popup shown before online play.
 var _login_layer: Control
@@ -79,6 +80,7 @@ func build() -> void:
 	OnlineService.account_changed.connect(func(_account: Dictionary) -> void: _refresh_account())
 	OnlineService.presence_changed.connect(_on_presence)
 	OnlineService.social_sign_in_changed.connect(_on_social_changed)
+	InviteLinks.code_received.connect(_on_invite_code)
 	_refresh_account()
 	_refresh_connection_ui()
 	_apply_mode_counts(OnlineService.mode_counts)
@@ -90,10 +92,14 @@ func build() -> void:
 	elif not OnlineService.server_url().is_empty() and OnlineService.ensure_connected(_name.text):
 		_status.text = "Connecting..."
 	_show_invite()
-	# New visitors who are not signed in see the sign-in popup first.
+	# New visitors who are not signed in see the sign-in popup first, unless they came
+	# from a friend's invite link: then they join as a guest straight away.
 	_build_login_popup()
-	if OnlineService.wants_sign_in_first():
+	var from_invite := not InviteLinks.pending_code.is_empty()
+	if OnlineService.wants_sign_in_first() and not from_invite:
 		show_login()
+	if from_invite:
+		_join_from_invite_link()
 
 
 ## Which games can be played with a SELECT PLAYERS choice: Team Up needs four
@@ -219,7 +225,7 @@ static func party_text(room: Dictionary, my_id: String) -> String:
 	var colours := team_colours(int(member_of(room, my_id).get("seat", 0)))
 	match state:
 		"waiting":
-			return "Your team code: %s\nSend it to your friend. They type it under JOIN A FRIEND (or tap JOIN on your invite). Then you search for opponents together." % str(room.get("code", ""))
+			return "Your team code: %s\nTap SHARE INVITE to send your friend a link that opens your team, or they type the code under JOIN A FRIEND. Then you search for opponents together." % str(room.get("code", ""))
 		"ready":
 			return "%s is your partner. You play %s.\nTap FIND OPPONENTS to play 2 vs 2 against random players." % [partner_name, colours]
 	var found := (room.get("players", []) as Array).filter(func(p: Variant) -> bool: return p != null).size()
@@ -522,11 +528,14 @@ func _room_section() -> Control:
 	_ready_button.pressed.connect(func() -> void: OnlineService.set_ready(not _my_ready))
 	_start_button = UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 56)
 	_start_button.pressed.connect(_on_start_pressed)
+	_share_button = UIKit.button("SHARE INVITE", UIKit.ButtonKind.PRIMARY, 56)
+	_share_button.name = "ShareInviteButton"
+	_share_button.pressed.connect(_share_invite)
 	_copy_code_button = UIKit.button("COPY CODE", UIKit.ButtonKind.SECONDARY, 56)
 	_copy_code_button.pressed.connect(_copy_room_code)
 	_leave_button = UIKit.button("LEAVE ROOM", UIKit.ButtonKind.GHOST, 56)
 	_leave_button.pressed.connect(OnlineService.leave_room)
-	for button in [_ready_button, _start_button, _copy_code_button, _leave_button]:
+	for button in [_ready_button, _start_button, _share_button, _copy_code_button, _leave_button]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(button)
 	box.add_child(grid)
@@ -692,6 +701,7 @@ func _on_connection_changed(connected: bool, detail: String) -> void:
 	if connected:
 		OnlineService.request_online_players()
 		_status.text = "Connected. Pick players and a game, then tap NEXT."
+		_join_from_invite_link()
 	else:
 		_set_room_visible(false)
 
@@ -828,6 +838,7 @@ func _show_room(room: Dictionary) -> void:
 	_start_button.disabled = not _is_host or not all_ready or not lobby
 	_start_button.text = "START MATCH" if _is_host else "HOST STARTS"
 	_copy_code_button.disabled = _active_room_code.is_empty()
+	_share_button.disabled = not can_share_invite(room, OnlineService.player_id)
 	if lobby:
 		_status.text = "Share the room code or invite a player below." if _room_has_space else ("Everyone is here. Start when all are ready." if _is_host else "Waiting for the host to start.")
 	_render_players(OnlineService.online_players)
@@ -845,6 +856,7 @@ func _show_party(room: Dictionary) -> void:
 	_start_button.text = "STOP SEARCH" if _party == "searching" else "FIND OPPONENTS"
 	_start_button.disabled = _party == "waiting"
 	_copy_code_button.disabled = _party != "waiting"
+	_share_button.disabled = not can_share_invite(room, OnlineService.player_id)
 	_leave_button.text = "LEAVE TEAM"
 	match _party:
 		"waiting":
@@ -861,6 +873,63 @@ func _copy_room_code() -> void:
 		return
 	DisplayServer.clipboard_set(_active_room_code)
 	show_toast("Team code copied. Send it to your partner." if _party == "waiting" else "Room code copied. Send it to your friend.")
+
+
+## An invite link is worth sharing while a friend can still join: a Team Up party
+## waiting for its partner, or a friends' room in the lobby with a free seat.
+static func can_share_invite(room: Dictionary, my_id: String) -> bool:
+	if str(room.get("code", "")).is_empty() or str(room.get("status", "")) != "LOBBY" or room.get("tournament_id") != null:
+		return false
+	var state := party_state(room, my_id)
+	if not state.is_empty():
+		return state == "waiting"
+	if bool(room.get("quick", false)):
+		return false
+	var seats: Array = room.get("players", [])
+	return seats.any(func(p: Variant) -> bool: return p == null)
+
+
+## The invite text for this room, with its link.
+func invite_message() -> String:
+	var link := InviteLink.link_for(_active_room_code, InviteLink.base_url())
+	return InviteLink.message_for(_active_room_code, link, _party == "waiting")
+
+
+## SHARE INVITE: the phone's share sheet (or WhatsApp), with a link that opens this room.
+func _share_invite() -> void:
+	if _active_room_code.is_empty():
+		return
+	match InviteLink.share(invite_message()):
+		"sheet":
+			show_toast("Invite ready to send. It is copied too.")
+		"whatsapp":
+			show_toast("Opening WhatsApp. The invite is copied too.")
+		_:
+			show_toast("Invite link copied. Paste it in WhatsApp or any chat.")
+
+
+func _on_invite_code(_code_text: String) -> void:
+	_join_from_invite_link()
+
+
+## Joins the room from an invite link once connected to the server.
+func _join_from_invite_link() -> void:
+	var code := InviteLinks.pending_code
+	if code.is_empty():
+		return
+	_code.text = code
+	hide_login()
+	if not OnlineService.is_connected_to_server():
+		if OnlineService.ensure_connected(_name.text):
+			_status.text = "Connecting to join your friend's room %s..." % code
+		else:
+			_status.text = "Connect to the online server, then tap JOIN to enter room %s." % code
+		return
+	InviteLinks.take_pending()
+	if code == _active_room_code:
+		return
+	OnlineService.join_room(code)
+	_status.text = "Joining your friend's room %s..." % code
 
 
 ## The room card replaces the picker while you wait in a room or search.

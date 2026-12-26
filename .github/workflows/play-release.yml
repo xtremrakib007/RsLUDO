@@ -138,6 +138,13 @@ jobs:
           RSLUDO_SERVER_URL: ${{ vars.RSLUDO_SERVER_URL }}
         run: tools/set_server_url.sh project.godot
 
+      # The plugin adds the invite link (rsludo://join/<code>) to the app's manifest.
+      # Godot applies manifest plugins only to Gradle builds, and refuses other
+      # Android exports while one is on, so it is turned on here and not in project.godot.
+      - name: Turn on the invite link plugin
+        if: steps.secrets.outputs.has_key == 'true'
+        run: printf '\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/rsludo_links/plugin.cfg")\n' >> project.godot
+
       - name: Import project
         if: steps.secrets.outputs.has_key == 'true'
         run: timeout 300 /tmp/godot/godot --headless --path . --import
@@ -157,6 +164,17 @@ jobs:
           timeout 1500 /tmp/godot/godot --headless --path . --export-release "Android Release" build/RSLudo-release.aab 2>&1 | tee export.log
           test -s build/RSLudo-release.aab || { echo "AAB was not created"; exit 1; }
           ls -la build/
+
+      - name: Check the app opens invite links
+        if: steps.secrets.outputs.has_key == 'true'
+        run: |
+          found=$(grep -rl --include=AndroidManifest.xml 'android:scheme="rsludo"' android/build/build/intermediates 2>/dev/null | head -n 1)
+          if [ -z "$found" ]; then
+            echo "The invite link intent filter is missing from the app's manifest."
+            exit 1
+          fi
+          echo "Invite link intent filter found in $found"
+          grep -n -B4 -A1 'android:scheme="rsludo"' "$found"
 
       - name: Remove the upload key from the runner
         if: always()

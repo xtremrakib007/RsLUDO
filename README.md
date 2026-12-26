@@ -44,6 +44,15 @@ Every change merged into `main` is published to GitHub Pages (`.github/workflows
 
 The installed app keeps the game files, so offline matches start without a connection; online play needs one. The settings are in the `Web` preset of `export_presets.cfg` (home-screen icons in `assets/pwa/`, made from `icon.svg` with square corners), and the web CI job fails if the build stops being installable.
 
+## Invite links
+
+In a private room or a Team Up party that is waiting for a friend, **SHARE INVITE** sends a link like `https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34` (code in `scripts/net/invite_link.gd`):
+
+- **Sharing:** the Android app and phone browsers open the phone's share sheet; where there is none, WhatsApp opens with the invite typed in. The invite is always copied as well, and it includes the code for typing by hand.
+- **Opening:** the link opens the web game straight into the room, joining as a guest if needed. In Chrome on Android, the page first offers **Open in the app**, which opens the room in the RS Ludo app (`rsludo://join/<code>`) or carries on in the browser when the app is not installed.
+- **App side:** `addons/rsludo_links` adds the `rsludo://join` intent filter to the app's manifest. Godot only does this in Gradle builds, so the Play Store build (`play-release.yml` turns the plugin on and checks the manifest) opens links and the debug APK does not.
+- The link's address comes from the page the web game runs on, or from the `rsludo/online/invite_url` project setting in the app.
+
 ## Screenshots
 
 The `Screenshots for review` CI job renders the main screens with `tools/screenshots.tscn` and puts them on the `ci-screenshots` branch.
