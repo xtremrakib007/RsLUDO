@@ -33,6 +33,8 @@ var _timer_label: Label
 ## Countdown ring around the dice (online only).
 var _timer_ring: Control
 var _connection_note := ""
+## Online: seats whose player lost their connection -> ticks (ms) when their held seat runs out.
+var _away: Dictionary = {}
 ## Online only: chat, emoji reactions and voice chat with the other players.
 var chat: MatchChat
 
@@ -49,6 +51,7 @@ func build() -> void:
 	AppState.resume_match = {}
 	if _online:
 		_apply_room(OnlineService.room_snapshot)
+		_update_away(OnlineService.room_snapshot, Time.get_ticks_msec(), false)
 		OnlineService.message_received.connect(_on_online_message)
 		OnlineService.connection_changed.connect(_on_online_connection)
 	_rng.randomize()
@@ -389,6 +392,10 @@ func _on_online_connection(connected: bool, detail: String) -> void:
 func _on_online_message(message: Dictionary) -> void:
 	if not _online: return
 	var kind := str(message.get("type", ""))
+	if message.get("room") is Dictionary:
+		_update_away(message.room, Time.get_ticks_msec(), true)
+		if kind == "ROOM_SNAPSHOT" and not _draining:
+			_refresh_deadline(message.room)
 	if kind == "ERROR":
 		if chat != null and chat.handles_error(message):
 			return
@@ -478,6 +485,60 @@ func _play_online_events(items: Array) -> void:
 		await _wait(0.9)
 
 
+## Tracks who lost their connection, from the players in a server room, and says
+## when someone drops or comes back.
+func _update_away(room: Dictionary, received_ms: int, announce: bool) -> void:
+	var players: Array = room.get("players", []) if room.get("players") is Array else []
+	if str(room.get("status", "")) != "PLAYING":
+		_away.clear()
+		return
+	for data in players:
+		if not data is Dictionary:
+			continue
+		var seat := int(data.get("seat", -1))
+		if seat < 0 or seat == OnlineService.local_seat:
+			continue
+		var away := not bool(data.get("connected", true)) and not bool(data.get("forfeited", false)) and data.get("away_ms_left") != null
+		if away:
+			if announce and not _away.has(seat):
+				show_toast("%s lost connection. Their seat is kept for %ds." % [_name(seat), int(ceil(int(data.away_ms_left) / 1000.0))])
+			_away[seat] = received_ms + int(data.away_ms_left)
+		elif _away.has(seat):
+			_away.erase(seat)
+			if _status_labels.has(seat):
+				(_status_labels[seat] as Label).text = _status_text(seat)
+			if announce and not bool(data.get("forfeited", false)):
+				show_toast("%s is back." % _name(seat))
+
+
+## A room update for the step already on the board: keep the countdown in step with the
+## server (it shortens the turn of a player who just lost their connection).
+func _refresh_deadline(room: Dictionary) -> void:
+	var state: Dictionary = room.get("state", {}) if room.get("state") is Dictionary else {}
+	if int(state.get("sequence", -1)) != _last_sequence or room.get("turn_ms_left") == null:
+		return
+	_turn_deadline_ms = Time.get_ticks_msec() + int(room.turn_ms_left)
+
+
+## Seconds a player who lost their connection still has to come back (0 when none).
+func away_seconds_left(seat: int) -> int:
+	if not _away.has(seat):
+		return 0
+	return int(ceil(maxi(0, int(_away[seat]) - Time.get_ticks_msec()) / 1000.0))
+
+
+func _status_text(seat: int) -> String:
+	var place := _finish_place(seat)
+	return ("%s place" % place_name(place)) if place > 0 else _panel_status(seat)
+
+
+## Your own line while the connection is down mid-match.
+static func offline_text(ms_left: int) -> String:
+	if ms_left <= 0:
+		return "Connection lost. Still trying to reconnect..."
+	return "Connection lost. Reconnecting... your seat is kept for %ds" % int(ceil(ms_left / 1000.0))
+
+
 ## Says who ran out of time when the server rolled or moved for them.
 func _show_timeout_banner(seat: int, step: String) -> void:
 	if seat < 0:
@@ -518,12 +579,21 @@ func _process(delta: float) -> void:
 		# Hidden while the dice or pawns are still animating the last action.
 		_timer_ring.call("set_time", shown if not _draining else 0, _turn_step_ms if shown >= 0 and not _draining else 0)
 	var line := ""
-	if not _connection_note.is_empty():
+	var kept := OnlineService.seat_kept_ms_left()
+	if kept >= 0:
+		line = offline_text(kept)
+	elif not _connection_note.is_empty():
 		line = _connection_note
 	elif shown >= 0:
 		var seconds := int(ceil(shown / 1000.0))
 		var seat := local_match.state.current_seat()
-		line = countdown_text(seat == OnlineService.local_seat, local_match.state.phase == MatchState.Phase.AWAITING_MOVE, seconds, _name(seat))
+		if _away.has(seat):
+			line = "%s lost connection - their turn plays by itself" % _name(seat)
+		else:
+			line = countdown_text(seat == OnlineService.local_seat, local_match.state.phase == MatchState.Phase.AWAITING_MOVE, seconds, _name(seat))
+	for seat in _away:
+		if _status_labels.has(seat):
+			(_status_labels[seat] as Label).text = _status_text(seat)
 	_timer_label.text = line
 	if _menu_timer_label != null:
 		_menu_timer_label.text = line
@@ -585,6 +655,8 @@ func _local_finish_place() -> int:
 func _panel_status(seat: int) -> String:
 	if _online and seat in _forfeited:
 		return "Left the match"
+	if _online and _away.has(seat):
+		return "Reconnecting... %ds" % away_seconds_left(seat)
 	var home := "Home %d/%d" % [local_match.state.pawns_finished(seat), local_match.state.pawns_in_play]
 	if _config.team_mode:
 		var team := "A" if _config.team_for_seat(seat) == 0 else "B"

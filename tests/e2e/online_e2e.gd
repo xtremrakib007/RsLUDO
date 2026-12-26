@@ -244,8 +244,18 @@ func _friends_room() -> void:
 	await _play([host, friend], 12)
 	var welcomes := _count(friend, "WELCOME")
 	friend.call("_drop_socket")
+	_check(await _wait(func() -> bool: return friend.seat_kept_ms_left() > 0, "the friend's app to say the seat is kept"), "the dropped player sees how long the seat is kept")
 	if not await _wait(func() -> bool: return _count(friend, "WELCOME") > welcomes and friend.is_connected_to_server(), "the friend to reconnect by itself"):
 		return
+	_check(friend.seat_kept_ms_left() == -1, "back online: no countdown")
+	var saw_away := false
+	for m in _inbox[host]:
+		if str(m.get("type", "")) != "ROOM_SNAPSHOT" or not m.get("room") is Dictionary:
+			continue
+		for p in m.room.get("players", []):
+			if p is Dictionary and str(p.get("player_id", "")) == friend.player_id and not bool(p.get("connected", true)) and int(p.get("away_ms_left", 0)) > 0:
+				saw_away = true
+	_check(saw_away, "the host saw the friend reconnecting, with the time their seat is kept")
 	await _wait(func() -> bool: return _count(friend, "RESYNC") > 0 and str(friend.room_snapshot.get("status", "")) in ["PLAYING", "COMPLETED"], "the friend's match to come back")
 	_check(friend.active_match or str(friend.room_snapshot.get("status", "")) == "COMPLETED", "the friend is back in the match")
 	_check(await _play([host, friend]), "the friends' match finishes after the reconnect")

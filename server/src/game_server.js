@@ -122,7 +122,14 @@ function createGameServer(options = {}) {
   // out the server rolls or moves for the player, so an online match never stalls.
   const ROLL_MS = options.rollTimeoutMs ?? options.turnTimeoutMs ?? DEFAULT_ROLL_MS;
   const MOVE_MS = options.moveTimeoutMs ?? options.turnTimeoutMs ?? DEFAULT_MOVE_MS;
+  // Rejoin after a dropped connection: a player who goes offline mid-match keeps their
+  // seat this long. Meanwhile their turns play automatically after AWAY_TURN_MS, so the
+  // others are not kept waiting, and those turns never count toward the idle forfeit.
   const RECONNECT_MS = options.reconnectMs ?? 90_000;
+  const AWAY_TURN_MS = options.awayTurnMs ?? 3_000;
+  // An app that sends keep-alives and then goes silent this long has lost its connection,
+  // even if the socket still looks open (phones often drop without closing it).
+  const SILENCE_MS = options.silenceMs ?? 40_000;
   // Missed rolls in a row before an idle player forfeits their seat.
   const MAX_IDLE_TURNS = options.maxIdleTurns ?? 5;
   // Extra time for the apps to play the animations of the last action, so the
@@ -221,7 +228,7 @@ function createGameServer(options = {}) {
       if (room.status === "PLAYING") {
         if (!room.state) continue;
         // Everyone gets a fresh turn timer and the full reconnect grace after downtime.
-        setTurnDeadline(room, [], now);
+        setTurnDeadline(room, [], now, true);
         for (const m of room.seats) if (m) m.absent_since = now;
       }
       rooms.set(room.id, room);
@@ -277,7 +284,17 @@ function createGameServer(options = {}) {
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    return { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !!(p && p.connected && p.room_id === room.id), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party };
+    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party };
+    // Mid-match: how long a player who lost their connection still has to come back.
+    if (room.status === "PLAYING" && !view.connected && !seatOut && m.absent_since != null) {
+      view.away_ms_left = Math.max(0, RECONNECT_MS - (clock() - m.absent_since));
+    }
+    return view;
+  }
+  /** True when the seat's player is not connected to this room right now. */
+  function isAway(room, m) {
+    const p = players.get(m.id);
+    return !(p && p.connected && p.room_id === room.id);
   }
   function snapshot(room) {
     const now = clock();
@@ -296,6 +313,7 @@ function createGameServer(options = {}) {
       turn_timeout_ms: room.state ? phaseMs(room.state) : ROLL_MS,
       roll_timeout_ms: ROLL_MS,
       move_timeout_ms: MOVE_MS,
+      rejoin_grace_ms: RECONNECT_MS,
       tournament_id: room.tournament_id || null,
       tournament_name: room.tournament_id && tournaments.get(room.tournament_id) ? tournaments.get(room.tournament_id).name : null,
       tournament_round: room.tournament_round ?? null,
@@ -313,8 +331,22 @@ function createGameServer(options = {}) {
   /** Time allowed for the step the match waits on: rolling, or choosing a pawn. */
   function phaseMs(state) { return state && state.phase === 1 ? MOVE_MS : ROLL_MS; }
   /** Starts the countdown for the current step, after the apps have shown `events`. */
-  function setTurnDeadline(room, events, now = clock()) {
-    room.turn_deadline = now + phaseMs(room.state) + (ANIMATION_GRACE ? animationMs(events) : 0);
+  function setTurnDeadline(room, events, now = clock(), fullTime = false) {
+    room.turn_deadline = now + turnMs(room, fullTime) + (ANIMATION_GRACE ? animationMs(events) : 0);
+  }
+  /** Time for the current step: the full timer, or a short one when that player is offline. */
+  function turnMs(room, fullTime = false) {
+    if (!fullTime && room.state && room.state.phase !== 2) {
+      const seat = rules.currentSeat(room.state);
+      const member = room.seats.find((m) => m && m.seat === seat);
+      if (member && isAway(room, member)) return Math.min(AWAY_TURN_MS, phaseMs(room.state));
+    }
+    return phaseMs(room.state);
+  }
+  function currentMember(room) {
+    if (!room.state) return null;
+    const seat = rules.currentSeat(room.state);
+    return room.seats.find((m) => m && m.seat === seat) || null;
   }
 
   function makeRoom(count, extra = {}) {
@@ -644,7 +676,13 @@ function createGameServer(options = {}) {
     const room = rooms.get(session.room_id);
     if (room) {
       const m = findMember(room, session.id);
-      if (m) m.absent_since = null;
+      if (m) {
+        m.absent_since = null;
+        // Back on their own turn: a fresh full timer, so they can take it themselves.
+        if (room.status === "PLAYING" && room.state.phase !== 2 && currentMember(room) === m) {
+          room.turn_deadline = Math.max(room.turn_deadline || 0, clock() + phaseMs(room.state));
+        }
+      }
       sendRoom(room);
       send(ws, { type: "RESYNC", room: snapshot(room) });
     }
@@ -707,7 +745,7 @@ function createGameServer(options = {}) {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: AccountService.privateView(accounts.get(session.account_id)), auth_error: authError,
       in_room: !!(session.room_id && rooms.has(session.room_id)),
-      turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
+      turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
     afterIdentity(ws, session);
   }
@@ -1092,32 +1130,55 @@ function createGameServer(options = {}) {
   // --- connection lifecycle ---------------------------------------------
   function connect(ws, ip) {
     ws.clientIp = ip || "unknown";
+    ws.lastRx = clock();
     return {
       message(raw) {
+        ws.lastRx = clock();
         let parsed;
         try { parsed = JSON.parse(String(raw)); } catch (_) { return fail(ws, "BAD_JSON"); }
+        if (parsed && parsed.type === "PING") ws.sendsPings = true;
         return handle(ws, parsed);
       },
       close() {
         const p = ws.player;
         if (!p || p.ws !== ws) return;
-        p.connected = false;
-        p.disconnected_at = clock();
-        if (p.room_id) chat.playerGone(p, p.room_id);
-        const room = rooms.get(p.room_id);
-        if (room) {
-          const m = findMember(room, p.id);
-          if (m && room.status === "PLAYING") m.absent_since = clock();
-          sendRoom(room);
-        }
-        schedulePresence();
+        playerGone(p);
       },
     };
+  }
+
+  /** A player's connection ended (closed, or silent too long): their seat is held for them. */
+  function playerGone(p) {
+    const now = clock();
+    p.connected = false;
+    p.ws = null;
+    p.disconnected_at = now;
+    if (p.room_id) chat.playerGone(p, p.room_id);
+    const room = rooms.get(p.room_id);
+    if (room) {
+      const m = findMember(room, p.id);
+      if (m && room.status === "PLAYING") {
+        if (m.absent_since == null) m.absent_since = now;
+        // Their turn now: it plays itself shortly instead of making everyone wait it out.
+        if (room.state.phase !== 2 && currentMember(room) === m && room.turn_deadline) {
+          room.turn_deadline = Math.min(room.turn_deadline, now + Math.min(AWAY_TURN_MS, phaseMs(room.state)));
+        }
+      }
+      sendRoom(room);
+    }
+    schedulePresence();
   }
 
   /** Turn timers, disconnect forfeits, scheduled tournaments and cleanup. Call about once a second. */
   function tick() {
     const now = clock();
+    // Apps that send keep-alives and then fall silent lost their network without closing.
+    for (const p of [...players.values()]) {
+      const ws = p.ws;
+      if (!p.connected || !ws || !ws.sendsPings || now - (ws.lastRx ?? now) < SILENCE_MS) continue;
+      playerGone(p);
+      try { if (typeof ws.terminate === "function") ws.terminate(); else ws.close(1001, "No keep-alive"); } catch (_) { /* already gone */ }
+    }
     for (const room of [...rooms.values()]) {
       if (room.status === "PLAYING") {
         // Players gone longer than the reconnect grace forfeit their seat.
@@ -1135,7 +1196,8 @@ function createGameServer(options = {}) {
           const seat = rules.currentSeat(room.state);
           const member = room.seats.find((m) => m && m.seat === seat);
           const missedRoll = room.state.phase === 0;
-          if (missedRoll) member.idle_turns = (member.idle_turns || 0) + 1;
+          // A player who lost their connection is covered by the rejoin grace instead.
+          if (missedRoll && !isAway(room, member)) member.idle_turns = (member.idle_turns || 0) + 1;
           if (missedRoll && member.idle_turns > MAX_IDLE_TURNS) forfeitSeat(room, member, "idle");
           else applyEvents(room, rules.autoAction(room.state, rollDie), { auto: true, auto_seat: seat, auto_step: missedRoll ? "roll" : "move" });
         }
