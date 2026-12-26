@@ -38,6 +38,12 @@ func _finish() -> void:
 	# The page reloaded (or the app was closed) mid-game: go straight back to the match.
 	if AppState.resume_interrupted_match():
 		return
+	# Opened from a friend's invite link: straight to their room, as a guest if new.
+	if not InviteLinks.pending_code.is_empty():
+		if not AppState.has_profile():
+			AppState.create_guest_profile()
+		SceneRouter.goto("online")
+		return
 	SceneRouter.goto("home" if AppState.has_profile() else "welcome")
 
 

@@ -26,6 +26,7 @@ SceneRouter="*res://scripts/autoload/scene_router.gd"
 UiTheme="*res://scripts/autoload/ui_theme.gd"
 AudioManager="*res://scripts/autoload/audio_manager.gd"
 OnlineService="*res://scripts/net/online_service.gd"
+InviteLinks="*res://scripts/autoload/invite_links.gd"
 
 [display]
 
@@ -55,3 +56,4 @@ environment/defaults/default_clear_color=Color(0.051, 0.075, 0.2, 1)
 [rsludo]
 
 online/server_url="wss://rsludo-online.xtremrakib.workers.dev"
+online/invite_url="https://xtremrakib007.github.io/RsLUDO/"
