@@ -279,7 +279,7 @@ func _render_list(items: Array) -> void:
 			_list_box.add_child(_tournament_card(t))
 
 
-## "Prizes: winner 500, runner-up 200 coins" from the coins the admin set, or "".
+## "Prizes in coins: winner 500, runner-up 200" from the coins the admin set, or "".
 static func prizes_text(prizes: Variant) -> String:
 	if not prizes is Dictionary:
 		return ""
@@ -289,10 +289,10 @@ static func prizes_text(prizes: Variant) -> String:
 	if int(prizes.get("runner_up", 0)) > 0:
 		parts.append("runner-up %d" % int(prizes.runner_up))
 	if int(prizes.get("semi_finalist", 0)) > 0:
-		parts.append("semi-finalists %d each" % int(prizes.semi_finalist))
+		parts.append("each semi-finalist %d" % int(prizes.semi_finalist))
 	if parts.is_empty():
 		return ""
-	return "Prizes: %s coins" % ", ".join(parts)
+	return "Prizes in coins: %s" % ", ".join(parts)
 
 
 func _tournament_card(t: Dictionary) -> Control:

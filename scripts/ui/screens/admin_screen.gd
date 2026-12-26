@@ -240,7 +240,8 @@ func _cup_card(t: Dictionary) -> Control:
 	var cup_name := str(t.get("name", "Cup"))
 	var status := str(t.get("status", ""))
 	box.add_child(UIKit.title(cup_name, 20))
-	var info := "%s  •  %d/%d players" % [status.replace("_", " ").to_lower(), int(t.get("entrant_count", 0)), int(t.get("capacity", 0))]
+	var status_names := {"REGISTRATION": "Sign-ups open", "IN_PROGRESS": "In progress", "COMPLETED": "Finished", "CANCELLED": "Cancelled"}
+	var info := "%s  •  %d/%d players" % [status_names.get(status, status), int(t.get("entrant_count", 0)), int(t.get("capacity", 0))]
 	if t.get("starts_at") != null:
 		info += "  •  sign-ups close %s" % local_text(int(Time.get_unix_time_from_datetime_string(str(t.starts_at).split(".")[0].replace("Z", ""))))
 	box.add_child(UIKit.label(info, 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))

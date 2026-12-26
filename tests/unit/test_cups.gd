@@ -18,7 +18,7 @@ func test_admin_screen_is_registered() -> void:
 
 
 func test_cup_texts() -> void:
-	assert_eq(TournamentsScreen.prizes_text({"champion": 500, "runner_up": 200, "semi_finalist": 50}), "Prizes: winner 500, runner-up 200, semi-finalists 50 each coins", "prize line")
+	assert_eq(TournamentsScreen.prizes_text({"champion": 500, "runner_up": 200, "semi_finalist": 50}), "Prizes in coins: winner 500, runner-up 200, each semi-finalist 50", "prize line")
 	assert_eq(TournamentsScreen.prizes_text({"champion": 0, "runner_up": 0, "semi_finalist": 0}), "", "no prizes, no line")
 	assert_eq(TournamentsScreen.join_button_text(true, false, false), "ASK TO JOIN", "cups the admin approves")
 	assert_eq(TournamentsScreen.join_button_text(false, false, false), "JOIN", "open cups")
@@ -132,3 +132,34 @@ func test_watched_messages_never_touch_your_own_room() -> void:
 	assert_eq(str(OnlineService.room_snapshot.get("room_id", "")), "mine", "a watcher message is ignored when not watching")
 	OnlineService.room_snapshot = saved_room
 	OnlineService.watching = saved_watch
+
+
+func test_watching_shows_the_board_without_dice_chat_or_seat() -> void:
+	AppState.match_config = MatchConfig.create(ClassicMode.ID, 2)
+	var seats: Array = MatchConfig.seats_for_count(2)
+	var progress := {}
+	for seat in seats:
+		progress[str(seat)] = [-1, -1, -1, -1]
+	OnlineService.active_match = true
+	OnlineService.watching = true
+	OnlineService.local_seat = -1
+	OnlineService.room_snapshot = {
+		"status": "PLAYING", "player_count": 2, "turn_ms_left": 10000, "turn_timeout_ms": 10000, "viewers": 3, "tournament_name": "Friday Cup",
+		"players": [{"seat": int(seats[0]), "player_id": "a", "display_name": "Ann", "connected": true}, {"seat": int(seats[1]), "player_id": "b", "display_name": "Ben", "connected": true}],
+		"state": {"seats": seats, "progress": progress, "turn_index": 0, "phase": 0, "last_roll": 0, "consecutive_sixes": 0, "finish_order": [], "forfeited": [], "sequence": 0},
+	}
+	var screen: Node = load(SceneRouterScript.SCREENS["game"]).instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	await tree.process_frame
+	assert_true(screen.get("chat") == null, "watchers get no chat")
+	assert_eq((screen.get("_hint_label") as Label).text, "Watching live: Ann's turn to roll", "the hint says whose turn it is")
+	assert_true((screen.get("_timer_label") as Label).text.contains("3 people watching"), "the viewer count shows")
+	screen.call("_on_dice_pressed")
+	assert_false(bool(screen.get("_busy")), "a watcher's tap on the dice does nothing")
+	screen.queue_free()
+	await tree.process_frame
+	OnlineService.active_match = false
+	OnlineService.watching = false
+	OnlineService.room_snapshot = {}
+	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
