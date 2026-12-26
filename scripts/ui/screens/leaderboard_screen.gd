@@ -157,7 +157,7 @@ func _render_entries(entries: Array) -> void:
 ## One player's line: place, name, wins and coins won online.
 static func entry_row(e: Dictionary, mine: bool) -> Control:
 	var panel := PanelContainer.new()
-	panel.name = "Entry"
+	panel.name = "Entry%d" % int(e.get("rank", 0))
 	var bg := Color(Palette.ACCENT, 0.16) if mine else Color(1, 1, 1, 0.04)
 	panel.add_theme_stylebox_override("panel", UIKit.flat_style(bg, 14, Color(Palette.ACCENT, 0.7) if mine else Color(0, 0, 0, 0), 2 if mine else 0, 10))
 	var row := HBoxContainer.new()
