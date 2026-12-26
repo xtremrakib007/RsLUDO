@@ -6,7 +6,8 @@ extends Node
 ##
 ## Covers random matchmaking (2 and 4 players), Quick mode, a friends' room joined by code,
 ## Team Up with a friend (party code, search together against random players),
-## an invite, a dropped connection that comes back mid-match, and plays matches
+## an invite, a dropped connection that comes back mid-match, a lone search that
+## bots fill after 20 seconds (then played to the end against the bot), and plays matches
 ## to the end. Exits 0 when everything passed, 1 otherwise. Needs a server started
 ## with RSLUDO_RATE_LIMITS=0, since every test player shares one address.
 
@@ -33,6 +34,7 @@ func _ready() -> void:
 	await _run("Team Up: a partner joins by code, then the pair plays random players", _team_party)
 	await _run("invite a player who is online", _invite)
 	await _run("keep-alive gets an answer", _keep_alive)
+	await _run("a lone random search gets a bot after 20 seconds and plays it to the end", _bot_fill)
 	print("\n%s" % ("ALL PASSED" if _failures.is_empty() else "FAILED:\n  " + "\n  ".join(_failures)))
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
@@ -145,9 +147,16 @@ func _play(clients: Array, max_actions: int = 4000) -> bool:
 		for c in clients:
 			if c.local_seat == seat:
 				actor = c
+		var sequence := int(state.sequence)
+		if actor == null and _is_bot_seat(room, seat):
+			# Bots play themselves on the server: wait for their roll or move.
+			if not await _wait(func() -> bool:
+				var now: Dictionary = clients[0].room_snapshot
+				return str(now.get("status", "")) == "COMPLETED" or (now.get("state") is Dictionary and int(now.state.sequence) > sequence), "the bot to play"):
+				return false
+			continue
 		if not _check(actor != null, "a player sits at seat %d" % seat):
 			return false
-		var sequence := int(state.sequence)
 		if int(state.phase) == 0:
 			actor.roll()
 		else:
@@ -160,6 +169,13 @@ func _play(clients: Array, max_actions: int = 4000) -> bool:
 			return str(now.get("status", "")) == "COMPLETED" or (now.get("state") is Dictionary and int(now.state.sequence) > sequence), "the server to apply a move")
 		if not moved:
 			return false
+	return false
+
+
+static func _is_bot_seat(room: Dictionary, seat: int) -> bool:
+	for p in room.get("players", []):
+		if p is Dictionary and int(p.get("seat", -1)) == seat:
+			return bool(p.get("bot", false))
 	return false
 
 
@@ -220,6 +236,39 @@ func _quick_mode(count: int) -> void:
 	var final: Dictionary = clients[0].room_snapshot.get("state", {}) if clients[0].room_snapshot.get("state") is Dictionary else {}
 	_check((final.get("finish_order", []) as Array).size() == 1, "the match ends with the first player home")
 	_check_result(clients, count)
+
+
+func _bot_fill() -> void:
+	var me: Node = _client("Lonely")
+	if not await _connected([me]):
+		return
+	me.quick_match(2)
+	if not await _wait(func() -> bool: return not _last(me, "MATCH_STARTED").is_empty(), "bots to fill the search", 35000):
+		return
+	var room: Dictionary = _last(me, "MATCH_STARTED").room
+	var bots := (room.players as Array).filter(func(p: Variant) -> bool: return p is Dictionary and bool(p.get("bot", false)))
+	_check(bots.size() == 1, "one bot took the empty seat")
+	if not bots.is_empty():
+		_check(str(bots[0].display_name).ends_with("(Bot)"), "the bot's name says it is a bot")
+	_check(me.local_seat >= 0, "the player knows their colour")
+	# A full match against a bot takes minutes (the bot waits for each animation), so
+	# play a stretch of it, check the bot played its own turns, then leave.
+	await _play([me], 24)
+	var bot_seat := -1 if bots.is_empty() else int(bots[0].seat)
+	var bot_turns := (_inbox[me] as Array).filter(func(m: Dictionary) -> bool:
+		if str(m.get("type", "")) != "MATCH_EVENT" or bool(m.get("auto", false)):
+			return false
+		return (m.get("events", []) as Array).any(func(e: Variant) -> bool: return e is Dictionary and str(e.get("type", "")) == "ROLLED" and int(e.get("seat", -1)) == bot_seat)).size()
+	_check(bot_turns >= 3, "the bot rolled by itself (%d times)" % bot_turns)
+	var timed_out := (_inbox[me] as Array).filter(func(m: Dictionary) -> bool: return str(m.get("type", "")) == "MATCH_EVENT" and bool(m.get("auto", false)) and int(m.get("auto_seat", -1)) == bot_seat).size()
+	_check(timed_out == 0, "the timer never played for the bot")
+	if str(me.room_snapshot.get("status", "")) != "COMPLETED":
+		me.leave_room()
+	if not await _all_received([me], "MATCH_COMPLETED"):
+		return
+	_check_result([me], 2)
+	var result: Dictionary = _last(me, "MATCH_COMPLETED").get("result", {})
+	_check(bool(result.get("bots", false)), "the result says bots played")
 
 
 func _friends_room() -> void:

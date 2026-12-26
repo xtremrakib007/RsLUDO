@@ -44,6 +44,8 @@ export class GameHub extends DurableObject {
       rollTimeoutMs: Number(env.RSLUDO_ROLL_SECONDS || 10) * 1000,
       moveTimeoutMs: Number(env.RSLUDO_MOVE_SECONDS || 15) * 1000,
       autoTournaments: env.RSLUDO_AUTO_TOURNAMENTS !== "0",
+      // Seconds a quick match waits before bots take its empty seats (0 turns bots off).
+      botFillMs: Number(env.RSLUDO_BOT_SECONDS ?? 20) * 1000,
       passwordHash: "pbkdf2",
       historyLimit: 5000,
       social: publicUrl ? createFirebaseAuth({

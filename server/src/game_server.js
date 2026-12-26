@@ -90,6 +90,8 @@ function animationMs(events) {
 /** Largest cloud save (profile + unfinished offline match) kept per account, in bytes of JSON. */
 const CLOUD_SAVE_MAX = 12 * 1024;
 const CLOUD_SLOTS = ["profile", "match"];
+/** Names for the bots that fill empty quick-match seats. Each shows as "Name (Bot)". */
+const BOT_NAMES = ["Mina", "Rafi", "Tara", "Zayn", "Lina", "Omar", "Nora", "Sami", "Rina", "Adib"];
 
 const id = () => crypto.randomUUID();
 const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -140,6 +142,12 @@ function createGameServer(options = {}) {
   const QUICK_LOBBY_GRACE_MS = options.quickLobbyGraceMs ?? 20_000;
   const LOBBY_GRACE_MS = options.lobbyGraceMs ?? 5 * 60_000;
   const COMPLETED_TTL_MS = options.completedTtlMs ?? 10 * 60_000;
+  // Quick matches: when the empty seats are still empty this long after the search
+  // started, bots take them and the match begins. 0 or false turns bots off.
+  const BOT_FILL_MS = options.botFillMs === false ? 0 : (options.botFillMs ?? 20_000);
+  // A bot's pause before it rolls or moves, on top of the apps' animations: [min, max] ms.
+  const BOT_ROLL_MS = options.botRollMs ?? [600, 1400];
+  const BOT_MOVE_MS = options.botMoveMs ?? [500, 1100];
   const autoTournaments = options.autoTournaments ?? true;
   const rateLimits = options.rateLimits ?? true;
 
@@ -201,6 +209,7 @@ function createGameServer(options = {}) {
     const sessionsOut = [...players.values()].map((p) => ({
       id: p.id, token_hash: p.token_hash, name: p.name, account_id: p.account_id,
       room_id: p.room_id, seat: p.seat, disconnected_at: p.connected ? clock() : p.disconnected_at,
+      ...(p.bot ? { bot: true } : {}),
     }));
     return { version: 1, saved_at: clock(), sessions: sessionsOut, rooms: roomsOut };
   }
@@ -219,6 +228,8 @@ function createGameServer(options = {}) {
       if (!s || typeof s.id !== "string" || typeof s.token_hash !== "string") continue;
       const session = { id: s.id, token: null, token_hash: s.token_hash, name: safeDisplayName(s.name), account_id: s.account_id || null, ws: null, connected: false, room_id: s.room_id || null, seat: s.seat ?? null, disconnected_at: now };
       if (session.account_id && !accounts.get(session.account_id)) session.account_id = null;
+      // Bots never go offline: they come back with their room and keep playing.
+      if (s.bot) Object.assign(session, { bot: true, account_id: null, connected: true });
       players.set(session.id, session);
       tokens.set(session.token_hash, session.id);
     }
@@ -238,6 +249,7 @@ function createGameServer(options = {}) {
       const room = rooms.get(p.room_id);
       if (p.room_id && (!room || !findMember(room, p.id))) { p.room_id = null; p.seat = null; }
     }
+    dropFreeBots();
     lastLive = "";
   }
 
@@ -263,7 +275,7 @@ function createGameServer(options = {}) {
     return counts;
   }
   function presenceList() {
-    const online = [...players.values()].filter((p) => p.connected);
+    const online = [...players.values()].filter((p) => p.connected && !p.bot);
     return {
       online_count: online.length,
       modes: modeCounts(online),
@@ -284,7 +296,7 @@ function createGameServer(options = {}) {
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party };
+    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party, bot: !!(p && p.bot) };
     // Mid-match: how long a player who lost their connection still has to come back.
     if (room.status === "PLAYING" && !view.connected && !seatOut && m.absent_since != null) {
       view.away_ms_left = Math.max(0, RECONNECT_MS - (clock() - m.absent_since));
@@ -305,6 +317,9 @@ function createGameServer(options = {}) {
       quick_game: !!room.quick_game,
       // Team Up with a friend: two partners waiting together before they search for opponents.
       party_lobby: !!room.party_lobby,
+      // Quick searches: bots take the empty seats after bot_fill_ms (0 = never).
+      bot_fill_ms: room.quick && !room.tournament_id ? BOT_FILL_MS : 0,
+      bot_fill_ms_left: botFillAt(room) == null ? null : Math.max(0, botFillAt(room) - now),
       players: room.seats.map((m) => (m ? memberView(room, m) : null)),
       match_id: room.match_id, state: room.state ? structuredClone(room.state) : null,
       turn_ms_left: room.status === "PLAYING" && room.turn_deadline ? Math.max(0, room.turn_deadline - now) : null,
@@ -373,8 +388,8 @@ function createGameServer(options = {}) {
     session.room_id = null;
     session.seat = null;
     if (room.status === "PLAYING") return;
-    if (room.seats.every((m) => !m)) { rooms.delete(room.id); return; }
-    if (room.host_id === session.id) room.host_id = room.seats.find(Boolean).id;
+    if (!humans(room).length) { closeBotRoom(room); return; }
+    if (room.host_id === session.id) room.host_id = humans(room)[0].id;
     // Team Up: when one of two friends searching together leaves, the other one stops
     // searching and waits for a partner again (the search is for the pair, not one player).
     if (member && member.party && room.quick && room.status === "LOBBY") {
@@ -382,6 +397,78 @@ function createGameServer(options = {}) {
       if (left.length) { backToParty(room, left, "PARTNER_LEFT", left[0].id); return; }
     }
     sendRoom(room);
+  }
+
+  // --- bots ----------------------------------------------------------------
+  // When a quick match has waited BOT_FILL_MS without filling, bots take the empty
+  // seats. A bot is a server-side session that is always connected; it rolls and
+  // moves after a short pause, picking pawns like the turn timer does (capture, then
+  // home, out of base, safe squares, then the most advanced pawn). Bots never join
+  // friends' rooms, parties or tournaments.
+  function isBot(m) { const p = m && players.get(m.id); return !!(p && p.bot); }
+  function humans(room) { return room.seats.filter((m) => m && !isBot(m)); }
+  function pause([min, max]) { return min + (max > min ? randomInt(max - min + 1) : 0); }
+  function newBot(room) {
+    const used = new Set(room.seats.filter(Boolean).map((m) => (players.get(m.id) || {}).name));
+    const free = BOT_NAMES.map((n) => n + " (Bot)").filter((n) => !used.has(n));
+    const name = free.length ? free[randomInt(free.length)] : "Bot";
+    const session = { id: "bot-" + id(), token: null, token_hash: sha256(crypto.randomBytes(16).toString("hex")), name, account_id: null, ws: null, connected: true, room_id: null, seat: null, disconnected_at: clock(), bot: true };
+    players.set(session.id, session);
+    return session;
+  }
+  /** When bots fill this quick search, or null if they never will. */
+  function botFillAt(room) {
+    if (!BOT_FILL_MS || room.status !== "LOBBY" || !room.quick || room.tournament_id || room.party_lobby) return null;
+    return (room.search_started_at ?? room.created_at) + BOT_FILL_MS;
+  }
+  /** Bots take every empty seat and the match starts. */
+  function fillWithBots(room) {
+    while (room.seats.some((m) => !m)) seatPlayer(room, newBot(room), true);
+    if (room.team) arrangeTeamSeats(room);
+    if (isBot(findMember(room, room.host_id))) room.host_id = humans(room)[0].id;
+    for (const m of room.seats) m.ready = true;
+    startMatch(room);
+  }
+  /** A lobby left with only bots closes. */
+  function closeBotRoom(room) {
+    for (let i = 0; i < room.seats.length; i++) {
+      const m = room.seats[i];
+      if (!m) continue;
+      const p = players.get(m.id);
+      if (p && p.bot) dropSession(p);
+      room.seats[i] = null;
+    }
+    rooms.delete(room.id);
+  }
+  /** Bots whose room is gone or finished with them are forgotten. */
+  function dropFreeBots() {
+    for (const p of [...players.values()]) {
+      if (!p.bot) continue;
+      const room = rooms.get(p.room_id);
+      if (!room || !findMember(room, p.id)) dropSession(p);
+    }
+  }
+  /** Schedules the bot's next step when the match now waits on a bot. */
+  function planBot(room, events, now = clock()) {
+    room.bot_due = null;
+    if (room.status !== "PLAYING" || !room.state || room.state.phase === 2) return;
+    const member = room.seats.find((m) => m && m.seat === rules.currentSeat(room.state));
+    if (!isBot(member)) return;
+    const shown = ANIMATION_GRACE ? animationMs(events) : 0;
+    room.bot_due = now + shown + pause(room.state.phase === 1 ? BOT_MOVE_MS : BOT_ROLL_MS);
+  }
+  /** Plays the bot's roll or move once its pause is over. */
+  function botStep(room, now) {
+    if (room.bot_due == null || now < room.bot_due) return;
+    const member = room.seats.find((m) => m && m.seat === rules.currentSeat(room.state));
+    if (!isBot(member)) { room.bot_due = null; return; }
+    member.idle_turns = 0;
+    const state = room.state;
+    applyEvents(room, state.phase === 0 ? rules.applyRoll(state, rollDie()) : rules.applyMove(state, rules.autoMovePawn(state)));
+  }
+  /** True when every player still racing is a bot (the people finished or left). */
+  function onlyBotsLeft(room) {
+    return room.seats.some(isBot) && !room.seats.some((m) => m && !isBot(m) && !rules.isOut(room.state, m.seat));
   }
 
   // --- Team Up with a friend ---------------------------------------------
@@ -478,6 +565,7 @@ function createGameServer(options = {}) {
     room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team, quick: !!room.quick_game });
     // A little extra for the apps to open the board.
     setTurnDeadline(room, [{ type: "ROLLED" }]);
+    planBot(room, [{ type: "ROLLED" }]);
     for (const m of room.seats) if (m) {
       m.idle_turns = 0;
       const p = players.get(m.id);
@@ -489,9 +577,16 @@ function createGameServer(options = {}) {
   }
 
   function applyEvents(room, events, extra = {}) {
+    // Once only bots are still racing, the match ends with the places as they stand.
+    if (room.state.phase !== 2 && onlyBotsLeft(room)) {
+      room.state.phase = 2;
+      const order = rules.ranking(room.state);
+      events.push({ type: "GAME_OVER", winner: order[0], ranking: order });
+    }
     room.state.sequence++;
     const message = { type: "MATCH_EVENT", events, sequence: room.state.sequence, ...extra };
     setTurnDeadline(room, events);
+    planBot(room, events);
     broadcast(room, message);
     if (room.state.phase === 2) completeMatch(room);
     return message;
@@ -509,7 +604,7 @@ function createGameServer(options = {}) {
       ranking: order,
       players: [...bySeat.values()].map((m) => {
         const p = players.get(m.id);
-        return { player_id: m.id, account_id: m.account_id || (p ? p.account_id : null), display_name: p ? p.name : "Player", seat: m.seat, place: order.indexOf(m.seat) + 1, forfeited: (state.forfeited || []).includes(m.seat) };
+        return { player_id: m.id, account_id: m.account_id || (p ? p.account_id : null), display_name: p ? p.name : "Player", seat: m.seat, place: order.indexOf(m.seat) + 1, forfeited: (state.forfeited || []).includes(m.seat), ...(p && p.bot ? { bot: true } : {}) };
       }),
       tournament_id: room.tournament_id || null,
       tournament_round: room.tournament_round ?? null,
@@ -522,16 +617,21 @@ function createGameServer(options = {}) {
       result.winning_team = winners;
       for (const row of result.players) { row.team = state.teams[row.seat]; row.won = row.team === winners; }
     }
+    // Matches with bots count as games played, but not as wins, so nobody climbs the
+    // leaderboard by beating bots.
+    const withBots = result.players.some((row) => row.bot);
+    if (withBots) result.bots = true;
     history.push(result);
     if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
     store.save("history", history);
     for (const row of result.players) if (row.account_id) {
-      accounts.addStats(row.account_id, { games_played: 1, wins: (state.team ? row.won : row.place === 1) ? 1 : 0 });
+      accounts.addStats(row.account_id, { games_played: 1, wins: !withBots && (state.team ? row.won : row.place === 1) ? 1 : 0 });
     }
     accounts.saveAccounts();
     room.status = "COMPLETED";
     room.completed_at = clock();
     room.turn_deadline = null;
+    room.bot_due = null;
     broadcast(room, { type: "MATCH_COMPLETED", result: publicResult(result) });
     for (const m of room.seats) if (m) {
       const p = players.get(m.id);
@@ -887,7 +987,7 @@ function createGameServer(options = {}) {
       // Quick mode (two pawns, first home wins) only matches with other Quick mode players.
       const quickGame = !team && !!msg.quick_game;
       let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && !!r.quick_game === quickGame && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r));
-      if (!room) { room = makeRoom(count, team ? { quick: true, team: true } : quickGame ? { quick: true, quick_game: true } : { quick: true }); seatPlayer(room, session, true); }
+      if (!room) { room = makeRoom(count, { quick: true, search_started_at: clock(), ...(team ? { team: true } : quickGame ? { quick_game: true } : {}) }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.
       if (room.seats.every(Boolean)) {
@@ -919,7 +1019,7 @@ function createGameServer(options = {}) {
       const target = [...rooms.values()].find((r) => r !== room && r.status === "LOBBY" && r.quick && r.team && r.player_count === 4 && !r.tournament_id && occupants(r).length > 0 && occupants(r).length <= 2 && everyoneHere(r));
       let live = room;
       if (target) { moveMembers(pair, room, target); live = target; }
-      else { Object.assign(room, { party_lobby: false, quick: true }); arrangeTeamSeats(room); }
+      else { Object.assign(room, { party_lobby: false, quick: true, search_started_at: clock() }); arrangeTeamSeats(room); }
       if (live.seats.every(Boolean)) {
         for (const m of live.seats) m.ready = true;
         for (const m of pair) sendTo(players.get(m.id), { type: "MATCHMAKING_STATUS", status: "MATCH_FOUND", room: snapshot(live) });
@@ -956,7 +1056,7 @@ function createGameServer(options = {}) {
       if (!room || room.status !== "LOBBY" || room.tournament_id) throw Error("ROOM_NOT_FOUND");
       if (room.seats.every(Boolean) || (room.party_lobby && occupants(room).length >= 2)) throw Error("ROOM_FULL");
       const target = players.get(String(msg.player_id || ""));
-      if (!target || !target.connected || target === session) throw Error("PLAYER_OFFLINE");
+      if (!target || !target.connected || target.bot || target === session) throw Error("PLAYER_OFFLINE");
       const targetRoom = rooms.get(target.room_id);
       if (targetRoom && targetRoom.status !== "COMPLETED") throw Error("PLAYER_BUSY");
       sendTo(target, { type: "INVITE", from_player_id: session.id, from_name: session.name, room_code: room.code, player_count: room.player_count, party: !!room.party_lobby });
@@ -1003,9 +1103,9 @@ function createGameServer(options = {}) {
         if (!m) continue;
         const p = players.get(m.id);
         if (!p || !p.connected || p.room_id !== room.id) room.seats[i] = null;
-        else m.ready = m.id === session.id;
+        else m.ready = m.id === session.id || !!p.bot;
       }
-      if (!findMember(room, room.host_id)) room.host_id = session.id;
+      if (!findMember(room, room.host_id) || isBot(findMember(room, room.host_id))) room.host_id = session.id;
       Object.assign(room, { status: "LOBBY", state: null, match_id: null, turn_deadline: null, created_at: clock(), action_results: new Map(), quick: false });
       sendRoom(room);
     },
@@ -1191,11 +1291,12 @@ function createGameServer(options = {}) {
           if (m.absent_since == null) m.absent_since = now;
           if (now - m.absent_since >= RECONNECT_MS) forfeitSeat(room, m, "disconnected");
         }
+        if (room.status === "PLAYING") botStep(room, now);
         if (room.status === "PLAYING" && room.turn_deadline && now >= room.turn_deadline) {
           // Time is up: the server rolls or moves for the player. Online matches cannot be paused.
           const seat = rules.currentSeat(room.state);
           const member = room.seats.find((m) => m && m.seat === seat);
-          const missedRoll = room.state.phase === 0;
+          const missedRoll = room.state.phase === 0 && !isBot(member);
           // A player who lost their connection is covered by the rejoin grace instead.
           if (missedRoll && !isAway(room, member)) member.idle_turns = (member.idle_turns || 0) + 1;
           if (missedRoll && member.idle_turns > MAX_IDLE_TURNS) forfeitSeat(room, member, "idle");
@@ -1217,6 +1318,9 @@ function createGameServer(options = {}) {
             else { if (room.host_id === m.id) room.host_id = room.seats.find(Boolean).id; sendRoom(room); }
           }
         }
+        // Nobody else came: bots take the empty seats, as long as everyone searching is still here.
+        const fillAt = rooms.has(room.id) ? botFillAt(room) : null;
+        if (fillAt != null && now >= fillAt && humans(room).length && room.seats.some((m) => !m) && everyoneHere(room)) fillWithBots(room);
       } else if (room.status === "LOBBY" && now - room.created_at > LOBBY_TTL_MS) {
         for (const m of room.seats) if (m) {
           const p = players.get(m.id);
@@ -1241,6 +1345,7 @@ function createGameServer(options = {}) {
     for (const p of [...players.values()]) {
       if (!p.connected && !p.room_id && now - p.disconnected_at > 24 * 60 * 60_000) dropSession(p);
     }
+    dropFreeBots();
     for (const [key, bucket] of rateBuckets) if (now - bucket.started_at > 60 * 60_000) rateBuckets.delete(key);
     for (const [key, pending] of socialPending) if (now - pending.created_at > SOCIAL_PENDING_TTL_MS) socialPending.delete(key);
     persistLive();
@@ -1276,7 +1381,7 @@ function createGameServer(options = {}) {
     return {
       ok: true, service: "rsludo-online", protocol: PROTOCOL_VERSION, rooms: rooms.size,
       active_matches: [...rooms.values()].filter((r) => r.status === "PLAYING").length,
-      connected_players: [...players.values()].filter((p) => p.connected).length,
+      connected_players: [...players.values()].filter((p) => p.connected && !p.bot).length,
       open_tournaments: [...tournaments.values()].filter((t) => t.status === "REGISTRATION" || t.status === "IN_PROGRESS").length,
     };
   }

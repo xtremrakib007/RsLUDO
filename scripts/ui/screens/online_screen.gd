@@ -159,7 +159,16 @@ static func group_digits(n: int) -> String:
 static func searching_text(room: Dictionary) -> String:
 	var seats: Array = room.get("players", [])
 	var found := seats.filter(func(p: Variant) -> bool: return p != null).size()
-	return "Searching for players: %d of %d found. The match starts when everyone is here." % [found, int(room.get("player_count", seats.size()))]
+	return "Searching for players: %d of %d found. The match starts when everyone is here." % [found, int(room.get("player_count", seats.size()))] + bot_fill_note(room)
+
+
+## " If nobody else joins within 20 seconds, bots take the empty seats." when the server fills
+## quick matches with bots (rooms say how long it waits in bot_fill_ms), else "".
+static func bot_fill_note(room: Dictionary) -> String:
+	var wait_ms := int(room.get("bot_fill_ms", 0)) if room.get("bot_fill_ms") != null else 0
+	if wait_ms <= 0:
+		return ""
+	return " If nobody else joins within %d seconds, bots take the empty seats." % int(round(wait_ms / 1000.0))
 
 
 ## Where a Team Up party stands for this player: "" (not in a party), "waiting" (the
@@ -214,7 +223,7 @@ static func party_text(room: Dictionary, my_id: String) -> String:
 		"ready":
 			return "%s is your partner. You play %s.\nTap FIND OPPONENTS to play 2 vs 2 against random players." % [partner_name, colours]
 	var found := (room.get("players", []) as Array).filter(func(p: Variant) -> bool: return p != null).size()
-	return "You and %s are searching for opponents: %d of 4 players found. You play %s." % [partner_name, found, colours]
+	return "You and %s are searching for opponents: %d of 4 players found. You play %s." % [partner_name, found, colours] + bot_fill_note(room)
 
 
 ## Players type the server address only when this build has none built in,
