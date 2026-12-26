@@ -69,6 +69,9 @@ const ERROR_TEXT = {
   NOT_ENOUGH_PLAYERS: "A cup needs at least 2 players to start.",
   TOURNAMENT_CLOSED: "This cup is already finished or cancelled.",
   NOT_WATCHABLE: "That match has finished or cannot be watched.",
+  ALREADY_REQUESTED: "Your request to join is waiting for the admin.",
+  REQUEST_DECLINED: "The admin declined your request to join this cup.",
+  REQUEST_NOT_FOUND: "That join request is no longer waiting.",
   INVALID_NAME: "Enter a display name.",
   INVALID_SAVE: "That saved game could not be stored.",
   SAVE_TOO_LARGE: "That saved game is too large to store.",
@@ -1307,6 +1310,14 @@ function createGameServer(options = {}) {
       if (T.isEntrant(t, session.account_id)) throw Error("ALREADY_REGISTERED");
       if (t.entrants.length >= t.capacity) throw Error("TOURNAMENT_FULL");
       if (wallet.balance(account) < (t.entry_fee || 0)) throw Error("NOT_ENOUGH_COINS");
+      if (t.approval) {
+        // The admin decides. Nothing is taken until the request is approved.
+        T.requestJoin(t, { account_id: session.account_id, display_name: session.name }, clock());
+        persistTournaments();
+        send(ws, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, session.account_id) });
+        notifyAdmins(t);
+        return;
+      }
       T.register(t, { account_id: session.account_id, display_name: session.name }, clock());
       const paid = wallet.charge(account, t.entry_fee || 0);
       if (paid) {
@@ -1324,6 +1335,13 @@ function createGameServer(options = {}) {
       if (!session.account_id) throw Error("ACCOUNT_REQUIRED");
       const t = tournaments.get(String(msg.tournament_id || ""));
       if (!t) throw Error("TOURNAMENT_NOT_FOUND");
+      if (T.requestStatus(t, session.account_id) === "pending") {
+        T.cancelRequest(t, session.account_id, clock());
+        persistTournaments();
+        send(ws, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, session.account_id) });
+        notifyAdmins(t);
+        return;
+      }
       T.withdraw(t, session.account_id, clock());
       const fee = t.fees[session.account_id] || 0;
       if (fee) {
@@ -1386,16 +1404,34 @@ function createGameServer(options = {}) {
       if (!isAdmin(session)) throw Error("ADMIN_ONLY");
       const t = createCup(msg, "admin:" + session.account_id);
       send(ws, { type: "ADMIN_TOURNAMENT_CREATED", tournament: tournamentDetail(t, session.account_id) });
+      send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
+    },
+    /** Every open cup with its waiting join requests (and each player's cup coins). */
+    ADMIN_TOURNAMENTS(ws, session) {
+      if (!isAdmin(session)) throw Error("ADMIN_ONLY");
+      send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
+    },
+    ADMIN_APPROVE_REQUEST(ws, session, msg) {
+      if (!isAdmin(session)) throw Error("ADMIN_ONLY");
+      admin.approveRequest(String(msg.tournament_id || ""), String(msg.account_id || ""), "admin:" + session.account_id);
+      send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
+    },
+    ADMIN_DECLINE_REQUEST(ws, session, msg) {
+      if (!isAdmin(session)) throw Error("ADMIN_ONLY");
+      admin.declineRequest(String(msg.tournament_id || ""), String(msg.account_id || ""), "admin:" + session.account_id);
+      send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
     },
     ADMIN_START_TOURNAMENT(ws, session, msg) {
       if (!isAdmin(session)) throw Error("ADMIN_ONLY");
       admin.startTournament(String(msg.tournament_id || ""), "admin:" + session.account_id);
       send(ws, { type: "ADMIN_DONE", action: "start" });
+      send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
     },
     ADMIN_CANCEL_TOURNAMENT(ws, session, msg) {
       if (!isAdmin(session)) throw Error("ADMIN_ONLY");
       admin.cancelTournament(String(msg.tournament_id || ""), msg.reason, "admin:" + session.account_id);
       send(ws, { type: "ADMIN_DONE", action: "cancel" });
+      send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
     },
   };
 
@@ -1612,10 +1648,37 @@ function createGameServer(options = {}) {
     const t = T.createTournament({
       name: body.name, capacity: body.capacity, starts_at: body.starts_at, round_times: body.round_times,
       entry_fee: body.entry_fee, created_by: by,
+      // Cups the admin sets up take join requests; the admin approves each player.
+      approval: body.approval === undefined ? true : !!body.approval,
     }, clock());
     tournaments.set(t.id, t);
     persistTournaments();
     return t;
+  }
+  /** Open and recent cups for the Admin screen, with join requests. */
+  function adminList() {
+    return [...tournaments.values()]
+      .filter((t) => t.status === "REGISTRATION" || t.status === "IN_PROGRESS" || clock() - (t.completed_at || 0) < 7 * 24 * 60 * 60_000)
+      .sort((a, b) => (a.status === "COMPLETED" || a.status === "CANCELLED") - (b.status === "COMPLETED" || b.status === "CANCELLED") || b.created_at - a.created_at)
+      .slice(0, 30)
+      .map((t) => ({
+        ...T.summary(t, null),
+        round_times: (t.round_times || []).map((ms) => new Date(ms).toISOString()),
+        entrants: t.entrants.map((e) => ({ player_id: e.account_id, display_name: e.display_name })),
+        requests: (t.requests || []).filter((r) => r.status === "PENDING").map((r) => ({
+          account_id: r.account_id, display_name: r.display_name, requested_at: new Date(r.requested_at).toISOString(),
+          cup_coins: wallet.balance(accounts.get(r.account_id)),
+        })),
+      }));
+  }
+  /** Tells the admins who are online that a cup's join requests changed. */
+  function notifyAdmins() {
+    let list = null;
+    for (const p of players.values()) {
+      if (!p.connected || !isAdmin(p)) continue;
+      list = list || adminList();
+      sendTo(p, { type: "ADMIN_TOURNAMENTS", tournaments: list });
+    }
   }
   const admin = {
     createTournament(body) { return T.detail(createCup(body || {}, "admin"), null); },
@@ -1627,6 +1690,46 @@ function createGameServer(options = {}) {
       if (t.entrants.length < 2) throw Error("NOT_ENOUGH_PLAYERS");
       t.audit.push({ at: clock(), action: "STARTED_BY_ADMIN", by });
       startTournament(t);
+      return T.detail(t, null);
+    },
+    /** Approves a join request: the entry fee is taken now (NOT_ENOUGH_COINS if they no longer have it). */
+    approveRequest(tournamentId, accountId, by = "admin") {
+      const t = tournaments.get(tournamentId);
+      if (!t) throw Error("TOURNAMENT_NOT_FOUND");
+      const account = accounts.get(accountId);
+      if (!account) throw Error("REQUEST_NOT_FOUND");
+      if (t.entrants.length >= t.capacity) throw Error("TOURNAMENT_FULL");
+      if (wallet.balance(account) < (t.entry_fee || 0)) throw Error("NOT_ENOUGH_COINS");
+      T.approve(t, accountId, by, clock());
+      const paid = wallet.charge(account, t.entry_fee || 0);
+      if (paid) {
+        t.fees[accountId] = paid;
+        t.pool = (t.pool || 0) + paid;
+        t.audit.push({ at: clock(), action: "ENTRY_FEE", account_id: accountId, amount: paid, currency: wallet.CURRENCY });
+      }
+      accounts.saveAccounts();
+      persistTournaments();
+      const p = sessionForAccount(accountId);
+      if (p && p.connected) {
+        sendTo(p, { type: "ACCOUNT", account: accountView(account) });
+        sendTo(p, { type: "TOURNAMENT_REQUEST_ANSWERED", tournament_id: t.id, tournament_name: t.name, approved: true, entry_fee: paid });
+      }
+      if (t.entrants.length >= t.capacity && !t.starts_at) startTournament(t);
+      else notifyTournament(t);
+      notifyAdmins();
+      return T.detail(t, null);
+    },
+    declineRequest(tournamentId, accountId, by = "admin") {
+      const t = tournaments.get(tournamentId);
+      if (!t) throw Error("TOURNAMENT_NOT_FOUND");
+      T.decline(t, accountId, by, clock());
+      persistTournaments();
+      const p = sessionForAccount(accountId);
+      if (p && p.connected) {
+        sendTo(p, { type: "TOURNAMENT_REQUEST_ANSWERED", tournament_id: t.id, tournament_name: t.name, approved: false });
+        sendTo(p, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, accountId) });
+      }
+      notifyAdmins();
       return T.detail(t, null);
     },
     cancelTournament(tournamentId, reason, by = "admin") {

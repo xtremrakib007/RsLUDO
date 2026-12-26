@@ -29,7 +29,7 @@ function parseTime(value) {
   return Number.isFinite(ms) ? ms : NaN;
 }
 
-function createTournament({ name, capacity = 4, starts_at = null, round_times = null, entry_fee = 0, created_by = "system", auto = false }, now) {
+function createTournament({ name, capacity = 4, starts_at = null, round_times = null, entry_fee = 0, created_by = "system", auto = false, approval = false }, now) {
   capacity = Number(capacity);
   if (!CAPACITIES.includes(capacity)) throw Error("INVALID_CAPACITY");
   const startsAt = parseTime(starts_at);
@@ -62,6 +62,9 @@ function createTournament({ name, capacity = 4, starts_at = null, round_times = 
     starts_at: startsAt,
     round_times: roundTimes,
     entry_fee: fee,
+    // Join requests: players ask, the admin approves or declines each one.
+    approval: !!approval,
+    requests: [],
     // Entry fees actually paid, by account (refunded on withdraw or cancel).
     fees: {},
     pool: 0,
@@ -87,6 +90,8 @@ function upgrade(t) {
   t.pool = t.pool || 0;
   t.points = t.points || {};
   t.prizes = t.prizes || {};
+  t.approval = !!t.approval;
+  t.requests = Array.isArray(t.requests) ? t.requests : [];
   for (const round of t.rounds || []) for (const m of round) {
     if (!Array.isArray(m.decided)) m.decided = m.players.map((p) => !!p || m.status === "COMPLETED");
     if (!Array.isArray(m.checked_in)) m.checked_in = m.status === "PLAYING" ? m.players.filter(Boolean) : [];
@@ -105,6 +110,55 @@ function register(t, entrant, now) {
   if (t.entrants.length >= t.capacity) throw Error("TOURNAMENT_FULL");
   t.entrants.push({ account_id: entrant.account_id, display_name: entrant.display_name, registered_at: now });
   t.audit.push({ at: now, action: "REGISTERED", account_id: entrant.account_id });
+}
+
+/** A player asks to join a cup that needs the admin's approval. */
+function requestJoin(t, entrant, now) {
+  if (t.status !== "REGISTRATION") throw Error("REGISTRATION_CLOSED");
+  if (isEntrant(t, entrant.account_id)) throw Error("ALREADY_REGISTERED");
+  if (t.entrants.length >= t.capacity) throw Error("TOURNAMENT_FULL");
+  const existing = t.requests.find((r) => r.account_id === entrant.account_id);
+  if (existing && existing.status === "PENDING") throw Error("ALREADY_REQUESTED");
+  if (existing && existing.status === "DECLINED") throw Error("REQUEST_DECLINED");
+  t.requests.push({ account_id: entrant.account_id, display_name: entrant.display_name, requested_at: now, status: "PENDING", decided_at: null });
+  t.audit.push({ at: now, action: "JOIN_REQUESTED", account_id: entrant.account_id });
+}
+
+function pendingRequest(t, accountId) {
+  const request = t.requests.find((r) => r.account_id === accountId && r.status === "PENDING");
+  if (!request) throw Error("REQUEST_NOT_FOUND");
+  return request;
+}
+
+/** The admin approves a request: the player joins the cup. */
+function approve(t, accountId, by, now) {
+  const request = pendingRequest(t, accountId);
+  register(t, { account_id: request.account_id, display_name: request.display_name }, now);
+  t.requests = t.requests.filter((r) => r !== request);
+  t.audit.push({ at: now, action: "JOIN_APPROVED", account_id: accountId, by });
+}
+
+/** The admin declines a request. The player can see it was declined and cannot ask again. */
+function decline(t, accountId, by, now) {
+  const request = pendingRequest(t, accountId);
+  request.status = "DECLINED";
+  request.decided_at = now;
+  t.audit.push({ at: now, action: "JOIN_DECLINED", account_id: accountId, by });
+}
+
+/** The player takes back a request that is still waiting. */
+function cancelRequest(t, accountId, now) {
+  const request = pendingRequest(t, accountId);
+  t.requests = t.requests.filter((r) => r !== request);
+  t.audit.push({ at: now, action: "JOIN_REQUEST_CANCELLED", account_id: accountId });
+}
+
+/** "pending", "approved", "declined" or null for this player. */
+function requestStatus(t, accountId) {
+  if (!accountId) return null;
+  if (isEntrant(t, accountId)) return "approved";
+  const request = (t.requests || []).find((r) => r.account_id === accountId);
+  return request ? request.status.toLowerCase() : null;
 }
 
 function withdraw(t, accountId, now) {
@@ -380,6 +434,8 @@ function summary(t, accountId) {
     // During sign-ups: the fees paid so far. The prizes are shared out of this.
     prize_pool: t.pool || 0,
     registered: !!accountId && isEntrant(t, accountId),
+    needs_approval: !!t.approval,
+    request_status: t.approval ? requestStatus(t, accountId) : null,
     champion_name: t.champion ? nameOf(t, t.champion) : null,
     cancel_reason: t.cancel_reason,
   };
@@ -425,7 +481,7 @@ function detail(t, accountId, viewers = new Map()) {
 }
 
 module.exports = {
-  CAPACITIES, POINTS, PRIZE_SHARES, createTournament, upgrade, register, withdraw, cancel, start, recordResult, pendingMatches,
+  CAPACITIES, POINTS, PRIZE_SHARES, createTournament, upgrade, register, requestJoin, approve, decline, cancelRequest, requestStatus, withdraw, cancel, start, recordResult, pendingMatches,
   roundTime, openDue, openMatchFor, checkIn, bothCheckedIn, expiredCheckins, resolveNoShow,
   isEntrant, isActiveFor, isBusyFor, nextMatchFor, computePoints, computePrizes, summary, detail, nameOf,
 };

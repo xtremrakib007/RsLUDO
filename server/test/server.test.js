@@ -287,7 +287,7 @@ test("tournament: sign-in required, starts when full, plays to a champion", asyn
 
 test("scheduled admin tournament starts at its time or is cancelled", async () => {
   const { client, game, advance, now } = setup({ autoTournaments: false });
-  const t1 = game.admin.createTournament({ name: "Evening Cup", capacity: 8, starts_at: now() + 60_000 });
+  const t1 = game.admin.createTournament({ name: "Evening Cup", capacity: 8, starts_at: now() + 60_000, approval: false });
   const t2 = game.admin.createTournament({ name: "Empty Cup", capacity: 4, starts_at: now() + 60_000 });
   const a = await signedIn(client, "Ann");
   const b = await signedIn(client, "Ben");

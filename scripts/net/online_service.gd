@@ -11,6 +11,8 @@ signal presence_changed(online_count: int, players: Array)
 signal social_sign_in_changed(status: String)
 ## The signed-in account's saved game or stats were loaded from the server.
 signal cloud_synced(changed: bool)
+## A cup match of yours just opened: press READY before the time runs out (TOURNAMENT_CALL).
+signal cup_called(call: Dictionary)
 
 const PROFILE_PATH := "user://online_profile.cfg"
 ## Longest wait between reconnect attempts. The app keeps trying while it wants a connection.
@@ -32,7 +34,10 @@ const ERROR_TEXT := {
 	"INVALID_EMAIL": "Enter a valid email address.",
 	"WEAK_PASSWORD": "Password must be at least 8 characters.",
 	"ACCOUNT_REQUIRED": "Sign in or create an account to join tournaments.",
-	"IN_TOURNAMENT": "You are registered in a tournament. Withdraw or finish it first.",
+	"IN_TOURNAMENT": "You are ready for a cup match. Play it first.",
+	"NOT_ENOUGH_COINS": "You don't have enough cup coins for the entry fee. Win online matches to earn more.",
+	"NO_MATCH_OPEN": "Your cup match isn't open yet. Come back at its start time.",
+	"NOT_WATCHABLE": "That match has finished.",
 	"RATE_LIMITED": "Too many requests. Please wait a moment.",
 	"NOT_IN_PARTY": "Team up with a friend first: create a team code or join one.",
 	"PARTNER_NOT_HERE": "Wait for your partner to join with your team code.",
@@ -78,6 +83,11 @@ var picked_game := "classic"
 var pending_invite: Dictionary = {}
 ## Tournament of the match being played (empty for casual matches).
 var match_tournament_id := ""
+## True while this app watches a cup match live (it has no seat; room_snapshot is that match).
+var watching := false
+## The latest call to a cup match (TOURNAMENT_CALL) and when it arrived (ticks ms).
+var cup_call: Dictionary = {}
+var _cup_call_ms := -1
 ## The server's result of the last online match (MATCH_COMPLETED), with each player's coins.
 var last_result: Dictionary = {}
 ## Sign-in options the connected server offers in the browser (e.g. ["google", "phone"]).
@@ -213,6 +223,9 @@ func _handle(message: Dictionary) -> void:
 		# A server older than this app does not know the keep-alive; nothing for the player to see.
 		_last_rx_ms = Time.get_ticks_msec()
 		return
+	if bool(message.get("spectator", false)):
+		_handle_watched(kind, message)
+		return
 	if message.get("room") is Dictionary:
 		room_snapshot = message.room
 		if room_snapshot.get("rejoin_grace_ms") != null:
@@ -236,7 +249,7 @@ func _handle(message: Dictionary) -> void:
 				_social_next_poll_ms = 0
 			_start_cloud_sync()
 			# The server follows WELCOME with RESYNC when this player is still in a room.
-			if message.has("in_room") and not bool(message.in_room):
+			if message.has("in_room") and not bool(message.in_room) and not watching:
 				# The seat was given up while offline (for example a search that timed out).
 				room_snapshot = {}
 				active_match = false
@@ -303,7 +316,44 @@ func _handle(message: Dictionary) -> void:
 			room_snapshot = {}
 			active_match = false
 			_set_in_room(false)
+		"TOURNAMENT_CALL":
+			cup_call = message
+			_cup_call_ms = Time.get_ticks_msec()
+			cup_called.emit(message)
+	if kind == "MATCH_STARTED" or (kind == "TOURNAMENT_UPDATE" and _cup_call_answered(message.get("tournament", {}))):
+		cup_call = {}
 	message_received.emit(message)
+
+
+## Messages about a match this app watches (marked `spectator` by the server).
+func _handle_watched(kind: String, message: Dictionary) -> void:
+	if kind == "SPECTATING":
+		enter_match(message.get("room", {}), true)
+	elif not watching:
+		return
+	if message.get("room") is Dictionary:
+		room_snapshot = message.room
+	if kind == "MATCH_COMPLETED":
+		active_match = false
+	message_received.emit(message)
+
+
+## True when an update shows the called match is no longer waiting for this player.
+func _cup_call_answered(t: Variant) -> bool:
+	if cup_call.is_empty() or not t is Dictionary:
+		return false
+	if str(t.get("tournament_id", "")) != str(cup_call.get("tournament_id", "")):
+		return false
+	var mine: Variant = t.get("my_match")
+	return not mine is Dictionary or str(mine.get("status", "")) != "CHECKIN" or bool(mine.get("ready", false))
+
+
+## Milliseconds left to press READY for the cup match that called you, or -1.
+func cup_call_ms_left() -> int:
+	if cup_call.is_empty() or _cup_call_ms < 0:
+		return -1
+	var left := int(cup_call.get("checkin_ms_left", 0)) - (Time.get_ticks_msec() - _cup_call_ms)
+	return left if left > 0 else -1
 
 
 func _set_account(value: Variant) -> void:
@@ -505,6 +555,36 @@ func list_tournaments() -> void: _send({"type": "TOURNAMENT_LIST"})
 func tournament_detail(tournament_id: String) -> void: _send({"type": "TOURNAMENT_DETAIL", "tournament_id": tournament_id})
 func tournament_register(tournament_id: String) -> void: _send({"type": "TOURNAMENT_REGISTER", "tournament_id": tournament_id})
 func tournament_withdraw(tournament_id: String) -> void: _send({"type": "TOURNAMENT_WITHDRAW", "tournament_id": tournament_id})
+## READY for your open cup match; it starts once your opponent is ready too.
+func tournament_ready(tournament_id: String) -> void: _send({"type": "TOURNAMENT_READY", "tournament_id": tournament_id})
+func request_cup_points() -> void: _send({"type": "TOURNAMENT_POINTS"})
+## Watch a cup match live. The board opens when the server answers SPECTATING.
+func watch_match(room_id: String) -> void: _send({"type": "SPECTATE", "room_id": room_id})
+func stop_watching() -> void:
+	if watching:
+		_send({"type": "STOP_SPECTATING"})
+	watching = false
+	active_match = false
+	room_snapshot = {}
+	match_tournament_id = ""
+	local_seat = -1
+
+
+## Cup coins the server keeps for entry fees and prizes (-1 when not signed in).
+func cup_coins() -> int:
+	return int(account.get("cup_coins", 0)) if is_signed_in() else -1
+
+
+## True for the game's admin, who sets up cups (the server decides).
+func is_admin() -> bool:
+	return bool(account.get("is_admin", false))
+
+
+## Admin: a new cup. Times are UTC ISO strings; round_times has one entry per round.
+func admin_create_tournament(cup_name: String, capacity: int, entry_fee: int, closes_at: String, round_times: Array) -> void:
+	_send({"type": "ADMIN_CREATE_TOURNAMENT", "name": cup_name, "capacity": capacity, "entry_fee": entry_fee, "starts_at": closes_at, "round_times": round_times})
+func admin_start_tournament(tournament_id: String) -> void: _send({"type": "ADMIN_START_TOURNAMENT", "tournament_id": tournament_id})
+func admin_cancel_tournament(tournament_id: String) -> void: _send({"type": "ADMIN_CANCEL_TOURNAMENT", "tournament_id": tournament_id})
 
 
 func _poll_social() -> void:
@@ -617,7 +697,8 @@ func _set_in_room(value: bool) -> void:
 
 ## Builds the local match setup from a server room and opens the board.
 ## Works from any screen, so tournament matches start even from the home screen.
-func enter_match(room: Dictionary) -> bool:
+## With `watch`, the board only shows the match (no seat, no dice or pawns to tap).
+func enter_match(room: Dictionary, watch: bool = false) -> bool:
 	last_result = {}
 	var players: Array = room.get("players", [])
 	var count := int(room.get("player_count", players.size()))
@@ -634,9 +715,11 @@ func enter_match(room: Dictionary) -> bool:
 			player.display_name = str(data.get("display_name", "Guest"))
 		if str(data.get("player_id", "")) == player_id:
 			local_seat = seat
-	if local_seat < 0:
+	if watch:
+		local_seat = -1
+	elif local_seat < 0:
 		return false
-	config.owner_seat = local_seat
+	config.owner_seat = maxi(local_seat, 0)
 	# Team Up rooms: partners sit opposite (Red and Yellow against Green and Blue).
 	config.team_mode = bool(room.get("team", false)) and count == 4
 	config.friendly_capture = false
@@ -644,7 +727,9 @@ func enter_match(room: Dictionary) -> bool:
 	AppState.resume_match = {}
 	room_snapshot = room
 	active_match = true
-	_set_in_room(true)
+	watching = watch
+	if not watch:
+		_set_in_room(true)
 	match_tournament_id = str(room.get("tournament_id", "")) if room.get("tournament_id") != null else ""
 	SceneRouter.goto("game")
 	return true
