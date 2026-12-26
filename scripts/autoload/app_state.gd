@@ -38,6 +38,10 @@ var resume_match: Dictionary = {}
 var profile_saved_at: float = 0.0
 ## Set when the board finishes a match; cleared once the result is counted (counted once).
 var last_match_pending: bool = false
+## Coins the last counted match added (shown on the result screen).
+var last_match_coins: int = 0
+## The daily bonus popup is offered once per app start.
+var daily_prompt_shown: bool = false
 
 ## Rewards (see Rewards): coins, match counters, daily bonus, achievements, dice, weekly event.
 var coins: int = 0
@@ -205,6 +209,7 @@ func record_completed_match() -> void:
 	if match_config == null or last_ranking.is_empty() or not last_match_pending:
 		return
 	last_match_pending = false
+	last_match_coins = 0
 	var mode := ModeRegistry.get_mode(match_config.mode_id)
 	var winner := match_config.player_at_seat(last_ranking[0])
 	if winner == null:
@@ -225,8 +230,14 @@ func record_completed_match() -> void:
 	# Your finishing place, kept when the result is clearly yours (online, or you
 	# against bots); 0 in pass and play and Team Up.
 	var place := 0
-	if not match_config.team_mode and you >= 0 and (last_match_online or match_config.human_count() == 1):
+	var owner_clear := you >= 0 and (last_match_online or match_config.human_count() == 1)
+	if not match_config.team_mode and owner_clear:
 		place = last_ranking.find(you) + 1
+	last_match_coins = Rewards.match_coins(last_match_online, place, match_config.team_mode, won, owner_clear, last_match_online and OnlineService.match_had_bots())
+	# Online, the server's own count wins (it also adds it to your account for the leaderboard).
+	if last_match_online and OnlineService.coins_from_last_result() >= 0:
+		last_match_coins = OnlineService.coins_from_last_result()
+	coins += last_match_coins
 	match_history.push_front({
 		"winner": winner_name,
 		"place": place,
@@ -235,6 +246,7 @@ func record_completed_match() -> void:
 		"date": Time.get_datetime_string_from_system(),
 		"won": won,
 		"online": last_match_online,
+		"coins": last_match_coins,
 	})
 	while match_history.size() > HISTORY_LIMIT:
 		match_history.pop_back()

@@ -6,6 +6,15 @@ extends RefCounted
 ## Coins for day 1..7 of a daily-bonus streak (then it starts over at day 1's amount).
 const DAILY_COINS := [50, 75, 100, 125, 150, 200, 300]
 
+## Coins for a finished match. Online amounts match the server (server/src/coins.js),
+## which also counts them on your account for the leaderboard. Offline against bots
+## gives half; pass and play, where any player could be you, gives a little to everyone.
+const MATCH_COINS := {
+	"online": {"win": 100, "second": 40, "third": 20, "played": 10, "team_win": 100, "team_loss": 10},
+	"offline": {"win": 50, "second": 20, "third": 10, "played": 5, "team_win": 50, "team_loss": 5},
+}
+const SHARED_MATCH_COINS := 5
+
 ## stat: a counter from match_stats() (or "best_streak"); target: how many are needed.
 const ACHIEVEMENTS := [
 	{"id": "first_game", "title": "First Roll", "text": "Finish your first match", "stat": "games", "target": 1, "coins": 50},
@@ -98,3 +107,23 @@ static func achievement(achievement_id: String) -> Dictionary:
 		if entry.id == achievement_id:
 			return entry
 	return {}
+
+
+## Coins a finished match adds to your purse. place: your finishing place (1 for
+## 1st), used outside Team Up; won: your team won (Team Up); owner_clear: one known
+## seat is yours (online, or one person against bots).
+## with_bots: an online match where bots filled seats, which pays half.
+static func match_coins(online: bool, place: int, team_mode: bool, won: bool, owner_clear: bool, with_bots: bool = false) -> int:
+	if not owner_clear:
+		return SHARED_MATCH_COINS
+	var table: Dictionary = MATCH_COINS.online if online else MATCH_COINS.offline
+	var amount := int(table.played)
+	if team_mode:
+		amount = int(table.team_win if won else table.team_loss)
+	elif place == 1:
+		amount = int(table.win)
+	elif place == 2:
+		amount = int(table.second)
+	elif place == 3:
+		amount = int(table.third)
+	return floori(amount / 2.0) if online and with_bots else amount

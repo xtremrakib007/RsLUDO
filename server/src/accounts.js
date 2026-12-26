@@ -3,6 +3,7 @@
 // Passwords are hashed with scrypt (random salt per account); session tokens are
 // random 256-bit values and only their SHA-256 hash is stored.
 const crypto = require("node:crypto");
+const { buildLeaderboard } = require("./coins");
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
@@ -81,7 +82,7 @@ class AccountService {
     const account = {
       id: crypto.randomUUID(), email, password_hash: passwordHash, display_name: displayName,
       created_at: new Date(this.clock()).toISOString(),
-      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0 },
+      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0, coins_won: 0 },
     };
     this.accounts.push(account);
     this.byId.set(account.id, account);
@@ -136,7 +137,7 @@ class AccountService {
     const account = {
       id: crypto.randomUUID(), email: verifiedEmail, password_hash: null, firebase_uid: uid, social_providers: [provider],
       display_name: name, created_at: new Date(this.clock()).toISOString(),
-      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0 },
+      stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0, coins_won: 0 },
     };
     this.accounts.push(account);
     this.byId.set(account.id, account);
@@ -214,12 +215,9 @@ class AccountService {
     for (const [key, value] of Object.entries(delta)) account.stats[key] = (account.stats[key] || 0) + value;
   }
 
+  /** Top players by coins won online (see coins.js). */
   leaderboard(limit = 20) {
-    return this.accounts
-      .filter((a) => a.stats.games_played > 0 || a.stats.tournament_wins > 0)
-      .sort((a, b) => b.stats.tournament_wins - a.stats.tournament_wins || b.stats.wins - a.stats.wins || a.stats.games_played - b.stats.games_played)
-      .slice(0, limit)
-      .map((a, i) => ({ rank: i + 1, player_id: a.id, display_name: a.display_name, ...a.stats }));
+    return buildLeaderboard(this.accounts, null, limit).entries;
   }
 
   /** Only what the signed-in player may see about themselves. */

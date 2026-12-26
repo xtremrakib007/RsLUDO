@@ -9,6 +9,7 @@ const SCREENS := {
 	"online": "res://scenes/screens/online.tscn",
 	"account": "res://scenes/screens/account.tscn",
 	"tournaments": "res://scenes/screens/tournaments.tscn",
+	"leaderboard": "res://scenes/screens/leaderboard.tscn",
 	"about": "res://scenes/screens/about.tscn",
 	"profile": "res://scenes/screens/profile.tscn",
 	"settings": "res://scenes/screens/settings.tscn",
