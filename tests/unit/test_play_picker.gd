@@ -129,7 +129,7 @@ func test_picker_start_hands_over_to_online_or_lobby() -> void:
 func test_home_tiles_open_real_screens() -> void:
 	var screen := await _open("home")
 	var expect := {"TwoPlayers": "play", "FourPlayers": "play", "PlayWithFriends": "play", "PassAndPlay": "play", "TeamUpFriends": "online",
-		"Settings": "settings", "Me": "profile", "CoinPill": "rewards", "OnlineHub": "online", "Event": "events",
+		"Settings": "settings", "Me": "profile", "CoinPill": "rewards", "OnlineHub": "online", "Friends": "friends", "Event": "events",
 		"NavRewards": "rewards", "NavLeaderboard": "leaderboard", "NavTournaments": "tournaments", "NavProfile": "profile"}
 	for node_name in expect:
 		var button := screen.find_child(node_name, true, false) as BaseButton

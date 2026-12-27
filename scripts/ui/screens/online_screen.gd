@@ -55,6 +55,7 @@ var _login_pending: Control
 ## Where this player's Team Up party stands (see party_state).
 var _party := ""
 var _players_box: VBoxContainer
+var _friends_button: Button
 var _active_room_code := ""
 var _room_status := ""
 var _room_has_space := false
@@ -73,6 +74,9 @@ func build() -> void:
 	content.add_child(_picker_section())
 	content.add_child(_friends_section())
 	content.add_child(_players_section())
+	_friends_button = UIKit.button("FRIENDS", UIKit.ButtonKind.SECONDARY, 60)
+	_friends_button.pressed.connect(SceneRouter.goto.bind("friends"))
+	content.add_child(_friends_button)
 	var tournaments := UIKit.button("TOURNAMENTS", UIKit.ButtonKind.SECONDARY, 60)
 	tournaments.pressed.connect(SceneRouter.goto.bind("tournaments"))
 	content.add_child(tournaments)
@@ -82,6 +86,7 @@ func build() -> void:
 	OnlineService.message_received.connect(_on_message)
 	OnlineService.account_changed.connect(func(_account: Dictionary) -> void: _refresh_account())
 	OnlineService.presence_changed.connect(_on_presence)
+	OnlineService.friends_changed.connect(_on_friends_changed)
 	OnlineService.social_sign_in_changed.connect(_on_social_changed)
 	InviteLinks.code_received.connect(_on_invite_code)
 	_refresh_account()
@@ -95,6 +100,7 @@ func build() -> void:
 	elif not OnlineService.server_url().is_empty() and OnlineService.ensure_connected(_name.text):
 		_status.text = "Connecting..."
 	_show_invite()
+	_on_friends_changed()
 	# New visitors who are not signed in see the sign-in popup first, unless they came
 	# from a friend's invite link: then they join as a guest straight away.
 	_build_login_popup()
@@ -718,10 +724,22 @@ func _on_presence(count: int, players: Array) -> void:
 	_render_players(players)
 
 
+## The FRIENDS button shows waiting requests, and blocked players leave the list.
+func _on_friends_changed() -> void:
+	var waiting := OnlineService.friend_requests_waiting()
+	_friends_button.text = "FRIENDS (%d)" % waiting if waiting > 0 else "FRIENDS"
+	_render_players(OnlineService.online_players)
+
+
+## The invite card on this screen shows invites.
+func _invite_style() -> String:
+	return "none"
+
+
 func _render_players(players: Array) -> void:
 	for child in _players_box.get_children():
 		child.queue_free()
-	var others := players.filter(func(p: Variant) -> bool: return p is Dictionary and str(p.get("player_id", "")) != OnlineService.player_id)
+	var others := players.filter(func(p: Variant) -> bool: return p is Dictionary and str(p.get("player_id", "")) != OnlineService.player_id and not OnlineService.is_blocked(p))
 	if others.is_empty():
 		var empty_text := "No other players online right now." if OnlineService.is_connected_to_server() else "Connect to see who is online."
 		_players_box.add_child(UIKit.label(empty_text, 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
@@ -746,6 +764,10 @@ func _render_players(players: Array) -> void:
 		invite.tooltip_text = "Create a room first, then invite players." if not can_invite else ""
 		invite.pressed.connect(OnlineService.invite_player.bind(str(p.get("player_id", ""))))
 		row.add_child(invite)
+		var more := UIKit.button("MORE", UIKit.ButtonKind.GHOST, 44)
+		more.custom_minimum_size.x = 80
+		more.pressed.connect(func() -> void: PlayerSheet.open(self, p))
+		row.add_child(more)
 		_players_box.add_child(row)
 
 
@@ -753,10 +775,7 @@ func _show_invite() -> void:
 	var invite := OnlineService.pending_invite
 	_invite_card.visible = not invite.is_empty()
 	if not invite.is_empty():
-		if bool(invite.get("party", false)):
-			_invite_label.text = "%s wants you as their Team Up partner (2 vs 2 against random players)." % str(invite.get("from_name", "A player"))
-		else:
-			_invite_label.text = "%s invited you to a %d-player game." % [str(invite.get("from_name", "A player")), int(invite.get("player_count", 2))]
+		_invite_label.text = InvitePopup.text_for(invite)
 
 
 func _on_message(message: Dictionary) -> void:

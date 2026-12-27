@@ -8,6 +8,7 @@ const T = require("./tournaments");
 const { AccountService } = require("./accounts");
 const { providerName } = require("./firebase");
 const { createMatchChat, cleanText } = require("./chat");
+const { createFriends } = require("./friends");
 const coins = require("./coins");
 
 const PROTOCOL_VERSION = 2;
@@ -21,6 +22,7 @@ const RATE_WINDOWS = {
   PING: [20, 60_000], EMAIL_CONTINUE: [30, 10 * 60_000],
   CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
   INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000], SPECTATE: [30, 60_000], TOURNAMENT_READY: [20, 60_000], CUP_MESSAGE_SEND: [12, 60_000],
+  FRIENDS: [60, 60_000], FRIEND_REQUEST: [30, 10 * 60_000], BLOCK_PLAYER: [30, 10 * 60_000], REPORT_PLAYER: [10, 10 * 60_000],
   DEFAULT: [40, 10_000],
 };
 const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN", "EMAIL_CONTINUE"]);
@@ -87,6 +89,17 @@ const ERROR_TEXT = {
   DELETE_WITH_SOCIAL: "Confirm with Google to delete this account.",
   SOCIAL_WRONG_ACCOUNT: "That is a different Google account. Your RS Ludo account was not deleted. Try again with the one you sign in with.",
   WRONG_PASSWORD: "That password is not right. Your account was not deleted.",
+  FRIENDS_NEED_ACCOUNT: "Sign in or create an account to add friends.",
+  PLAYER_NOT_FOUND: "That player is no longer here.",
+  THAT_IS_YOU: "That's you.",
+  PLAYER_IS_GUEST: "That player is a guest. Guests can't be added as friends.",
+  ALREADY_FRIENDS: "You are already friends.",
+  UNBLOCK_FIRST: "You blocked this player. Unblock them first.",
+  FRIENDS_FULL: "One of you has no room for more friends.",
+  REQUEST_GONE: "That friend request is no longer waiting.",
+  PICK_A_REASON: "Pick a reason for the report.",
+  REPORT_GONE: "That report is no longer here.",
+  CHAT_MUTED: "The game's admin paused your chat after a report. You can still play.",
   SIGN_IN_TOKEN_INVALID: "Sign-in could not be verified. Please try again.",
   SIGN_IN_TOKEN_EXPIRED: "Sign-in could not be verified. Please try again.",
   SIGN_IN_UNAVAILABLE: "Sign-in is not reachable right now. Please try again.",
@@ -263,6 +276,8 @@ function createGameServer(options = {}) {
       id: p.id, token_hash: p.token_hash, name: p.name, account_id: p.account_id,
       room_id: p.room_id, seat: p.seat, disconnected_at: p.connected ? clock() : p.disconnected_at,
       ...(p.bot ? { bot: true } : {}),
+      ...((p.blocked_players || []).length ? { blocked_players: p.blocked_players } : {}),
+      ...(p.chat_muted_until > clock() ? { chat_muted_until: p.chat_muted_until } : {}),
     }));
     return { version: 1, saved_at: clock(), sessions: sessionsOut, rooms: roomsOut };
   }
@@ -281,6 +296,8 @@ function createGameServer(options = {}) {
       if (!s || typeof s.id !== "string" || typeof s.token_hash !== "string") continue;
       const session = { id: s.id, token: null, token_hash: s.token_hash, name: safeDisplayName(s.name), account_id: s.account_id || null, ws: null, connected: false, room_id: s.room_id || null, seat: s.seat ?? null, disconnected_at: now };
       if (session.account_id && !accounts.get(session.account_id)) session.account_id = null;
+      if (Array.isArray(s.blocked_players)) session.blocked_players = s.blocked_players;
+      if (s.chat_muted_until) session.chat_muted_until = s.chat_muted_until;
       // Bots never go offline: they come back with their room and keep playing.
       if (s.bot) Object.assign(session, { bot: true, account_id: null, connected: true });
       players.set(session.id, session);
@@ -545,6 +562,10 @@ function createGameServer(options = {}) {
   // filled by random players, or by another pair searching the same way.
   const TEAM_SEATS = [[0, 2], [1, 3]];
   function occupants(room) { return room.seats.filter(Boolean); }
+  /** True when any of these players and someone seated in the room blocked one another: no random match then. */
+  function hasBlocks(sessions, room) {
+    return occupants(room).some((m) => { const p = players.get(m.id); return p && sessions.some((s) => friends.blockedBetween(s, p)); });
+  }
   function partyMembers(room, partyId) { return partyId ? room.seats.filter((m) => m && m.party === partyId) : []; }
   /** True while every seated player is connected and in this room. */
   function everyoneHere(room) {
@@ -954,6 +975,7 @@ function createGameServer(options = {}) {
     if (touched.length) persistTournaments();
     if (cloud.delete(accountId)) persistCloud();
     for (const [key, p] of socialPending) if (p.link_account_id === accountId || (p.result && p.result.account_id === accountId)) socialPending.delete(key);
+    friends.removeAccount(accountId, playerIds, DELETED_NAME);
     accounts.remove(accountId);
     if (session) {
       session.account_id = null;
@@ -1223,7 +1245,7 @@ function createGameServer(options = {}) {
       const team = !!msg.team && count === 4;
       // Quick mode (two pawns, first home wins) only matches with other Quick mode players.
       const quickGame = !team && !!msg.quick_game;
-      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && !!r.quick_game === quickGame && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r));
+      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && !!r.team === team && !!r.quick_game === quickGame && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r) && !hasBlocks([session], r));
       if (!room) { room = makeRoom(count, { quick: true, search_started_at: clock(), ...(team ? { team: true } : quickGame ? { quick_game: true } : {}) }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.
@@ -1253,7 +1275,7 @@ function createGameServer(options = {}) {
       const pair = partyMembers(room, me.party);
       if (pair.length !== 2 || !everyoneHere(room)) throw Error("PARTNER_NOT_HERE");
       // Join a Team Up search that still has a whole team free (two solo players, or another pair).
-      const target = [...rooms.values()].find((r) => r !== room && r.status === "LOBBY" && r.quick && r.team && r.player_count === 4 && !r.tournament_id && occupants(r).length > 0 && occupants(r).length <= 2 && everyoneHere(r));
+      const target = [...rooms.values()].find((r) => r !== room && r.status === "LOBBY" && r.quick && r.team && r.player_count === 4 && !r.tournament_id && occupants(r).length > 0 && occupants(r).length <= 2 && everyoneHere(r) && !hasBlocks(pair.map((m) => players.get(m.id)), r));
       let live = room;
       if (target) { moveMembers(pair, room, target); live = target; }
       else { Object.assign(room, { party_lobby: false, quick: true, search_started_at: clock() }); arrangeTeamSeats(room); }
@@ -1294,6 +1316,9 @@ function createGameServer(options = {}) {
       if (room.seats.every(Boolean) || (room.party_lobby && occupants(room).length >= 2)) throw Error("ROOM_FULL");
       const target = players.get(String(msg.player_id || ""));
       if (!target || !target.connected || target.bot || target === session) throw Error("PLAYER_OFFLINE");
+      if (friends.hasBlocked(session, target)) throw Error("UNBLOCK_FIRST");
+      // They blocked this player: the invite goes nowhere, and the sender is not told.
+      if (friends.hasBlocked(target, session)) { send(ws, { type: "INVITE_SENT", player_id: target.id, display_name: target.name }); return; }
       const targetRoom = rooms.get(target.room_id);
       if (targetRoom && targetRoom.status !== "COMPLETED") throw Error("PLAYER_BUSY");
       sendTo(target, { type: "INVITE", from_player_id: session.id, from_name: session.name, room_code: room.code, player_count: room.player_count, party: !!room.party_lobby });
@@ -1551,8 +1576,16 @@ function createGameServer(options = {}) {
 
   /** Applies a completed browser sign-in (or its error) to the waiting connection. */
   // Text chat, emoji reactions and voice chat between players in the same room.
-  const chat = createMatchChat({ rooms, players, findMember, sendTo, send, clock });
+  const chat = createMatchChat({
+    rooms, players, findMember, sendTo, send, clock,
+    blockedBetween: (a, b) => friends.blockedBetween(a, b), chatMuted: (session) => friends.chatMuted(session),
+  });
   Object.assign(COMMANDS, chat.commands);
+  const friends = createFriends({
+    store, clock, players, rooms, accounts, send, sendTo, sessionForAccount, playerStatus, isAdmin, accountView,
+    schedulePresence, persistLive, roomChanged: sendRoom, history: () => history, chatHistory: (roomId) => chat._history.get(roomId),
+  });
+  Object.assign(COMMANDS, friends.commands);
 
   function finishSocialSignIn(ws, session, result) {
     if (result.error) { fail(ws, result.error, { request: "SOCIAL_SIGN_IN" }); return; }
@@ -1766,6 +1799,7 @@ function createGameServer(options = {}) {
     dropFreeBots();
     for (const [key, bucket] of rateBuckets) if (now - bucket.started_at > 60 * 60_000) rateBuckets.delete(key);
     for (const [key, pending] of socialPending) if (now - pending.created_at > SOCIAL_PENDING_TTL_MS) socialPending.delete(key);
+    friends.tick();
     persistLive();
   }
 

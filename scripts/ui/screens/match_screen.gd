@@ -36,6 +36,11 @@ var _marked_open := false
 const MAX_BOARD_WIDTH := 1100.0
 
 
+## No popup over a running match.
+func _invite_style() -> String:
+	return "toast"
+
+
 func _max_content_width() -> float:
 	return MAX_BOARD_WIDTH
 

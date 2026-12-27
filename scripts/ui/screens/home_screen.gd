@@ -13,6 +13,7 @@ var _account_label: Label
 var _continue_box: VBoxContainer
 var _coins_button: Button
 var _daily_button: Button
+var _friends_button: Button
 ## The menu bar fixed to the bottom of the screen.
 var _nav: PanelContainer
 ## The daily bonus popup, while it is open.
@@ -228,6 +229,12 @@ func _middle_row() -> Control:
 	_daily_button.name = "DailyButton"
 	_daily_button.pressed.connect(_on_daily_pressed)
 	left.add_child(_daily_button)
+	_friends_button = LobbyKit.side_button(GameIcon.Kind.PEOPLE, "FRIENDS", Color("14857c"), LobbyKit.count_text(OnlineService.friend_requests_waiting()))
+	_friends_button.name = "Friends"
+	_friends_button.pressed.connect(SceneRouter.goto.bind("friends"))
+	OnlineService.friends_changed.connect(func() -> void:
+		LobbyKit.set_badge(_friends_button.get_node("Badge") as Label, LobbyKit.count_text(OnlineService.friend_requests_waiting())))
+	left.add_child(_friends_button)
 	row.add_child(left)
 	row.add_child(HomeCarousel.new(_slides()))
 	var right := VBoxContainer.new()
