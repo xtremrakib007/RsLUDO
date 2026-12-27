@@ -69,6 +69,8 @@ jobs:
           # from the rounded project icon, whose see-through corners iOS fills with black,
           # so use the square PWA icon instead.
           cp assets/pwa/icon_180.png build/web/index.apple-touch-icon.png
+          # Search and share tags, the rules pages and the sitemap.
+          python3 tools/add_site_pages.py build/web
           ls -la build/web
           du -sh build/web
 

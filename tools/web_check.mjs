@@ -27,6 +27,13 @@ const pwa = await page.evaluate(async () => {
   const touchIcon = document.querySelector('link[rel="apple-touch-icon"]');
   if (!touchIcon || !(await fetch(touchIcon.href)).ok) out.push('apple-touch-icon missing');
   if (!document.querySelector('meta[name="apple-mobile-web-app-capable"]')) out.push('apple-mobile-web-app-capable missing');
+  // Search engines and link previews read only the HTML (tools/add_site_pages.py).
+  for (const sel of ['meta[name="description"]', 'link[rel="canonical"]', 'meta[property="og:image"]', 'script[type="application/ld+json"]']) {
+    if (document.querySelectorAll(sel).length !== 1) out.push(`expected one ${sel}`);
+  }
+  for (const path of ['ludo-rules/', 'snakes-and-ladders/', 'sitemap.xml', 'img/share.jpg']) {
+    if (!(await fetch(path)).ok) out.push(`${path} does not load`);
+  }
   const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
   if (!reg) out.push('no service worker registered (needed to play offline)');
   return out;
