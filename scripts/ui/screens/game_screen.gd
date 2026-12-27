@@ -70,6 +70,7 @@ func build() -> void:
 	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board_holder.clip_contents = false
 	board = BoardView.new()
+	board.looks = _config.looks()
 	board.setup(_config.seats())
 	board.set_view_turns(_view_turns)
 	board.pawn_tapped.connect(_on_pawn_tapped)

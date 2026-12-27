@@ -10,7 +10,8 @@ func build() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	var preview := PawnPreview.new(AppState.avatar_seat)
+	var preview := PawnPreview.new(AppState.avatar_seat, AppState.token_look)
+	AppState.token_changed.connect(preview.wear_token)
 	preview.custom_minimum_size = Vector2(120, 130)
 	column.add_child(preview)
 	column.add_child(UIKit.title(AppState.guest_name if AppState.has_profile() else "Guest Player", 28, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
@@ -24,7 +25,9 @@ func build() -> void:
 	_name_input.max_length = 18
 	_name_input.custom_minimum_size.y = 58
 	content.add_child(_name_input)
-	content.add_child(UIKit.section_label("PAWN AVATAR"))
+	content.add_child(UIKit.section_label("YOUR TOKEN"))
+	content.add_child(TokenButton.new())
+	content.add_child(UIKit.section_label("PICTURE COLOUR"))
 	_avatar_choice = OptionButton.new()
 	for i in BoardLayout.SEAT_COUNT:
 		_avatar_choice.add_item(Palette.seat_name(i).capitalize(), i)

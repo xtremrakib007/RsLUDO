@@ -1,5 +1,5 @@
 extends BaseScreen
-## Rewards: daily bonus, achievements and dice styles bought with coins.
+## Rewards: daily bonus, achievements, tokens and dice styles bought with coins.
 
 var _coins_label: Label
 var _daily_box: VBoxContainer
@@ -35,6 +35,9 @@ func build() -> void:
 	_achievements_box = VBoxContainer.new()
 	_achievements_box.add_theme_constant_override("separation", 8)
 	content.add_child(_achievements_box)
+	content.add_child(UIKit.section_label("YOUR TOKEN"))
+	content.add_child(TokenButton.new())
+	AppState.token_changed.connect(_refresh)
 	content.add_child(UIKit.section_label("DICE STYLES"))
 	_dice_box = GridContainer.new()
 	_dice_box.columns = 3

@@ -130,6 +130,14 @@ func bot_count() -> int:
 	return players.size() - human_count()
 
 
+## seat -> how that player's pawns look.
+func looks() -> Dictionary:
+	var result := {}
+	for player in players:
+		result[player.seat] = player.look
+	return result
+
+
 func is_bot(seat: int) -> bool:
 	var player := player_at_seat(seat)
 	return player != null and player.is_bot()

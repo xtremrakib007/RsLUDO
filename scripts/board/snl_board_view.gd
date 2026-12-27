@@ -23,6 +23,10 @@ func _ready() -> void:
 	_rebuild_pawns()
 
 
+## seat -> how that player's pawn looks (see Rewards.TOKENS).
+var looks: Dictionary = {}
+
+
 func setup(p_board: SnlBoard, p_seats: Array[int]) -> void:
 	board = p_board
 	seats = p_seats.duplicate()
@@ -185,6 +189,7 @@ func _rebuild_pawns() -> void:
 	for seat in seats:
 		var pawn := PawnToken.new()
 		pawn.seat = seat
+		pawn.look = str(looks.get(seat, "classic"))
 		add_child(pawn)
 		_pawns[seat] = pawn
 	_layout_pawns()

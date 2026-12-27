@@ -14,6 +14,8 @@ var active_seats: Array[int] = [0, 1, 2, 3]
 ## Vector2i(seat, pawn) -> PawnToken
 var _pawns: Dictionary = {}
 var _state: MatchState = null
+## seat -> how that player's pawns look (see Rewards.TOKENS).
+var looks: Dictionary = {}
 var _selectable: Array[Vector2i] = []
 ## Quarter turns (clockwise) the board is shown with. Online, the board turns so
 ## your own colour sits at the bottom left; the rules never see this.
@@ -217,6 +219,7 @@ func _rebuild_pawns() -> void:
 		for i in BoardLayout.PAWNS_PER_PLAYER:
 			var pawn := PawnToken.new()
 			pawn.seat = seat
+			pawn.look = str(looks.get(seat, "classic"))
 			add_child(pawn)
 			_pawns[Vector2i(seat, i)] = pawn
 	_layout_pawns()

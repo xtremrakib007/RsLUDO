@@ -46,6 +46,7 @@ func build() -> void:
 	content.add_child(_variation_section())
 	content.add_child(_count_section())
 	content.add_child(_team_switch())
+	content.add_child(TokenButton.new())
 	_start = UIKit.button(PlayChoices.start_label(kind), UIKit.ButtonKind.PRIMARY, 84)
 	_start.name = "Start"
 	_start.add_theme_font_size_override("font_size", 30)
@@ -63,6 +64,7 @@ func _top_row() -> Control:
 	var row := HBoxContainer.new()
 	_coins = LobbyKit.coin_pill(AppState.coins, SceneRouter.goto.bind("rewards"))
 	row.add_child(_coins)
+	AppState.token_changed.connect(_show_coins)
 	row.add_child(UIKit.spacer(false))
 	(row.get_child(1) as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var close := Button.new()
@@ -82,6 +84,10 @@ func _top_row() -> Control:
 	UIKit.add_press_feedback(close)
 	row.add_child(close)
 	return row
+
+
+func _show_coins() -> void:
+	(_coins.find_child("Amount", true, false) as Label).text = LobbyKit.short_number(AppState.coins)
 
 
 func _title_pill() -> Control:

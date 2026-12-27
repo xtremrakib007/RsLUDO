@@ -229,7 +229,7 @@ func _account_card() -> Control:
 	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color(0.02, 0.04, 0.14, 0.5), 30, Color(Palette.GOLD_TOP, 0.3), 2, 12))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(GameIcon.new(GameIcon.Kind.PERSON, 30))
+	row.add_child(TokenButton.small())
 	_account_label = UIKit.title("", 19)
 	_account_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_account_label.clip_text = true
@@ -498,7 +498,7 @@ func _fill_seats(row: HBoxContainer, room: Dictionary, show_ready: bool) -> void
 			var ready := bool(p.get("ready", false))
 			mark = "READY" if ready else "NOT READY"
 			tint = Color("7ff0bd") if ready else Palette.TEXT_MUTED
-		row.add_child(LobbyKit.seat_spot(int(p.get("seat", 0)), "You" if me else str(p.get("display_name", "Player")), mark, tint))
+		row.add_child(LobbyKit.seat_spot(int(p.get("seat", 0)), "You" if me else str(p.get("display_name", "Player")), mark, tint, AppState.token_look if me else str(p.get("look", "classic"))))
 	for i in free_seats:
 		row.add_child(LobbyKit.seat_spot(0, ""))
 	_apply_visual_density(row)
