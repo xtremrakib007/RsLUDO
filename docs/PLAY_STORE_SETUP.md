@@ -115,6 +115,8 @@ New personal developer accounts must run a **closed test with at least 12 tester
 
 ## Test APK
 
-The debug APK built on every push is now **RS Ludo Test** (`com.rsludo.game.debug`), so it
-can be installed next to the Play Store version. The older test app (package
+The debug APK built on every push is named **RS Ludo**, like the Play Store version, but it keeps
+its own package (`com.rsludo.game.debug`), so it can be installed next to the Play Store version.
+It is debug-signed and is for testing only: Play Store releases come from the signed release
+build (`play-release.yml`). The older test app (package
 `com.rsludo.ludosocial`, named "Ludo Social") can be uninstalled.
