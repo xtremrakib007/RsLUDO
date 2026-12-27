@@ -362,6 +362,14 @@ func add_cup_prize(amount: int) -> void:
 	_save_profile()
 
 
+## Coins for a rewarded video the player watched (see Ads and AdRules).
+func add_ad_reward(amount: int) -> void:
+	if amount <= 0:
+		return
+	coins += amount
+	_save_profile()
+
+
 func claim_event(day: int = Rewards.today()) -> int:
 	if not can_claim_event(day):
 		return 0

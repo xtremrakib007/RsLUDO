@@ -34,11 +34,29 @@ func build() -> void:
 	effects_box.add_child(effects)
 	effects_box.add_child(UIKit.label("Moving lights, shining buttons and more sparkles and confetti. Phones start with this off for the smoothest play.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	content.add_child(_setting_card(effects_box))
+	if Ads.available():
+		_add_ads_section()
 	var note := UIKit.label("RsLUDO automatically scales its interface to your screen. Use your device's system display settings to change overall brightness.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	content.add_child(_setting_card(note))
 	var reset := UIKit.button("RESET AUDIO SETTINGS", UIKit.ButtonKind.GHOST)
 	reset.pressed.connect(_reset_audio)
 	content.add_child(reset)
+
+## Ad privacy choices: Google's consent form, where the law asks for it (e.g. EEA, UK).
+func _add_ads_section() -> void:
+	content.add_child(UIKit.section_label("ADS"))
+	var box := VBoxContainer.new()
+	box.add_child(UIKit.label("Ads only show between matches, never during a turn, an online match or a cup. Videos are always your choice.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	var privacy := UIKit.button("AD PRIVACY CHOICES", UIKit.ButtonKind.SECONDARY, 52)
+	privacy.name = "AdPrivacy"
+	privacy.visible = Ads.privacy_options_required
+	privacy.pressed.connect(Ads.show_privacy_options)
+	Ads.privacy_options_changed.connect(func(required: bool) -> void:
+		if is_instance_valid(privacy):
+			privacy.visible = required)
+	box.add_child(privacy)
+	content.add_child(_setting_card(box))
+
 
 func _setting_card(child: Control) -> Control:
 	var card := UIKit.card(Palette.PANEL, 20, 16)

@@ -1,0 +1,17 @@
+// RS Ludo ads: a small Godot Android plugin around Google's AdMob SDK.
+// Built by tools/build_ads_plugin.sh with the Godot Gradle template's Gradle,
+// so it uses the same Gradle and Android Gradle Plugin as the app.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "rsludo-ads"

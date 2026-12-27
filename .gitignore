@@ -14,3 +14,9 @@ export_credentials.cfg
 
 # Test logs
 *.log
+
+# AdMob plugin, built by tools/build_ads_plugin.sh
+/addons/rsludo_ads/bin/
+/addons/rsludo_ads/android/build/
+/addons/rsludo_ads/android/.gradle/
+/addons/rsludo_ads/android/local.properties

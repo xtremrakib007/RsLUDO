@@ -5,6 +5,9 @@ const PLACES := ["1st", "2nd", "3rd", "4th"]
 ## Gold, silver and bronze for the first three places.
 const MEDAL_COLORS := [Color("ffd65a"), Color("d7dee8"), Color("e09a5c")]
 
+## "Watch a video: double your coins" (Android app only; hidden until a video is ready).
+var _double_button: Button
+
 
 func build() -> void:
 	content.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -16,6 +19,8 @@ func build() -> void:
 		return
 
 	AudioManager.play_win()
+	# First time this result is shown (it is counted once, even if the screen opens again).
+	var fresh := AppState.last_match_pending
 	AppState.record_completed_match()
 	var winner := config.player_at_seat(ranking[0])
 	var hero := CenterContainer.new()
@@ -46,6 +51,11 @@ func build() -> void:
 			var amount_label := coins_row.get_child(1) as Label
 			var amount := AppState.last_match_coins
 			(func() -> void: Fx.count_up(amount_label, 0, amount, 1.0, "+%d coins", 0.45)).call_deferred()
+		if fresh:
+			_add_double_button()
+	# Outside cups, a finished match counts toward the next full-screen ad.
+	if fresh and AppState.last_match_tournament_id.is_empty():
+		Ads.count_finished_match()
 
 	var table := UIKit.card()
 	var rows := VBoxContainer.new()
@@ -120,10 +130,10 @@ func _add_buttons(can_replay: bool) -> void:
 	if can_replay:
 		var again := UIKit.button("Play Again")
 		var mode := ModeRegistry.get_mode(AppState.match_config.mode_id)
-		again.pressed.connect(SceneRouter.goto.bind(mode.game_screen if mode != null else "home"))
+		again.pressed.connect(_leave.bind(mode.game_screen if mode != null else "home"))
 		content.add_child(again)
 	var home := UIKit.button("Home", UIKit.ButtonKind.SECONDARY)
-	home.pressed.connect(SceneRouter.goto.bind("home"))
+	home.pressed.connect(_leave.bind("home"))
 	content.add_child(home)
 
 
@@ -140,8 +150,55 @@ func _add_online_buttons() -> void:
 		lobby.pressed.connect(_leave_to_online)
 		content.add_child(lobby)
 	var home := UIKit.button("Home", UIKit.ButtonKind.SECONDARY)
-	home.pressed.connect(SceneRouter.goto.bind("home"))
+	# Rematch and the lobby keep players together, so only Home may show an ad,
+	# and never after a cup match.
+	if AppState.last_match_tournament_id.is_empty():
+		home.pressed.connect(_leave.bind("home"))
+	else:
+		home.pressed.connect(SceneRouter.goto.bind("home"))
 	content.add_child(home)
+
+
+## Goes to screen_id, after a full-screen ad when one is due (Android app only).
+func _leave(screen_id: String) -> void:
+	Ads.then_maybe_interstitial(SceneRouter.goto.bind(screen_id))
+
+
+func _add_double_button() -> void:
+	var amount := AdRules.double_amount(AppState.last_match_coins, not AppState.last_match_tournament_id.is_empty())
+	if not Ads.available() or amount <= 0 or Ads.double_videos_left() <= 0:
+		return
+	_double_button = UIKit.button("▶  WATCH VIDEO: +%d COINS" % amount, UIKit.ButtonKind.SECONDARY, 56)
+	_double_button.name = "DoubleCoins"
+	_double_button.pressed.connect(_watch_to_double)
+	_double_button.visible = Ads.rewarded_ready()
+	Ads.rewarded_ready_changed.connect(_on_video_ready)
+	var holder := CenterContainer.new()
+	holder.add_child(_double_button)
+	content.add_child(holder)
+
+
+func _on_video_ready(ready: bool) -> void:
+	if is_instance_valid(_double_button) and not _double_button.disabled:
+		_double_button.visible = ready
+
+
+func _watch_to_double() -> void:
+	_double_button.disabled = true
+	Ads.watch_to_double(AppState.last_match_coins, not AppState.last_match_tournament_id.is_empty(), _on_doubled)
+
+
+func _on_doubled(coins: int) -> void:
+	if not is_instance_valid(_double_button):
+		return
+	if coins <= 0:
+		_double_button.disabled = false
+		_double_button.visible = Ads.rewarded_ready()
+		show_toast("Watch the whole video to get the coins.")
+		return
+	_double_button.text = "+%d COINS ADDED" % coins
+	AudioManager.play_win()
+	show_toast("+%d coins! Thanks for watching." % coins)
 
 
 ## Reopens the same online room so everyone still there can play again.

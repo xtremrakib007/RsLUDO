@@ -27,6 +27,7 @@ UiTheme="*res://scripts/autoload/ui_theme.gd"
 AudioManager="*res://scripts/autoload/audio_manager.gd"
 OnlineService="*res://scripts/net/online_service.gd"
 InviteLinks="*res://scripts/autoload/invite_links.gd"
+Ads="*res://scripts/net/ads.gd"
 
 [display]
 
@@ -57,3 +58,13 @@ environment/defaults/default_clear_color=Color(0.051, 0.075, 0.2, 1)
 
 online/server_url="wss://rsludo-online.xtremrakib.workers.dev"
 online/invite_url="https://xtremrakib007.github.io/RsLUDO/"
+
+; AdMob (Android app only). Google's test IDs until tools/set_ad_ids.sh builds in
+; the real ones from the repository variables ADMOB_APP_ID, ADMOB_REWARDED_UNIT and
+; ADMOB_INTERSTITIAL_UNIT (Play Store build only). See docs/ADMOB_SETUP.md.
+ads/enabled=true
+ads/android_app_id="ca-app-pub-3940256099942544~3347511713"
+ads/android_rewarded_unit="ca-app-pub-3940256099942544/5224354917"
+ads/android_interstitial_unit="ca-app-pub-3940256099942544/1033173712"
+ads/max_content_rating="T"
+ads/test_device_ids=""

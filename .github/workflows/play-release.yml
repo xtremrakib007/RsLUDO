@@ -13,6 +13,8 @@ name: Google Play internal testing
 # service account it still builds the AAB for a manual upload.
 # Optional repository variable PLAY_RELEASE_STATUS: "draft" until the first
 # release has been rolled out by hand, then remove it (default "completed").
+# Optional variables ADMOB_APP_ID, ADMOB_REWARDED_UNIT, ADMOB_INTERSTITIAL_UNIT:
+# your AdMob IDs (Google's test IDs until set). See docs/ADMOB_SETUP.md.
 # See docs/PLAY_STORE_SETUP.md.
 
 # On other branches it only checks that the bundle builds, signed with a
@@ -91,12 +93,12 @@ jobs:
 
       - name: Install the Gradle build template into the project
         if: steps.secrets.outputs.has_key == 'true'
-        run: |
-          mkdir -p android/build
-          unzip -q -o "$TEMPLATES_DIR/android_source.zip" -d android/build
-          printf '%s' "$(cat "$TEMPLATES_DIR/version.txt")" > android/.build_version
-          touch android/build/.gdignore
-          cat android/.build_version
+        run: tools/prepare_android_build.sh "$TEMPLATES_DIR"
+
+      # RS Ludo's own AdMob plugin, built from its source in addons/rsludo_ads/android.
+      - name: Build the AdMob plugin
+        if: steps.secrets.outputs.has_key == 'true'
+        run: JAVA_HOME="$JAVA_HOME_17_X64" tools/build_ads_plugin.sh
 
       - name: Point Godot at the Android SDK and Java
         if: steps.secrets.outputs.has_key == 'true'
@@ -138,12 +140,21 @@ jobs:
           RSLUDO_SERVER_URL: ${{ vars.RSLUDO_SERVER_URL }}
         run: tools/set_server_url.sh project.godot
 
-      # The plugin adds the invite link (rsludo://join/<code>) to the app's manifest.
-      # Godot applies manifest plugins only to Gradle builds, and refuses other
-      # Android exports while one is on, so it is turned on here and not in project.godot.
-      - name: Turn on the invite link plugin
+      # Real AdMob IDs (repository variables) go into the build that reaches Google Play.
+      # Branch build checks keep Google's test IDs. See docs/ADMOB_SETUP.md.
+      - name: Build in the AdMob IDs
+        if: steps.secrets.outputs.has_key == 'true' && steps.secrets.outputs.dry_run != 'true'
+        env:
+          ADMOB_APP_ID: ${{ vars.ADMOB_APP_ID }}
+          ADMOB_REWARDED_UNIT: ${{ vars.ADMOB_REWARDED_UNIT }}
+          ADMOB_INTERSTITIAL_UNIT: ${{ vars.ADMOB_INTERSTITIAL_UNIT }}
+        run: tools/set_ad_ids.sh project.godot
+
+      # The links plugin adds the invite link (rsludo://join/<code>) to the app's manifest;
+      # the ads plugin adds AdMob. Godot applies these plugins only to Gradle builds.
+      - name: Turn on the invite link and ads plugins
         if: steps.secrets.outputs.has_key == 'true'
-        run: printf '\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/rsludo_links/plugin.cfg")\n' >> project.godot
+        run: tools/enable_android_plugins.sh rsludo_links rsludo_ads
 
       - name: Import project
         if: steps.secrets.outputs.has_key == 'true'
@@ -175,6 +186,10 @@ jobs:
           fi
           echo "Invite link intent filter found in $found"
           grep -n -B4 -A1 'android:scheme="rsludo"' "$found"
+
+      - name: Check the app includes AdMob
+        if: steps.secrets.outputs.has_key == 'true'
+        run: tools/check_ads_manifest.sh any
 
       - name: Remove the upload key from the runner
         if: always()
