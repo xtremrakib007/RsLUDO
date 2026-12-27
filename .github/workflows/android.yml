@@ -134,9 +134,9 @@ jobs:
           grep -q "android.permission.REQUEST_INSTALL_PACKAGES" permissions.txt || { echo "::error::The test APK cannot open Android's installer"; exit 1; }
           "$AAPT" dump badging build/RsLUDO-debug.apk | grep -o "versionCode='[0-9]*'" | tee code.txt
           grep -q "versionCode='${TEST_BUILD}'" code.txt || { echo "::error::The APK does not carry build ${TEST_BUILD}"; exit 1; }
-          SIGNED=$("$APKSIGNER" verify --print-certs build/RsLUDO-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          SIGNED=$("$APKSIGNER" verify --print-certs build/RsLUDO-debug.apk 2>/dev/null | sed -n 's/^Signer.*certificate SHA-256 digest: *\([0-9a-fA-F]*\).*/\1/p' | head -n 1 | tr 'A-F' 'a-f')
           echo "Signed with ${SIGNED}"
-          [ "$SIGNED" = "$SIGNER_SHA256" ] || { echo "::error::The APK is signed with another key than the one built into it: apk=${SIGNED:-none} built-in=${SIGNER_SHA256:-none} certs=$("$APKSIGNER" verify --print-certs build/RsLUDO-debug.apk 2>&1 | tr '\n' ' ' | cut -c1-400)"; exit 1; }
+          [ "$SIGNED" = "$SIGNER_SHA256" ] || { echo "::error::The APK is signed with another key than the one built into it: apk=${SIGNED:-none} built-in=${SIGNER_SHA256:-none} certs=$("$APKSIGNER" verify --print-certs build/RsLUDO-debug.apk 2>/dev/null | tr '\n' ' ' | cut -c1-400)"; exit 1; }
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
