@@ -68,6 +68,9 @@ func _draw() -> void:
 	var bottom := c + Vector2(0, b)
 	var left := c + Vector2(-a, 0)
 	var depth := b * 0.22
+	if seats.max() >= BoardLayout.SEAT_COUNT:
+		_draw_six(c, a, depth)
+		return
 	# Soft shadow, then the board's edge, then its face.
 	draw_colored_polygon(_diamond(c + Vector2(0, depth * 2.2), a * 1.04, b * 1.04), Color(0.02, 0.03, 0.1, 0.35))
 	draw_colored_polygon(PackedVector2Array([left, bottom, right, right + Vector2(0, depth), bottom + Vector2(0, depth), left + Vector2(0, depth)]), Color("b9ad8f"))
@@ -98,6 +101,34 @@ func _draw() -> void:
 		var side := a * 0.30
 		var at := bottom + Vector2((i - (dice - 1) * 0.5) * side * 1.35, -side * 0.85)
 		_die(Rect2(at - Vector2(side, side) * 0.5, Vector2(side, side)), [5, 6, 3][i % 3])
+
+
+## The six-armed board: a tilted hexagon with six coloured yards.
+func _draw_six(c: Vector2, a: float, depth: float) -> void:
+	var tilt := Vector2(1.0, 0.5)
+	var rim := func(shift: Vector2, reach: float, turn: float) -> PackedVector2Array:
+		var points := PackedVector2Array()
+		for i in 6:
+			points.append(c + shift + Vector2.from_angle(turn + TAU * i / 6.0) * reach * tilt)
+		return points
+	var r := a * 0.9
+	draw_colored_polygon(rim.call(Vector2(0, depth * 2.2), r * 1.04, PI / 6.0), Color(0.02, 0.03, 0.1, 0.35))
+	draw_colored_polygon(rim.call(Vector2(0, depth), r, PI / 6.0), Color("b9ad8f"))
+	draw_colored_polygon(rim.call(Vector2.ZERO, r, PI / 6.0), Palette.BOARD_BG)
+	var placed: Array = []
+	for seat in 6:
+		var yard := c + Vector2.from_angle(SixBoardLayout.yard_angle(seat)) * r * 0.66 * tilt
+		draw_set_transform(yard, 0.0, tilt)
+		draw_circle(Vector2.ZERO, r * 0.25, Palette.seat_color(seat))
+		draw_circle(Vector2.ZERO, r * 0.14, Color(1, 1, 1, 0.9))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var arm := SixBoardLayout.arm_angle(seat)
+		draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(arm - PI / 6.0) * r * 0.26 * tilt, c + Vector2.from_angle(arm + PI / 6.0) * r * 0.26 * tilt]), Palette.seat_color(seat))
+		if seat in seats:
+			placed.append([seat, yard])
+	placed.sort_custom(func(x: Array, y: Array) -> bool: return (x[1] as Vector2).y < (y[1] as Vector2).y)
+	for item in placed:
+		_pawn(item[1], a * 0.13, Palette.seat_color(int(item[0])))
 
 
 func _diamond(c: Vector2, a: float, b: float) -> PackedVector2Array:

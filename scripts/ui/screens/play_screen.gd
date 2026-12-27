@@ -35,10 +35,10 @@ func build() -> void:
 	if not kind in [PlayChoices.ONLINE, PlayChoices.FRIENDS, PlayChoices.OFFLINE]:
 		kind = PlayChoices.ONLINE
 	count = int(setup.get("count", 4))
-	if not count in PlayChoices.COUNTS:
-		count = 4
 	if str(setup.get("variation", "")) in PlayChoices.variations(kind):
 		variation = str(setup.variation)
+	if not count in PlayChoices.counts(variation):
+		count = 4
 	team = bool(setup.get("team", false)) and PlayChoices.team_allowed(variation, count)
 	content.add_theme_constant_override("separation", 14)
 	content.add_child(_top_row())
@@ -186,12 +186,12 @@ func _count_section() -> Control:
 	box.add_child(_heading("PLAYERS"))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 10)
 	for n in PlayChoices.COUNTS:
 		var button := Button.new()
 		button.name = "Count%d" % n
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(140, 92)
+		button.custom_minimum_size = Vector2(122, 92)
 		button.pressed.connect(pick_count.bind(n))
 		var stack := VBoxContainer.new()
 		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -202,10 +202,10 @@ func _count_section() -> Control:
 		stack.add_child(UIKit.title(str(n), 30, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 		var dots := HBoxContainer.new()
 		dots.alignment = BoxContainer.ALIGNMENT_CENTER
-		dots.add_theme_constant_override("separation", 5)
+		dots.add_theme_constant_override("separation", 5 if n <= 4 else 3)
 		dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for seat in MatchConfig.seats_for_count(n):
-			dots.add_child(UIKit.color_dot(Palette.seat_color(seat), 18))
+			dots.add_child(UIKit.color_dot(Palette.seat_color(seat), 18 if n <= 4 else 13))
 		stack.add_child(dots)
 		UIKit.add_press_feedback(button)
 		row.add_child(button)
@@ -323,11 +323,13 @@ func _heading(text: String) -> Control:
 func pick_variation(id: String) -> void:
 	if id in PlayChoices.variations(kind):
 		variation = id
+		if not count in PlayChoices.counts(variation):
+			count = 4
 		_refresh()
 
 
 func pick_count(n: int) -> void:
-	if n in PlayChoices.COUNTS:
+	if n in PlayChoices.counts(variation):
 		count = n
 		_refresh()
 
@@ -346,9 +348,10 @@ func _refresh() -> void:
 		var on: bool = id == variation
 		(_medals[id] as LobbyKit.Medallion).picked = on
 		(button.find_child("Caption", true, false) as Label).add_theme_color_override("font_color", Palette.GOLD_TOP if on else Palette.TEXT_MUTED)
-	_note.text = PlayChoices.VARIATION_NOTES[variation]
+	_note.text = PlayChoices.note(kind, variation, count)
 	for n in _count_buttons:
 		var button: Button = _count_buttons[n]
+		button.visible = n in PlayChoices.counts(variation)
 		var normal := UIKit.raised_style(Color("2a3f8f") if n == count else Color("1a2a5e"), 22, false, 6)
 		var pressed := UIKit.raised_style(Color("2a3f8f") if n == count else Color("1a2a5e"), 22, true, 6)
 		if n == count:
@@ -363,7 +366,7 @@ func _refresh() -> void:
 	_entry.show_for(count)
 	if is_instance_valid(_art):
 		_art.queue_free()
-	_art = ModeArt.new(SnakesLaddersMode.ID if variation == PlayChoices.SNAKE else ClassicMode.ID)
+	_art = ModeArt.new(SnakesLaddersMode.ID if variation == PlayChoices.SNAKE else ClassicMode.ID, count)
 	_art_box.add_child(_art)
 	_place_art()
 

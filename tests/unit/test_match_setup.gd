@@ -49,7 +49,7 @@ func test_three_player_setup() -> void:
 
 
 func test_unsupported_setups_are_rejected() -> void:
-	assert_true(MatchConfig.create(ClassicMode.ID, 5) == null, "5 players")
+	assert_true(MatchConfig.create(ClassicMode.ID, 7) == null, "7 players")
 	assert_true(MatchConfig.create(ClassicMode.ID, 1) == null, "1 player")
 	assert_true(MatchConfig.create("unknown", 2) == null, "unknown mode")
 

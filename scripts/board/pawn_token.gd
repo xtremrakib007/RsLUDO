@@ -70,7 +70,7 @@ var fly_start: Vector2 = Vector2.ZERO
 var fly_end: Vector2 = Vector2.ZERO
 var fly_height: float = 0.0
 
-const HAIR_COLORS := [Color("5a2e1a"), Color("1d1d26"), Color("c47a2c"), Color("2b1a12")]
+const HAIR_COLORS := [Color("5a2e1a"), Color("1d1d26"), Color("c47a2c"), Color("2b1a12"), Color("3a2016"), Color("7a3b1e")]
 const PANTS_COLOR := Color("34405e")
 const SHOE_COLOR := Color("2a2230")
 
@@ -450,9 +450,16 @@ func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, o
 			draw_arc(centre, head_r * 0.92, PI * 1.0, PI * 2.0, 18, Color("2f7fe0"), head_r * 0.5, true)
 			draw_line(centre + Vector2(head_r * 0.2, -head_r * 0.55), centre + Vector2(head_r * 1.25, -head_r * 0.45), Color("2f7fe0"), head_r * 0.18, true)
 			draw_arc(centre + Vector2(-head_r * 0.7, -head_r * 0.1), head_r * 0.25, PI * 0.5, PI * 1.5, 8, hair, head_r * 0.2, true)
-		_:
+		3:
 			for i in 6:
 				draw_circle(centre + Vector2(-head_r * 0.7 + i * head_r * 0.28, -head_r * 0.75 - (i % 2) * head_r * 0.1), head_r * 0.3, hair)
+		4:
+			# Short hair with a bun on top.
+			draw_circle(centre + Vector2(-head_r * 0.15, -head_r * 1.2), head_r * 0.36, hair)
+			draw_arc(centre, head_r * 0.9, PI * 1.0, PI * 2.0, 18, hair, head_r * 0.38, true)
+		5:
+			# Straight hair down the back of the head.
+			draw_arc(centre, head_r * 0.94, PI * 0.72, PI * 1.95, 20, hair, head_r * 0.44, true)
 	# Face, looking the way the pawn faces (+x).
 	var eye_y := centre.y + head_r * 0.05
 	if face != Face.NORMAL:

@@ -8,7 +8,7 @@ extends HubScreen
 
 const AccountScreenScript := preload("res://scripts/ui/screens/account_screen.gd")
 const STATUS_TEXT := {"online": "Online", "in_room": "In a room", "playing": "Playing", "in_tournament": "In a tournament"}
-## The games you can pick for the 2, 3 and 4 players tiles.
+## The games you can pick for the player-count tiles.
 const GAMES := {"classic": "4 pawns each. First to bring them all home wins.", "quick": "2 pawns each. First to bring both home wins.", "kill": "The first player to capture a pawn wins. Stars are safe!"}
 const GAME_TITLES := {"classic": "Classic", "quick": "Quick", "kill": "1 Kill Win"}
 const KILL_ROOM_TEXT := "The first player to capture a pawn wins"
@@ -28,7 +28,7 @@ var _invite_card: Control
 var _invite_label: Label
 ## The play tiles; hidden while you search or are in a room.
 var _picker: VBoxContainer
-## player count ("2", "3", "4", "team_up", "friends") -> its tile
+## player count ("2" to "6"), "team_up" or "friends" -> its tile
 var _player_tiles: Dictionary = {}
 var _game_buttons: Dictionary = {}
 var _game_counts: Dictionary = {}
@@ -38,13 +38,13 @@ var _entry: EntryPicker
 var _view := "hub"
 var _search_card: Control
 var _search_title: Label
-var _search_seats: HBoxContainer
+var _search_seats: GridContainer
 var _search_note: Label
 var _cancel_button: Button
 ## When bots take the empty seats (ticks ms); -1 when they never do.
 var _bots_at_ms := -1
 var _room_title: Label
-var _room_seats: HBoxContainer
+var _room_seats: GridContainer
 var _code_label: Label
 var _players_card: Control
 var _server_box: Control
@@ -328,10 +328,17 @@ func _picker_section() -> Control:
 	small.add_theme_constant_override("separation", 10)
 	small.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	small.size_flags_stretch_ratio = 0.3
-	small.add_child(_tile("3", "3 PLAYERS", " ", Color("3a7fd0"), PlayTileArt.new("", [0, 1, 2], 0, GameIcon.Kind.DICE), 180, 17))
-	small.add_child(_tile("team_up", "TEAM UP", "2 vs 2", Color("2f9e5a"), PlayTileArt.new("", [0, 1, 2, 3], 0, GameIcon.Kind.PEOPLE), 180, 17))
-	small.add_child(_tile("friends", "TEAM UP", "with a friend", Color("c9416a"), PlayTileArt.new("", [0, 2], 0, GameIcon.Kind.HEART), 180, 17))
+	small.add_child(_tile("3", "3 PLAYERS", " ", Color("3a7fd0"), PlayTileArt.new("3", [0, 1, 2]), 180, 17))
+	small.add_child(_tile("5", "5 PLAYERS", " ", Color("d9661f"), PlayTileArt.new("5", [0, 1, 2, 3, 4]), 180, 17))
+	small.add_child(_tile("6", "6 PLAYERS", " ", Color("8a3fc4"), PlayTileArt.new("6", [0, 1, 2, 3, 4, 5]), 180, 17))
 	_picker.add_child(small)
+	var pairs := HBoxContainer.new()
+	pairs.add_theme_constant_override("separation", 10)
+	pairs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pairs.size_flags_stretch_ratio = 0.3
+	pairs.add_child(_tile("team_up", "TEAM UP", "2 vs 2", Color("2f9e5a"), PlayTileArt.new("", [0, 1, 2, 3], 0, GameIcon.Kind.PEOPLE), 180, 17))
+	pairs.add_child(_tile("friends", "TEAM UP", "with a friend", Color("c9416a"), PlayTileArt.new("", [0, 2], 0, GameIcon.Kind.HEART), 180, 17))
+	_picker.add_child(pairs)
 	_select_game(OnlineService.picked_game)
 	return _picker
 
@@ -430,8 +437,7 @@ func _search_section() -> Control:
 	box.add_child(title)
 	_search_title = UIKit.label("", 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true)
 	box.add_child(_search_title)
-	_search_seats = HBoxContainer.new()
-	_search_seats.add_theme_constant_override("separation", 8)
+	_search_seats = _seats_grid()
 	box.add_child(_search_seats)
 	_search_note = UIKit.label("", 22, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true)
 	box.add_child(_search_note)
@@ -491,8 +497,15 @@ static func game_line(room: Dictionary) -> String:
 	return line
 
 
+func _seats_grid() -> GridContainer:
+	var grid := GridContainer.new()
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 16)
+	return grid
+
+
 ## One picture per seat, you first; in a room each says whether they are ready.
-func _fill_seats(row: HBoxContainer, room: Dictionary, show_ready: bool) -> void:
+func _fill_seats(row: GridContainer, room: Dictionary, show_ready: bool) -> void:
 	for child in row.get_children():
 		row.remove_child(child)
 		child.queue_free()
@@ -512,6 +525,9 @@ func _fill_seats(row: HBoxContainer, room: Dictionary, show_ready: bool) -> void
 			mark = "READY" if ready else "NOT READY"
 			tint = Color("7ff0bd") if ready else Palette.TEXT_MUTED
 		row.add_child(LobbyKit.seat_spot(int(p.get("seat", 0)), "You" if me else str(p.get("display_name", "Player")), mark, tint, AppState.token_look if me else str(p.get("look", "classic"))))
+	# Up to four stand side by side; five and six take two rows of three.
+	var total := seats.size() + free_seats
+	row.columns = clampi(total, 1, 4) if total <= 4 else 3
 	for i in free_seats:
 		row.add_child(LobbyKit.seat_spot(0, ""))
 	_apply_visual_density(row)
@@ -529,8 +545,7 @@ func _room_section() -> Control:
 	box.add_child(_room_title)
 	_room_info = UIKit.label("", 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true)
 	box.add_child(_room_info)
-	_room_seats = HBoxContainer.new()
-	_room_seats.add_theme_constant_override("separation", 8)
+	_room_seats = _seats_grid()
 	box.add_child(_room_seats)
 	var code_row := HBoxContainer.new()
 	code_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -596,8 +611,11 @@ func _select_game(game_id: String) -> void:
 ## Team Up is always free.
 func _refresh_tiles() -> void:
 	var entry := OnlineService.picked_entry
-	for id in ["2", "3", "4"]:
-		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = str(GAME_TITLES[OnlineService.picked_game]) if entry <= 0 else "Win %s coins" % group_digits(int(Rewards.entry_prizes(entry, int(id)).first))
+	for id in ["2", "3", "4", "5", "6"]:
+		var game := str(GAME_TITLES[OnlineService.picked_game])
+		if PlayChoices.is_long(OnlineService.picked_game, int(id)):
+			game += ", long match"
+		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = game if entry <= 0 else "Win %s coins" % group_digits(int(Rewards.entry_prizes(entry, int(id)).first))
 	(_player_tiles["team_up"].find_child("Subtitle", true, false) as Label).text = "2 vs 2" if entry <= 0 else "2 vs 2, free"
 	(_player_tiles["friends"].find_child("Subtitle", true, false) as Label).text = "with a friend" if entry <= 0 else "friend, free"
 

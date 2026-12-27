@@ -13,7 +13,7 @@ const QUICK := "quick"
 const KILL := "kill"
 const SNAKE := "snakes_ladders"
 
-const COUNTS := [2, 3, 4]
+const COUNTS := [2, 3, 4, 5, 6]
 const CODE_LENGTH := 8
 
 const VARIATION_TITLES := {CLASSIC: "CLASSIC", QUICK: "QUICK", KILL: "1 KILL WIN", SNAKE: "SNAKE LUDO"}
@@ -29,6 +29,24 @@ const VARIATION_NOTES := {
 ## Snake Ludo on this device only.
 static func variations(kind: String) -> Array:
 	return [CLASSIC, KILL, SNAKE] if kind == OFFLINE else [CLASSIC, QUICK, KILL]
+
+
+## How many players a game can have: Snake Ludo stops at four.
+static func counts(variation: String) -> Array:
+	return MatchConfig.SUPPORTED_PLAYER_COUNTS if variation == SNAKE else COUNTS
+
+
+## Six players on the longer track need over three times as many rolls as four, so
+## Classic says so; Quick with six takes about as long as Classic with four.
+static func is_long(variation: String, count: int) -> bool:
+	return variation == CLASSIC and count > 4
+
+
+## The line under the picked game.
+static func note(kind: String, variation: String, count: int) -> String:
+	if is_long(variation, count):
+		return "4 pawns each on the big board. This is a long match! Pick 1 KILL WIN%s for a shorter one." % (" or QUICK" if QUICK in variations(kind) else "")
+	return VARIATION_NOTES[variation]
 
 
 ## Team Up (2 vs 2 partners) is Classic with four players.
@@ -75,7 +93,7 @@ static func start_label(kind: String) -> String:
 static func start_action(kind: String, variation: String, count: int, team: bool, entry: int = 0) -> Dictionary:
 	if not variation in variations(kind):
 		variation = CLASSIC
-	if not count in COUNTS:
+	if not count in counts(variation):
 		count = 4
 	team = team and team_allowed(variation, count)
 	if kind == OFFLINE:

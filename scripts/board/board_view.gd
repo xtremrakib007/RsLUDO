@@ -3,7 +3,8 @@ extends Control
 ## Draws the Ludo board and its pawns, plays move animations and reports taps on
 ## movable pawns. Pure presentation: positions come from MatchState and moves
 ## come from rules events; the board never decides anything itself.
-## The board is always square and centred inside this control.
+## The board is centred inside this control. This is the square board with four arms;
+## SixBoardView draws the one for five and six players.
 
 signal pawn_tapped(seat: int, pawn: int)
 
@@ -47,14 +48,43 @@ func setup(seats: Array[int]) -> void:
 	_picture.refresh()
 
 
+## The board for this many players: four arms, or six for five and six players.
+static func for_count(player_count: int) -> BoardView:
+	return SixBoardView.new() if BoardLayout.arms_for(player_count) == BoardLayout.SIX_ARMS else BoardView.new()
+
+
+# --- Geometry (SixBoardView has its own) ---------------------------------
+
+## The board's width and height in squares.
+func board_units() -> Vector2:
+	return Vector2(BoardLayout.GRID_SIZE, BoardLayout.GRID_SIZE)
+
+
+func arms() -> int:
+	return BoardLayout.SEAT_COUNT
+
+
+## The turn that brings `seat` to your side of the screen.
+func turns_to_you(seat: int) -> int:
+	return turns_to_bottom_left(seat)
+
+
+func _slot_point(seat: int, pawn: int) -> Vector2:
+	return BoardLayout.base_slot_points(seat)[pawn]
+
+
+func _progress_point(seat: int, progress: int) -> Vector2:
+	return BoardLayout.progress_point(seat, progress)
+
+
 ## Turns the board so the colour in `seat` is drawn at the bottom-left corner.
 static func turns_to_bottom_left(seat: int) -> int:
 	return posmod(3 - seat, 4)
 
 
-## Shows the board turned by `turns` quarter turns clockwise.
+## Shows the board turned clockwise by `turns` arms (quarter turns with four arms).
 func set_view_turns(turns: int) -> void:
-	view_turns = posmod(turns, 4)
+	view_turns = posmod(turns, arms())
 	_layout_pawns()
 	_picture.refresh()
 
@@ -65,7 +95,7 @@ func pawn_count() -> int:
 
 ## Where a pawn stands in its base, in this control's coordinates.
 func base_position(seat: int, pawn: int) -> Vector2:
-	return grid_to_local(BoardLayout.base_slot_points(seat)[pawn]) + _pawn_offset()
+	return grid_to_local(_slot_point(seat, pawn)) + _pawn_offset()
 
 
 func pawn_node(seat: int, pawn: int) -> PawnToken:
@@ -73,12 +103,12 @@ func pawn_node(seat: int, pawn: int) -> PawnToken:
 
 
 func cell_size() -> float:
-	return minf(size.x, size.y) / BoardLayout.GRID_SIZE
+	var units := board_units()
+	return minf(size.x / units.x, size.y / units.y)
 
 
 func board_origin() -> Vector2:
-	var side := cell_size() * BoardLayout.GRID_SIZE
-	return (size - Vector2(side, side)) * 0.5
+	return (size - board_units() * cell_size()) * 0.5
 
 
 ## Converts a grid point (BoardLayout units) to this control's local position,
@@ -147,7 +177,7 @@ func animate_move(seat: int, pawn: int, from: int, to: int) -> void:
 	move_child(node, get_child_count() - 1)
 	for p in steps:
 		AudioManager.play_pawn_step()
-		var target := grid_to_local(BoardLayout.progress_point(seat, p)) + _pawn_offset()
+		var target := grid_to_local(_progress_point(seat, p)) + _pawn_offset()
 		node.next_step(target.x - node.position.x)
 		var tween := create_tween()
 		tween.tween_property(node, "position", target, HOP_TIME).set_trans(Tween.TRANS_SINE)
@@ -176,7 +206,7 @@ func animate_to_base(seat: int, pawn: int) -> void:
 	if node == null:
 		return
 	move_child(node, get_child_count() - 1)
-	var target := grid_to_local(BoardLayout.base_slot_points(seat)[pawn]) + _pawn_offset()
+	var target := base_position(seat, pawn)
 	var tween := create_tween()
 	tween.tween_property(node, "position", target, RETURN_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN_OUT)
 	tween.parallel().tween_property(node, "rotation", TAU, RETURN_TIME)
@@ -232,8 +262,8 @@ func _pawn_offset() -> Vector2:
 func _grid_point_for(seat: int, pawn: int) -> Vector2:
 	var p := MatchState.IN_BASE if _state == null else _state.pawn_progress(seat, pawn)
 	if p == MatchState.IN_BASE:
-		return BoardLayout.base_slot_points(seat)[pawn]
-	return BoardLayout.progress_point(seat, p)
+		return _slot_point(seat, pawn)
+	return _progress_point(seat, p)
 
 
 func _layout_pawns() -> void:

@@ -99,7 +99,7 @@ static func restore_ludo_state(data: Dictionary, config: MatchConfig) -> MatchSt
 			return null
 		for i in BoardLayout.PAWNS_PER_PLAYER:
 			var value := int(pawns[i])
-			if value < MatchState.IN_BASE or value > BoardLayout.FINISH_PROGRESS:
+			if value < MatchState.IN_BASE or value > state.finish_progress():
 				return null
 			state.set_pawn_progress(seat, i, value)
 	if not _restore_turn(state, saved, MatchState.Phase.GAME_OVER):

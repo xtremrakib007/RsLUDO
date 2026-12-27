@@ -2,7 +2,7 @@
 
 A family-friendly Ludo game for Android, built with **Godot 4** and **GDScript**. All tools and libraries are free and open source.
 
-- **Classic Ludo**: 2, 3 or 4 players, traditional rules (configurable). The match goes on after the first player finishes until every place (1st, 2nd, 3rd) is decided.
+- **Classic Ludo**: 2 to 6 players (five and six play on a six-sided board), traditional rules (configurable). The match goes on after the first player finishes until every place (1st, 2nd, 3rd) is decided.
 - **Snakes & Ladders**: the traditional 1-100 race, one character per player, with five boards to choose from.
 - Offline pass-and-play remains available. Online Classic Ludo (rooms, quick match, invites, tournaments, Google sign-in) connects to the game's server at `wss://rsludo-online.xtremrakib.workers.dev`, which is built into every build (see `server/README.md` and `docs/ONLINE_ARCHITECTURE.md`).
 

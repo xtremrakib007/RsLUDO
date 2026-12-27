@@ -5,16 +5,17 @@ extends RefCounted
 
 
 ## Where a pawn at `from` would go with `roll`, or -2 if it cannot move.
-static func target_progress(rules: LudoRulesConfig, from: int, roll: int) -> int:
+static func target_progress(rules: LudoRulesConfig, from: int, roll: int, arms: int = BoardLayout.SEAT_COUNT) -> int:
 	if from == MatchState.IN_BASE:
 		return 0 if rules.start_rolls.has(roll) else -2
-	if from >= BoardLayout.FINISH_PROGRESS:
+	var finish := BoardLayout.finish_progress(arms)
+	if from >= finish:
 		return -2
 	var to := from + roll
-	if to > BoardLayout.FINISH_PROGRESS:
+	if to > finish:
 		if rules.exact_roll_to_finish:
 			return -2
-		to = BoardLayout.FINISH_PROGRESS
+		to = finish
 	return to
 
 
@@ -26,7 +27,7 @@ static func legal_moves(state: MatchState, rules: LudoRulesConfig, roll: int) ->
 	var seat := state.moving_seat(state.current_seat())
 	for pawn in BoardLayout.PAWNS_PER_PLAYER:
 		var from := state.pawn_progress(seat, pawn)
-		var to := target_progress(rules, from, roll)
+		var to := target_progress(rules, from, roll, state.arms())
 		if to < 0:
 			continue
 		if rules.blocks_enabled and _path_blocked(state, seat, from, to):
@@ -80,7 +81,7 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 	events.append(GameEvent.new(GameEvent.Type.PAWN_MOVED, {"seat": seat, "pawn": pawn, "from": chosen.from, "to": chosen.to}))
 
 	var extra_turn := state.last_roll == 6 and rules.extra_turn_on_six
-	var track_index := BoardLayout.progress_to_track_index(seat, chosen.to)
+	var track_index := BoardLayout.progress_to_track_index(seat, chosen.to, state.arms())
 	if track_index >= 0 and _capture(state, rules, seat, pawn, track_index, events):
 		if rules.first_capture_wins:
 			# 1 Kill Win: the capture decides the match.
@@ -90,7 +91,7 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 		if rules.extra_turn_on_capture:
 			extra_turn = true
 
-	if chosen.to == BoardLayout.FINISH_PROGRESS:
+	if chosen.to == state.finish_progress():
 		events.append(GameEvent.new(GameEvent.Type.PAWN_FINISHED, {"seat": seat, "pawn": pawn}))
 		if rules.extra_turn_on_finish:
 			extra_turn = true
@@ -213,8 +214,8 @@ static func own_pawns_at(state: MatchState, seat: int, track_index: int) -> int:
 ## True if an opponent block (2+ pawns of one colour) stands on a square the pawn would step on.
 static func _path_blocked(state: MatchState, seat: int, from: int, to: int) -> bool:
 	var first := 0 if from == MatchState.IN_BASE else from + 1
-	for p in range(first, mini(to, BoardLayout.LAST_TRACK_PROGRESS) + 1):
-		var track_index := BoardLayout.progress_to_track_index(seat, p)
+	for p in range(first, mini(to, BoardLayout.last_track_progress(state.arms())) + 1):
+		var track_index := BoardLayout.progress_to_track_index(seat, p, state.arms())
 		var counts := {}
 		for occupant in state.pawns_at_track_index(track_index):
 			if occupant.x != seat and not state.same_team(seat, occupant.x):

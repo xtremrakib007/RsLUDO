@@ -442,7 +442,7 @@ func _add_chat(item: Dictionary, live: bool) -> void:
 	var text := str(item.get("text", ""))
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 8)
-	if seat >= 0 and seat < 4:
+	if seat >= 0 and seat < Palette.SEAT_COLORS.size():
 		var dot := UIKit.color_dot(Palette.seat_color(seat), 14)
 		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(dot)
@@ -499,7 +499,7 @@ func _refresh_players() -> void:
 		UIKit.style_button(b, Palette.PANEL if not is_muted else Color("3a2030"), Palette.TEXT if not is_muted else Palette.TEXT_MUTED, 1, 14)
 		b.add_theme_font_size_override("font_size", 17)
 		var seat := int(data.get("seat", 0))
-		var dot := UIKit.color_dot(Palette.seat_color(clampi(seat, 0, 3)), 12)
+		var dot := UIKit.color_dot(Palette.seat_color(clampi(seat, 0, Palette.SEAT_COLORS.size() - 1)), 12)
 		dot.position = Vector2(8, 17)
 		b.add_child(dot)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -548,7 +548,7 @@ func show_emote(seat: int, id: String) -> void:
 func _bubble(seat: int, inner: Control, bg: Color) -> void:
 	var bubble := PanelContainer.new()
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bubble.add_theme_stylebox_override("panel", UIKit.flat_style(bg, 18, Palette.seat_color(clampi(seat, 0, 3)) if seat >= 0 else Palette.PANEL_BORDER, 3, 10))
+	bubble.add_theme_stylebox_override("panel", UIKit.flat_style(bg, 18, Palette.seat_color(clampi(seat, 0, Palette.SEAT_COLORS.size() - 1)) if seat >= 0 else Palette.PANEL_BORDER, 3, 10))
 	bubble.add_child(inner)
 	add_child(bubble)
 	if _panel != null:

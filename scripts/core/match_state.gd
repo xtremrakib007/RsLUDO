@@ -2,7 +2,8 @@ class_name MatchState
 extends RefCounted
 ## Plain data describing a match in progress. Changed only by LudoRules.
 ## Pawn positions are seat-relative progress values (see BoardLayout):
-## IN_BASE (-1), 0..50 track, 51..55 home column, 56 finished.
+## IN_BASE (-1), 0..50 track, 51..55 home column, 56 finished. With five or six
+## players the track is longer: 0..76, 77..81 and 82.
 
 enum Phase { AWAITING_ROLL, AWAITING_MOVE, GAME_OVER }
 
@@ -38,6 +39,19 @@ static func create(p_seats: Array[int], p_team_mode: bool = false, p_team_by_sea
 			pawns.append(IN_BASE)
 		state.progress[seat] = pawns
 	return state
+
+
+## Arms on this match's board: 4, or 6 with five or six players.
+func arms() -> int:
+	return BoardLayout.arms_for(seats.size())
+
+
+func finish_progress() -> int:
+	return BoardLayout.finish_progress(arms())
+
+
+func track_index(seat: int, pawn: int) -> int:
+	return BoardLayout.progress_to_track_index(seat, pawn_progress(seat, pawn), arms())
 
 
 func current_seat() -> int:
@@ -92,7 +106,7 @@ func set_pawn_progress(seat: int, pawn: int, value: int) -> void:
 func pawns_finished(seat: int) -> int:
 	var count := 0
 	for i in pawns_in_play:
-		if pawn_progress(seat, i) == BoardLayout.FINISH_PROGRESS:
+		if pawn_progress(seat, i) == finish_progress():
 			count += 1
 	return count
 
@@ -102,12 +116,11 @@ func has_finished(seat: int) -> bool:
 
 
 ## Pawns standing on a main-track square, as Vector2i(seat, pawn).
-func pawns_at_track_index(track_index: int) -> Array[Vector2i]:
+func pawns_at_track_index(index: int) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for seat in seats:
 		for i in BoardLayout.PAWNS_PER_PLAYER:
-			var p := pawn_progress(seat, i)
-			if BoardLayout.progress_to_track_index(seat, p) == track_index:
+			if track_index(seat, i) == index:
 				result.append(Vector2i(seat, i))
 	return result
 
