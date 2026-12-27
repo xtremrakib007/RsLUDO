@@ -71,7 +71,7 @@ func _ready() -> void:
 	# Online picker and sign-in popup, without connecting to the live server.
 	OnlineService.set("_server_url", "")
 	await _shot("online", out_dir, _setup_online_picker, "online_picker")
-	await _shot("online", out_dir, _setup_online_friends, "online_picker_friends")
+	await _shot("online", out_dir, _setup_online_search, "online_search")
 	await _shot("online", out_dir, func() -> void: _current.call("show_login"), "online_sign_in")
 	await _shot("leaderboard", out_dir, _setup_leaderboard)
 	await _shot("tournaments", out_dir, _setup_cups, "cups_player")
@@ -110,14 +110,13 @@ var _capture_style: int = 0
 func _setup_online_picker() -> void:
 	OnlineService.mode_counts = {"classic": 128, "team_up": 36}
 	_current.call("_on_presence", 164, [])
-	(_current.get("_picker") as Control).modulate.a = 1.0
-	(_current.get("_friends_card") as Control).modulate.a = 1.0
-	(_current.get("_status") as Label).text = "Connected. Pick players and a game, then tap NEXT."
+	(_current.get("_status") as Label).text = ""
 
 
-func _setup_online_friends() -> void:
+func _setup_online_search() -> void:
 	_setup_online_picker()
-	(_current.get("_player_tiles")["friends"] as Button).pressed.emit()
+	_current.call("_show_room", {"code": "77BFC75B", "status": "LOBBY", "quick": true, "player_count": 4, "bot_fill_ms_left": 15000,
+		"players": [{"player_id": OnlineService.player_id, "display_name": "You", "seat": 0}, {"player_id": "p2", "display_name": "Nadia", "seat": 1}, null, null]})
 
 
 ## Pawns spread around the board, two sharing a square, one in a home column.

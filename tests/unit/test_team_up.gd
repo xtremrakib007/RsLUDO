@@ -158,9 +158,7 @@ func test_online_snapshot_with_team_is_parsed() -> void:
 
 
 func test_online_team_up_choice_is_four_players() -> void:
-	assert_eq(OnlineScreenScript.next_action("4", "team_up"), {"kind": "quick", "count": 4, "team": true})
-	assert_eq(OnlineScreenScript.room_choice("4", "team_up"), {"count": 4, "team": true})
-	assert_eq(OnlineScreenScript.room_choice("3", "team_up"), {"count": 3, "team": false})
+	assert_eq(OnlineScreenScript.next_action("team_up", "classic"), {"kind": "quick", "count": 4, "team": true})
 
 
 func test_result_line_says_whether_your_team_won() -> void:

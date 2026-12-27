@@ -1,11 +1,9 @@
-extends BaseScreen
+extends HubScreen
 ## Home in a game-lobby layout: the player and coins on top, small side buttons with
 ## counts around a sliding banner, two big 2 PLAYERS and 4 PLAYERS tiles, a row of
 ## smaller ways to play, and a menu bar fixed to the bottom of the screen.
 
 const EXIT_CONFIRM_MS := 2000
-## Height of the bottom menu bar before the screen's density scaling.
-const NAV_HEIGHT := 118
 var _last_back_ms: int = -EXIT_CONFIRM_MS
 var _name_label: Label
 var _account_label: Label
@@ -14,8 +12,6 @@ var _continue_box: VBoxContainer
 var _coins_button: Button
 var _daily_button: Button
 var _friends_button: Button
-## The menu bar fixed to the bottom of the screen.
-var _nav: PanelContainer
 ## The daily bonus popup, while it is open.
 var _daily_layer: Control
 ## The test APK's "new version ready" popup, while it is open.
@@ -33,11 +29,7 @@ func build() -> void:
 	content.add_child(_main_tiles())
 	content.add_child(_more_tiles())
 	content.add_child(_links_row())
-	_nav = LobbyKit.nav_bar(nav_items(), "home", _on_nav)
-	_nav.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_nav.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	add_child(_nav)
-	_finish_nav.call_deferred()
+	add_nav("home")
 	OnlineService.account_changed.connect(_on_account_changed)
 	OnlineService.cloud_synced.connect(_on_cloud_synced)
 	if AppState.has_profile() and AppState.can_claim_daily() and not AppState.daily_prompt_shown:
@@ -45,49 +37,6 @@ func build() -> void:
 		show_daily_bonus()
 	AppUpdates.changed.connect(offer_update)
 	offer_update()
-
-
-## The bottom menu: Rewards, Ranks, Home, Cups and Profile, all screens the game has.
-static func nav_items() -> Array:
-	var rewards_count := AppState.claimable_count() + (1 if AppState.can_claim_daily() else 0)
-	return [
-		{"id": "rewards", "title": "REWARDS", "icon": GameIcon.Kind.GIFT, "badge": LobbyKit.count_text(rewards_count)},
-		{"id": "leaderboard", "title": "RANKS", "icon": GameIcon.Kind.PODIUM},
-		{"id": "home", "title": "HOME", "icon": GameIcon.Kind.HOME},
-		{"id": "tournaments", "title": "CUPS", "icon": GameIcon.Kind.TROPHY},
-		{"id": "profile", "title": "PROFILE", "icon": GameIcon.Kind.PERSON},
-	]
-
-
-func _on_nav(screen_id: String) -> void:
-	SceneRouter.goto(screen_id)
-
-
-## Scales the menu bar like the rest of the screen once the screen knows its size,
-## then keeps the scrolling content clear of it.
-func _finish_nav() -> void:
-	if not is_instance_valid(_nav):
-		return
-	_apply_visual_density(_nav)
-	_fit_layout()
-
-
-func _bottom_reserve() -> int:
-	return int(NAV_HEIGHT * _screen_density) if is_instance_valid(_nav) else 0
-
-
-func _fills_screen() -> bool:
-	return true
-
-
-func _fit_layout() -> void:
-	super._fit_layout()
-	if is_instance_valid(_nav) and size.x > 0.0:
-		# On wide screens the menu's buttons stay within the content column.
-		var side := maxf(6.0, (size.x - _max_content_width()) * 0.5)
-		var style := _nav.get_theme_stylebox("panel")
-		style.content_margin_left = side
-		style.content_margin_right = side
 
 
 func _on_account_changed(_account: Dictionary) -> void:
@@ -306,10 +255,10 @@ func _main_tiles() -> Control:
 	# On tall screens the tiles grow a little into the spare height (the logo takes most).
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.size_flags_stretch_ratio = 0.6
-	var two := _play_tile("TwoPlayers", "2 PLAYERS", "Online", Color("f2a41f"), PlayTileArt.new("2", [0, 2], 1), 270)
+	var two := LobbyKit.play_tile("TwoPlayers", "2 PLAYERS", "Online", Color("f2a41f"), PlayTileArt.new("2", [0, 2], 1), 270)
 	two.pressed.connect(_open_play.bind(PlayChoices.ONLINE, 2))
 	row.add_child(two)
-	var four := _play_tile("FourPlayers", "4 PLAYERS", "Online", Color("5b4fd6"), PlayTileArt.new("4", [0, 1, 2, 3], 2), 270)
+	var four := LobbyKit.play_tile("FourPlayers", "4 PLAYERS", "Online", Color("5b4fd6"), PlayTileArt.new("4", [0, 1, 2, 3], 2), 270)
 	four.pressed.connect(_open_play.bind(PlayChoices.ONLINE, 4))
 	row.add_child(four)
 	return row
@@ -322,61 +271,16 @@ func _more_tiles() -> Control:
 	row.add_theme_constant_override("separation", 10)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.size_flags_stretch_ratio = 0.3
-	var friends := _play_tile("PlayWithFriends", "PLAY WITH\nFRIENDS", "", Color("c9416a"), PlayTileArt.new("", [0, 1], 0, GameIcon.Kind.HEART), 180, 17)
+	var friends := LobbyKit.play_tile("PlayWithFriends", "PLAY WITH\nFRIENDS", "", Color("c9416a"), PlayTileArt.new("", [0, 1], 0, GameIcon.Kind.HEART), 180, 17)
 	friends.pressed.connect(_open_play.bind(PlayChoices.FRIENDS, 4))
 	row.add_child(friends)
-	var team := _play_tile("TeamUpFriends", "TEAM UP\nWITH A FRIEND", "", Color("17968c"), PlayTileArt.new("", [0, 1, 2, 3], 0, GameIcon.Kind.PEOPLE), 180, 17)
+	var team := LobbyKit.play_tile("TeamUpFriends", "TEAM UP\nWITH A FRIEND", "", Color("17968c"), PlayTileArt.new("", [0, 1, 2, 3], 0, GameIcon.Kind.PEOPLE), 180, 17)
 	team.pressed.connect(_open_party)
 	row.add_child(team)
-	var local := _play_tile("PassAndPlay", "PASS &\nPLAY", "", Color("2f9e5a"), PlayTileArt.new("", [0, 3], 0, GameIcon.Kind.DICE), 180, 17)
+	var local := LobbyKit.play_tile("PassAndPlay", "PASS &\nPLAY", "", Color("2f9e5a"), PlayTileArt.new("", [0, 3], 0, GameIcon.Kind.DICE), 180, 17)
 	local.pressed.connect(_open_play.bind(PlayChoices.OFFLINE, 4))
 	row.add_child(local)
 	return row
-
-
-## A raised, glossy play tile: the picture fills it, the title sits at the bottom.
-func _play_tile(node_name: String, title_text: String, subtitle: String, tint: Color, art: PlayTileArt, height: int, title_size: int = 26) -> Button:
-	var button := Button.new()
-	button.name = node_name
-	button.focus_mode = Control.FOCUS_NONE
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size = Vector2(0, height)
-	var normal := UIKit.raised_style(tint, 24, false, 8)
-	var pressed := UIKit.raised_style(tint, 24, true, 8)
-	for style in [normal, pressed]:
-		style.top_color = tint.lightened(0.12)
-		style.bottom_color = tint.darkened(0.28)
-		style.border_color = Color(1, 1, 1, 0.32)
-		style.border_width = 2.0
-		style.gloss = 0.18
-		style.shadow_color = Color(tint, 0.3)
-		style.shadow_size = 12.0
-	UIKit.style_raised_button(button, normal, pressed)
-	var stack := VBoxContainer.new()
-	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stack.offset_top = 6
-	stack.offset_bottom = -12
-	stack.add_theme_constant_override("separation", 0)
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(stack)
-	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_child(art)
-	var title := UIKit.title(title_text, title_size, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	title.add_theme_color_override("font_outline_color", tint.darkened(0.6))
-	title.add_theme_constant_override("outline_size", 6)
-	title.add_theme_constant_override("line_spacing", -4)
-	stack.add_child(title)
-	if not subtitle.is_empty():
-		stack.add_child(UIKit.label(subtitle, 15, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_CENTER))
-	# Each tile catches the light now and then, and its number or icon breathes gently.
-	Fx.add_shine(button, 24, randf_range(5.5, 8.0), 0.2)
-	UIKit.add_press_feedback(button)
-	(func() -> void:
-		var top := art.top_item()
-		if top != null:
-			Fx.breathe(top, 1.05, 2.6 + randf() * 0.6)
-	).call_deferred()
-	return button
 
 
 ## History, Rules and About, as quiet links under the tiles.

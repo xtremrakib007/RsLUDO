@@ -1,27 +1,18 @@
-extends BaseScreen
-## Online hub for Classic Ludo. Step by step: a sign-in popup (Google, email or guest),
-## then SELECT PLAYERS and SELECT GAME (with live player counts from the server) and
-## NEXT to find a match. Below: private rooms by code, players online and tournaments.
+extends HubScreen
+## Online hub, laid out like Home. It shows one of three views:
+## - the hub: pick Classic or Quick, then one tap on a tile finds a match; below it
+##   private rooms, joining by code, and who is online;
+## - searching: the seats filling up, a countdown and CANCEL;
+## - your room or team: the seats, the code to share and what you can do next.
+## New visitors see a sign-in popup first (Google, email or guest).
 
 const AccountScreenScript := preload("res://scripts/ui/screens/account_screen.gd")
 const STATUS_TEXT := {"online": "Online", "in_room": "In a room", "playing": "Playing", "in_tournament": "In a tournament"}
-## SELECT PLAYERS choices: random players online, or you and a friend against two random players.
-const PLAYER_CHOICES := [
-	{"id": "2", "title": "2 PLAYERS\nONLINE"},
-	{"id": "3", "title": "3 PLAYERS\nONLINE"},
-	{"id": "4", "title": "4 PLAYERS\nONLINE"},
-	{"id": "friends", "title": "2 FRIENDS\n2 ONLINE"},
-]
-## SELECT GAME choices: the modes the online server plays.
-const GAME_CHOICES := [
-	{"id": "classic", "title": "CLASSIC", "color": Color("3f6fe0")},
-	{"id": "team_up", "title": "TEAM UP 2 VS 2", "color": Color("2fa65a")},
-	{"id": "quick", "title": "QUICK", "color": Color("e0731f")},
-]
+## The games you can pick for the 2, 3 and 4 players tiles.
+const GAMES := {"classic": "4 pawns each. First to bring them all home wins.", "quick": "2 pawns each. First to bring both home wins."}
 ## The room card line for a Quick mode room.
 const QUICK_ROOM_TEXT := "Quick: 2 pawns each, first to bring both home wins"
-const PLAYERS_HELP := "2, 3 or 4 PLAYERS ONLINE: play against random players.\n2 FRIENDS, 2 ONLINE: get a team code for a friend, then you two play Team Up against two random players."
-const GAME_HELP := "CLASSIC: everyone for themselves, first home wins.\nTEAM UP 2 VS 2: partners sit opposite and win together. It needs 4 players.\nQUICK: 2 pawns each, both start on the board, and the first player to bring both home wins."
+const SHOWN_PLAYERS := 20
 
 var _url: LineEdit
 var _name: LineEdit
@@ -33,12 +24,27 @@ var _account_button: Button
 var _online_label: Label
 var _invite_card: Control
 var _invite_label: Label
-## SELECT PLAYERS, SELECT GAME and NEXT; hidden while you are in a room.
+## The play tiles; hidden while you search or are in a room.
 var _picker: VBoxContainer
+## player count ("2", "3", "4", "team_up", "friends") -> its tile
 var _player_tiles: Dictionary = {}
 var _game_buttons: Dictionary = {}
 var _game_counts: Dictionary = {}
-var _next_button: Button
+var _game_note: Label
+## "hub", "search" or "room"
+var _view := "hub"
+var _search_card: Control
+var _search_title: Label
+var _search_seats: HBoxContainer
+var _search_note: Label
+var _cancel_button: Button
+## When bots take the empty seats (ticks ms); -1 when they never do.
+var _bots_at_ms := -1
+var _room_title: Label
+var _room_seats: HBoxContainer
+var _code_label: Label
+var _players_card: Control
+var _server_box: Control
 var _friends_card: Control
 var _room_card: Control
 var _room_info: Label
@@ -67,20 +73,20 @@ var _queued_action: Dictionary = {}
 
 
 func build() -> void:
-	add_header("Online Ludo")
+	add_header("Play Online")
 	content.add_child(_account_card())
 	content.add_child(_invite_banner())
+	content.add_child(_search_section())
 	content.add_child(_room_section())
 	content.add_child(_picker_section())
+	_status = UIKit.label("", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+	content.add_child(_status)
 	content.add_child(_friends_section())
 	content.add_child(_players_section())
-	_friends_button = UIKit.button("FRIENDS", UIKit.ButtonKind.SECONDARY, 60)
-	_friends_button.pressed.connect(SceneRouter.goto.bind("friends"))
-	content.add_child(_friends_button)
-	var tournaments := UIKit.button("TOURNAMENTS", UIKit.ButtonKind.SECONDARY, 60)
-	tournaments.pressed.connect(SceneRouter.goto.bind("tournaments"))
-	content.add_child(tournaments)
-	content.add_child(_server_card())
+	_server_box = _server_card()
+	content.add_child(_server_box)
+	add_nav("")
+	_set_view("hub")
 
 	OnlineService.connection_changed.connect(_on_connection_changed)
 	OnlineService.message_received.connect(_on_message)
@@ -93,12 +99,13 @@ func build() -> void:
 	_refresh_connection_ui()
 	_apply_mode_counts(OnlineService.mode_counts)
 	if OnlineService.is_connected_to_server():
-		_status.text = "Connected. Pick players and a game, then tap NEXT."
 		OnlineService.request_online_players()
 		if not OnlineService.room_snapshot.is_empty():
 			_show_room(OnlineService.room_snapshot)
 	elif not OnlineService.server_url().is_empty() and OnlineService.ensure_connected(_name.text):
 		_status.text = "Connecting..."
+	elif OnlineService.server_url().is_empty():
+		_status.text = "Enter your server's address below to play online."
 	_show_invite()
 	_on_friends_changed()
 	# New visitors who are not signed in see the sign-in popup first, unless they came
@@ -112,53 +119,24 @@ func build() -> void:
 	_take_queued_action(from_invite)
 
 
-## Which games can be played with a SELECT PLAYERS choice: Team Up needs four
-## players, and teaming up with a friend is always Team Up.
-static func games_for_players(players_id: String) -> Array:
-	match players_id:
-		"4":
-			return ["classic", "team_up", "quick"]
+## What a tile does: {"kind": "quick", "count": n, "team": bool} for a random match (with
+## "quick_game": true for Quick mode), or {"kind": "party"} to get a team code for a friend.
+static func next_action(tile_id: String, game_id: String) -> Dictionary:
+	match tile_id:
 		"friends":
-			return ["team_up"]
-	return ["classic", "quick"]
-
-
-## Why a game can't be picked with these players ("" when it can).
-static func game_unavailable_text(players_id: String, game_id: String) -> String:
-	if game_id in games_for_players(players_id):
-		return ""
-	return "With a friend you play Team Up." if players_id == "friends" else "Team Up needs 4 players."
-
-
-## What NEXT does: {"kind": "quick", "count": n, "team": bool} for a random match
-## (with "quick_game": true for Quick mode), or {"kind": "party"} to get a team code for a friend.
-static func next_action(players_id: String, game_id: String) -> Dictionary:
-	if players_id == "friends":
-		return {"kind": "party"}
-	var count := int(players_id)
-	var action := {"kind": "quick", "count": count, "team": game_id == "team_up" and count == 4}
+			return {"kind": "party"}
+		"team_up":
+			return {"kind": "quick", "count": 4, "team": true}
+	var action := {"kind": "quick", "count": int(tile_id), "team": false}
 	if game_id == "quick":
 		action["quick_game"] = true
 	return action
 
 
-## The size and kind of a private room for these choices (a friend's team plays Team Up with four).
-static func room_choice(players_id: String, game_id: String) -> Dictionary:
-	var count := 4 if players_id == "friends" else int(players_id)
-	var choice := {"count": count, "team": count == 4 and (game_id == "team_up" or players_id == "friends")}
-	if game_id == "quick" and players_id != "friends":
-		choice["quick_game"] = true
-	return choice
-
-
-## The line under a game button, from the server's live counts. "" when the server sent none.
+## "12 playing" from the server's live counts; "" when nobody is, or an older server sent none.
 static func players_count_text(modes: Dictionary, game_id: String) -> String:
-	if not modes.has(game_id):
-		return ""
-	var n := int(modes[game_id])
-	if n <= 0:
-		return "No one playing yet. Be the first!"
-	return "Players: %s" % group_digits(n)
+	var n := int(modes.get(game_id, 0))
+	return "%s playing now" % group_digits(n) if n > 0 else ""
 
 
 ## 1280 -> "1,280".
@@ -169,22 +147,6 @@ static func group_digits(n: int) -> String:
 		out = "," + digits.substr(digits.length() - 3) + out
 		digits = digits.substr(0, digits.length() - 3)
 	return ("-" if n < 0 else "") + digits + out
-
-
-## Status line while a random match fills up, e.g. "Searching for players: 2 of 4 found...".
-static func searching_text(room: Dictionary) -> String:
-	var seats: Array = room.get("players", [])
-	var found := seats.filter(func(p: Variant) -> bool: return p != null).size()
-	return "Searching for players: %d of %d found. The match starts when everyone is here." % [found, int(room.get("player_count", seats.size()))] + bot_fill_note(room)
-
-
-## " If nobody else joins within 20 seconds, bots take the empty seats." when the server fills
-## quick matches with bots (rooms say how long it waits in bot_fill_ms), else "".
-static func bot_fill_note(room: Dictionary) -> String:
-	var wait_ms := int(room.get("bot_fill_ms", 0)) if room.get("bot_fill_ms") != null else 0
-	if wait_ms <= 0:
-		return ""
-	return " If nobody else joins within %d seconds, bots take the empty seats." % int(round(wait_ms / 1000.0))
 
 
 ## Where a Team Up party stands for this player: "" (not in a party), "waiting" (the
@@ -235,26 +197,17 @@ static func party_text(room: Dictionary, my_id: String) -> String:
 	var colours := team_colours(int(member_of(room, my_id).get("seat", 0)))
 	match state:
 		"waiting":
-			return "Your team code: %s\nTap SHARE INVITE to send your friend a link that opens your team, or they type the code under JOIN A FRIEND. Then you search for opponents together." % str(room.get("code", ""))
+			return "Send your friend an invite, or let them type this code. Then you find opponents together."
 		"ready":
 			return "%s is your partner. You play %s.\nTap FIND OPPONENTS to play 2 vs 2 against random players." % [partner_name, colours]
 	var found := (room.get("players", []) as Array).filter(func(p: Variant) -> bool: return p != null).size()
-	return "You and %s are searching for opponents: %d of 4 players found. You play %s." % [partner_name, found, colours] + bot_fill_note(room)
+	return "You and %s are searching for opponents: %d of 4 players found. You play %s." % [partner_name, found, colours]
 
 
 ## Players type the server address only when this build has none built in,
 ## or they already chose a different one.
 static func shows_server_field(current: String, built_in: String) -> bool:
 	return built_in.is_empty() or current != built_in
-
-
-func _field_card(caption: String, field: Control) -> Control:
-	var card := UIKit.card(Palette.PANEL, 18, 12)
-	var box := VBoxContainer.new()
-	box.add_child(UIKit.label(caption, 13, Palette.TEXT_MUTED))
-	box.add_child(field)
-	card.add_child(box)
-	return card
 
 
 func _line_edit(placeholder: String, text: String = "") -> LineEdit:
@@ -266,23 +219,26 @@ func _line_edit(placeholder: String, text: String = "") -> LineEdit:
 	return edit
 
 
+## Who you are and how many players are online, on one slim line like Home's top bar.
 func _account_card() -> Control:
-	var card := UIKit.card(Color("10214c"), 20, 14)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.flat_style(Color(0.02, 0.04, 0.14, 0.5), 30, Color(Palette.GOLD_TOP, 0.3), 2, 12))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	var texts := VBoxContainer.new()
-	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_account_label = UIKit.label("", 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
-	texts.add_child(_account_label)
-	_online_label = UIKit.label("Offline", 14, Palette.TEXT_MUTED)
-	texts.add_child(_online_label)
-	row.add_child(texts)
-	_account_button = UIKit.button("SIGN IN", UIKit.ButtonKind.SECONDARY, 54)
-	_account_button.custom_minimum_size.x = 150
+	row.add_child(GameIcon.new(GameIcon.Kind.PERSON, 30))
+	_account_label = UIKit.title("", 19)
+	_account_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_account_label.clip_text = true
+	_account_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(_account_label)
+	_online_label = UIKit.label("", 16, Color("7ff0bd"))
+	row.add_child(_online_label)
+	_account_button = UIKit.button("SIGN IN", UIKit.ButtonKind.SECONDARY, 46)
+	_account_button.custom_minimum_size.x = 120
 	_account_button.pressed.connect(SceneRouter.goto.bind("account"))
 	row.add_child(_account_button)
-	card.add_child(row)
-	return card
+	panel.add_child(row)
+	return panel
 
 
 func _server_card() -> Control:
@@ -300,6 +256,7 @@ func _server_card() -> Control:
 	_name = _line_edit("Your player name", AppState.guest_name if AppState.has_profile() else "Guest Player")
 	_name.max_length = 18
 	box.add_child(_name)
+	# Players never need this: the game connects by itself. Kept for builds without an address.
 	_connect_button = UIKit.button("CONNECT", UIKit.ButtonKind.SECONDARY, 56)
 	_connect_button.pressed.connect(_toggle_connection)
 	box.add_child(_connect_button)
@@ -334,187 +291,110 @@ func _invite_banner() -> Control:
 	return card
 
 
-## SELECT PLAYERS and SELECT GAME cards, then NEXT and the status line.
+## Classic or Quick on top, then tiles like Home's: one tap finds a match.
 func _picker_section() -> Control:
 	_picker = VBoxContainer.new()
-	_picker.add_theme_constant_override("separation", 16)
-	var players_card := _picker_card("SELECT PLAYERS", PLAYERS_HELP)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
-	for choice in PLAYER_CHOICES:
-		var tile := _player_tile(choice)
-		grid.add_child(tile)
-		_player_tiles[choice.id] = tile
-	players_card.get_child(0).add_child(grid)
-	_picker.add_child(players_card)
-
-	var game_card := _picker_card("SELECT GAME", GAME_HELP)
-	for choice in GAME_CHOICES:
-		game_card.get_child(0).add_child(_game_row(choice))
-	_picker.add_child(game_card)
-
-	_next_button = UIKit.button("NEXT", UIKit.ButtonKind.PRIMARY, 72)
-	_next_button.add_theme_font_size_override("font_size", 30)
-	_next_button.pressed.connect(_on_next_pressed)
-	_picker.add_child(_next_button)
-	var hint := "Not connected. Tap CONNECT below to go online." if not OnlineService.server_url().is_empty() else "Not connected. Enter your deployed server address below."
-	_status = UIKit.label(hint, 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
-	var holder := VBoxContainer.new()
-	holder.add_theme_constant_override("separation", 10)
-	holder.add_child(_picker)
-	holder.add_child(_status)
-	_select_players(OnlineService.picked_players)
-	return holder
+	_picker.name = "Picker"
+	_picker.add_theme_constant_override("separation", 14)
+	_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var games := HBoxContainer.new()
+	games.add_theme_constant_override("separation", 12)
+	for id in GAMES:
+		games.add_child(_game_button(id))
+	_picker.add_child(games)
+	_game_note = UIKit.label("", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_picker.add_child(_game_note)
+	var big := HBoxContainer.new()
+	big.add_theme_constant_override("separation", 14)
+	big.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	big.size_flags_stretch_ratio = 0.6
+	big.add_child(_tile("2", "2 PLAYERS", " ", Color("f2a41f"), PlayTileArt.new("2", [0, 2], 1), 270, 26))
+	big.add_child(_tile("4", "4 PLAYERS", " ", Color("5b4fd6"), PlayTileArt.new("4", [0, 1, 2, 3], 2), 270, 26))
+	_picker.add_child(big)
+	var small := HBoxContainer.new()
+	small.add_theme_constant_override("separation", 10)
+	small.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	small.size_flags_stretch_ratio = 0.3
+	small.add_child(_tile("3", "3 PLAYERS", " ", Color("3a7fd0"), PlayTileArt.new("", [0, 1, 2], 0, GameIcon.Kind.DICE), 180, 17))
+	small.add_child(_tile("team_up", "TEAM UP", "2 vs 2", Color("2f9e5a"), PlayTileArt.new("", [0, 1, 2, 3], 0, GameIcon.Kind.PEOPLE), 180, 17))
+	small.add_child(_tile("friends", "TEAM UP", "with a friend", Color("c9416a"), PlayTileArt.new("", [0, 2], 0, GameIcon.Kind.HEART), 180, 17))
+	_picker.add_child(small)
+	_select_game(OnlineService.picked_game)
+	return _picker
 
 
-## A glass card with a gold title and a "?" help button.
-func _picker_card(title_text: String, help: String) -> PanelContainer:
-	var card := UIKit.card(Color("12286a"), 26, 18)
-	var style: GlossStyle = card.get_theme_stylebox("panel")
-	style.border_color = Color(Palette.GOLD_TOP, 0.75)
-	style.border_width = 2.5
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	var head := HBoxContainer.new()
-	var balance := Control.new()
-	balance.custom_minimum_size = Vector2(48, 48)
-	head.add_child(balance)
-	var title := UIKit.title(title_text, 34, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_outline_color", Color("5a3200"))
-	title.add_theme_constant_override("outline_size", 6)
-	head.add_child(title)
-	var help_button := Button.new()
-	help_button.text = "?"
-	help_button.custom_minimum_size = Vector2(48, 48)
-	help_button.focus_mode = Control.FOCUS_NONE
-	UIKit.style_raised_button(help_button, UIKit.gold_style(24, false, 4), UIKit.gold_style(24, true, 4))
-	help_button.add_theme_color_override("font_color", Palette.TEXT_DARK)
-	help_button.add_theme_font_override("font", UIKit.title_font())
-	help_button.add_theme_font_size_override("font_size", 26)
-	help_button.pressed.connect(show_toast.bind(help))
-	head.add_child(help_button)
-	box.add_child(head)
-	card.add_child(box)
-	return card
-
-
-func _player_tile(choice: Dictionary) -> Button:
-	var tile := Button.new()
-	tile.toggle_mode = true
-	tile.focus_mode = Control.FOCUS_NONE
-	tile.custom_minimum_size = Vector2(0, 200)
-	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tile.set_meta("choice", choice.id)
-	var box := VBoxContainer.new()
-	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	box.offset_top = 12
-	box.offset_bottom = -12
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 6)
-	box.add_child(UIKit.title(str(choice.title), 22, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	var art := HBoxContainer.new()
-	art.alignment = BoxContainer.ALIGNMENT_CENTER
-	art.add_theme_constant_override("separation", 2)
-	match str(choice.id):
-		"2":
-			art.add_child(_pawn(0))
-			art.add_child(UIKit.title("VS", 20, Palette.GOLD_TOP))
-			art.add_child(_pawn(1))
-		"3":
-			for seat in [0, 1, 2]:
-				art.add_child(_pawn(seat))
-		"4":
-			for seat in [0, 1, 2, 3]:
-				art.add_child(_pawn(seat))
-		"friends":
-			art.add_child(_pawn(0))
-			art.add_child(_pawn(2))
-			art.add_child(UIKit.title("+", 24, Palette.GOLD_TOP))
-			art.add_child(GameIcon.new(GameIcon.Kind.GLOBE, 44))
-	box.add_child(art)
-	var ring_row := CenterContainer.new()
-	var ring := CheckRing.new()
-	ring.name = "Ring"
-	ring_row.add_child(ring)
-	box.add_child(ring_row)
-	UIKit.ignore_mouse_recursive(box)
-	tile.add_child(box)
-	tile.pressed.connect(_select_players.bind(str(choice.id)))
-	UIKit.add_press_feedback(tile)
+func _tile(id: String, title_text: String, subtitle: String, tint: Color, art: PlayTileArt, height: int, title_size: int) -> Button:
+	var tile := LobbyKit.play_tile("Tile" + id.capitalize().replace(" ", ""), title_text, subtitle, tint, art, height, title_size)
+	tile.pressed.connect(_play_tile.bind(id))
+	_player_tiles[id] = tile
 	return tile
 
 
-func _pawn(seat: int) -> Control:
-	var pawn := PawnPreview.new(seat)
-	pawn.custom_minimum_size = Vector2(40, 48)
-	return pawn
+## A tile was tapped: find that match now, or as soon as the game is connected.
+func _play_tile(id: String) -> void:
+	_queued_action = next_action(id, OnlineService.picked_game)
+	if OnlineService.is_connected_to_server():
+		_run_queued_action()
+	elif OnlineService.ensure_connected(_name.text):
+		_status.text = queued_status_text(_queued_action, false)
+	else:
+		_queued_action = {}
+		_status.text = "Not connected. Enter your server's address below, then tap CONNECT."
 
 
-## One SELECT GAME row: a coloured pill with a check ring, and the live player count under it.
-func _game_row(choice: Dictionary) -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+## CLASSIC or QUICK, with how many are playing it right now.
+func _game_button(id: String) -> Button:
 	var pill := Button.new()
-	pill.toggle_mode = true
+	pill.name = "Game" + id.capitalize()
 	pill.focus_mode = Control.FOCUS_NONE
-	pill.custom_minimum_size = Vector2(0, 76)
-	pill.text = str(choice.title)
-	pill.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pill.add_theme_font_override("font", UIKit.title_font())
-	pill.add_theme_font_size_override("font_size", 30)
-	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		pill.add_theme_color_override(state, Palette.TEXT)
-	pill.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))
-	pill.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.35))
-	pill.add_theme_constant_override("outline_size", 4)
-	var color: Color = choice.color
-	UIKit.style_raised_button(pill, UIKit.raised_style(color, 38), UIKit.raised_style(color, 38, true))
-	var ring := CheckRing.new()
-	ring.name = "Ring"
-	ring.position = Vector2(12, 12)
-	pill.add_child(ring)
-	pill.pressed.connect(_select_game.bind(str(choice.id)))
+	pill.custom_minimum_size = Vector2(0, 80)
+	pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var stack := VBoxContainer.new()
+	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_theme_constant_override("separation", 0)
+	stack.add_child(UIKit.title(id.to_upper(), 24, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	var count := UIKit.label("", 14, Color("7ff0bd"), HORIZONTAL_ALIGNMENT_CENTER)
+	stack.add_child(count)
+	UIKit.ignore_mouse_recursive(stack)
+	pill.add_child(stack)
+	pill.pressed.connect(_select_game.bind(id))
 	UIKit.add_press_feedback(pill)
-	box.add_child(pill)
-	var count_row := HBoxContainer.new()
-	count_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	count_row.add_theme_constant_override("separation", 8)
-	var dot := UIKit.color_dot(Color("38d39f"), 14)
-	dot.name = "Dot"
-	count_row.add_child(dot)
-	var count := UIKit.label("", 17, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	count_row.add_child(count)
-	box.add_child(count_row)
-	_game_buttons[choice.id] = pill
-	_game_counts[choice.id] = count
-	return box
+	_game_buttons[id] = pill
+	_game_counts[id] = count
+	return pill
 
 
-## PLAY WITH FRIENDS: a private room with your picks, or join one by its code.
+## PLAY WITH FRIENDS: make a private room, invite from your friends list, or type a code.
 func _friends_section() -> Control:
-	var card := UIKit.card(Palette.PANEL, 18, 12)
+	var card := UIKit.card(Palette.PANEL, 24, 16)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	box.add_child(UIKit.label("PLAY WITH FRIENDS", 13, Palette.TEXT_MUTED))
-	var create := UIKit.button("CREATE ROOM", UIKit.ButtonKind.SECONDARY, 58)
+	box.add_theme_constant_override("separation", 12)
+	box.add_child(UIKit.section_label("PLAY WITH FRIENDS"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var create := UIKit.button("CREATE ROOM", UIKit.ButtonKind.SECONDARY, 62)
+	create.name = "CreateRoom"
+	create.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# The play picker asks how many players and which game, as it does from Home.
 	create.pressed.connect(func() -> void:
-		var room := room_choice(OnlineService.picked_players, OnlineService.picked_game)
-		OnlineService.create_room(int(room.count), bool(room.team), bool(room.get("quick_game", false))))
-	box.add_child(create)
-	box.add_child(UIKit.label("A private room with the players and game you picked above. Friends join with its code.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
-	box.add_child(UIKit.label("JOIN A FRIEND", 13, Palette.TEXT_MUTED))
+		AppState.pending_play = {"kind": PlayChoices.FRIENDS, "count": 4, "variation": OnlineService.picked_game}
+		SceneRouter.goto("play"))
+	row.add_child(create)
+	_friends_button = UIKit.button("FRIENDS", UIKit.ButtonKind.SECONDARY, 62)
+	_friends_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_friends_button.pressed.connect(SceneRouter.goto.bind("friends"))
+	row.add_child(_friends_button)
+	box.add_child(row)
 	var join_row := HBoxContainer.new()
 	join_row.add_theme_constant_override("separation", 10)
-	_code = _line_edit("Room or team code")
+	_code = _line_edit("Have a code? Type it here")
 	_code.max_length = 8
 	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code.text_submitted.connect(func(_text: String) -> void: _join_by_code())
 	join_row.add_child(_code)
-	var join := UIKit.button("JOIN", UIKit.ButtonKind.SECONDARY, 56)
-	join.custom_minimum_size.x = 120
+	var join := UIKit.button("JOIN", UIKit.ButtonKind.PRIMARY, 56)
+	join.custom_minimum_size.x = 130
 	join.pressed.connect(_join_by_code)
 	join_row.add_child(join)
 	box.add_child(join_row)
@@ -523,134 +403,185 @@ func _friends_section() -> Control:
 	return card
 
 
-func _room_section() -> Control:
-	var card := UIKit.card(Color("163563"), 20, 14)
+## Searching for players: the seats fill up, then the match starts by itself.
+func _search_section() -> Control:
+	var card := UIKit.card(Color("163563"), 28, 24)
+	card.name = "SearchCard"
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	box.add_child(UIKit.label("YOUR ROOM", 13, Palette.TEXT_MUTED))
-	_room_info = UIKit.label("No room joined.", 17, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
-	box.add_child(_room_info)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	_ready_button = UIKit.button("I'M READY", UIKit.ButtonKind.SECONDARY, 56)
-	_ready_button.pressed.connect(func() -> void: OnlineService.set_ready(not _my_ready))
-	_start_button = UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 56)
-	_start_button.pressed.connect(_on_start_pressed)
-	_share_button = UIKit.button("SHARE INVITE", UIKit.ButtonKind.PRIMARY, 56)
-	_share_button.name = "ShareInviteButton"
-	_share_button.pressed.connect(_share_invite)
-	_copy_code_button = UIKit.button("COPY CODE", UIKit.ButtonKind.SECONDARY, 56)
-	_copy_code_button.pressed.connect(_copy_room_code)
-	_leave_button = UIKit.button("LEAVE ROOM", UIKit.ButtonKind.GHOST, 56)
-	_leave_button.pressed.connect(OnlineService.leave_room)
-	for button in [_ready_button, _start_button, _share_button, _copy_code_button, _leave_button]:
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(button)
-	box.add_child(grid)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 30)
+	var title := UIKit.title("FINDING PLAYERS", 40, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_color_override("font_outline_color", Color("5a3200"))
+	title.add_theme_constant_override("outline_size", 6)
+	box.add_child(title)
+	_search_title = UIKit.label("", 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true)
+	box.add_child(_search_title)
+	_search_seats = HBoxContainer.new()
+	_search_seats.add_theme_constant_override("separation", 8)
+	box.add_child(_search_seats)
+	_search_note = UIKit.label("", 22, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true)
+	box.add_child(_search_note)
+	_cancel_button = UIKit.button("CANCEL", UIKit.ButtonKind.SECONDARY, 72)
+	_cancel_button.name = "CancelSearch"
+	_cancel_button.pressed.connect(_cancel_search)
+	box.add_child(_cancel_button)
 	card.add_child(box)
-	_room_card = card
-	card.visible = false
+	_search_card = card
 	return card
 
 
-func _players_section() -> Control:
-	var card := UIKit.card(Palette.PANEL, 18, 12)
+## Friends searching together go back to their team; anyone else goes back to the tiles.
+func _cancel_search() -> void:
+	if _party == "searching":
+		OnlineService.party_cancel()
+	else:
+		OnlineService.leave_room()
+
+
+func _process(_delta: float) -> void:
+	if _view != "search":
+		return
+	_search_note.text = search_note(_bots_at_ms, Time.get_ticks_msec())
+
+
+## The countdown line while searching. Bots take empty seats at `bots_at_ms` (-1: never).
+static func search_note(bots_at_ms: int, now_ms: int) -> String:
+	if bots_at_ms < 0:
+		return "The match starts when everyone is here."
+	var left := ceili((bots_at_ms - now_ms) / 1000.0)
+	return "Starting with bots in %d s if nobody joins" % left if left > 0 else "Starting..."
+
+
+func _show_search(room: Dictionary) -> void:
+	var left: Variant = room.get("bot_fill_ms_left")
+	_bots_at_ms = Time.get_ticks_msec() + int(left) if left != null else -1
+	_search_title.text = game_line(room) if _party.is_empty() else party_text(room, OnlineService.player_id)
+	_fill_seats(_search_seats, room, false)
+	_set_view("search")
+
+
+## "4 players  •  Classic"
+static func game_line(room: Dictionary) -> String:
+	var game := "Team Up 2 vs 2" if bool(room.get("team", false)) else ("Quick" if bool(room.get("quick_game", false)) else "Classic")
+	return "%d players  •  %s" % [int(room.get("player_count", (room.get("players", []) as Array).size())), game]
+
+
+## One picture per seat, you first; in a room each says whether they are ready.
+func _fill_seats(row: HBoxContainer, room: Dictionary, show_ready: bool) -> void:
+	for child in row.get_children():
+		row.remove_child(child)
+		child.queue_free()
+	var seats: Array = (room.get("players", []) as Array).filter(func(p: Variant) -> bool: return p is Dictionary)
+	var free_seats := int(room.get("player_count", 0)) - seats.size()
+	if free_seats < 0:
+		free_seats = (room.get("players", []) as Array).size() - seats.size()
+	seats.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.get("player_id", "")) == OnlineService.player_id and str(b.get("player_id", "")) != OnlineService.player_id)
+	for p in seats:
+		var me := str(p.get("player_id", "")) == OnlineService.player_id
+		var mark := ""
+		var tint := Palette.TEXT_MUTED
+		if not bool(p.get("connected", true)):
+			mark = "OFFLINE"
+		elif show_ready:
+			var ready := bool(p.get("ready", false))
+			mark = "READY" if ready else "NOT READY"
+			tint = Color("7ff0bd") if ready else Palette.TEXT_MUTED
+		row.add_child(LobbyKit.seat_spot(int(p.get("seat", 0)), "You" if me else str(p.get("display_name", "Player")), mark, tint))
+	for i in free_seats:
+		row.add_child(LobbyKit.seat_spot(0, ""))
+	_apply_visual_density(row)
+
+
+## Your room or team: seats, the code to share, and the one or two things to do next.
+func _room_section() -> Control:
+	var card := UIKit.card(Color("163563"), 28, 20)
+	card.name = "RoomCard"
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	var head := HBoxContainer.new()
-	var title := UIKit.label("PLAYERS ONLINE", 13, Palette.TEXT_MUTED)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	var refresh := UIKit.button("REFRESH", UIKit.ButtonKind.GHOST, 40)
-	refresh.custom_minimum_size.x = 110
-	refresh.pressed.connect(OnlineService.request_online_players)
-	head.add_child(refresh)
-	box.add_child(head)
+	box.add_theme_constant_override("separation", 16)
+	_room_title = UIKit.title("YOUR ROOM", 34, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER)
+	_room_title.add_theme_color_override("font_outline_color", Color("5a3200"))
+	_room_title.add_theme_constant_override("outline_size", 6)
+	box.add_child(_room_title)
+	_room_info = UIKit.label("", 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true)
+	box.add_child(_room_info)
+	_room_seats = HBoxContainer.new()
+	_room_seats.add_theme_constant_override("separation", 8)
+	box.add_child(_room_seats)
+	var code_row := HBoxContainer.new()
+	code_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	code_row.add_theme_constant_override("separation", 14)
+	_code_label = UIKit.title("", 34, Palette.TEXT)
+	code_row.add_child(_code_label)
+	_copy_code_button = UIKit.button("COPY", UIKit.ButtonKind.GHOST, 50)
+	_copy_code_button.custom_minimum_size.x = 100
+	_copy_code_button.pressed.connect(_copy_room_code)
+	code_row.add_child(_copy_code_button)
+	box.add_child(code_row)
+	_share_button = UIKit.button("SHARE INVITE", UIKit.ButtonKind.PRIMARY, 72)
+	_share_button.name = "ShareInviteButton"
+	_share_button.pressed.connect(_share_invite)
+	_start_button = UIKit.button("START MATCH", UIKit.ButtonKind.PRIMARY, 72)
+	_start_button.pressed.connect(_on_start_pressed)
+	_ready_button = UIKit.button("I'M READY", UIKit.ButtonKind.PRIMARY, 72)
+	_ready_button.pressed.connect(func() -> void: OnlineService.set_ready(not _my_ready))
+	_leave_button = UIKit.button("LEAVE ROOM", UIKit.ButtonKind.GHOST, 54)
+	_leave_button.pressed.connect(OnlineService.leave_room)
+	for button in [_start_button, _ready_button, _share_button, _leave_button]:
+		box.add_child(button)
+	card.add_child(box)
+	_room_card = card
+	return card
+
+
+## Who is online right now, each with a one-tap INVITE. Hidden when nobody else is.
+func _players_section() -> Control:
+	var card := UIKit.card(Palette.PANEL, 24, 16)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.add_child(UIKit.section_label("PLAYERS ONLINE"))
 	_players_box = VBoxContainer.new()
-	_players_box.add_theme_constant_override("separation", 6)
+	_players_box.add_theme_constant_override("separation", 8)
 	box.add_child(_players_box)
 	card.add_child(box)
+	_players_card = card
 	_render_players([])
 	return card
 
 
-func _select_players(players_id: String) -> void:
-	if not _player_tiles.has(players_id):
-		players_id = "4"
-	OnlineService.picked_players = players_id
-	for id in _player_tiles:
-		var tile: Button = _player_tiles[id]
-		var on: bool = id == players_id
-		tile.set_pressed_no_signal(on)
-		_style_tile(tile, on)
-		(tile.find_child("Ring", true, false) as CheckRing).checked = on
-	# Keep the game when it still fits, otherwise take the first one that does.
-	var games := games_for_players(players_id)
-	_select_game(OnlineService.picked_game if OnlineService.picked_game in games else str(games[0]))
-
-
 func _select_game(game_id: String) -> void:
-	var games := games_for_players(OnlineService.picked_players)
-	if not game_id in games:
-		game_id = str(games[0])
+	if not GAMES.has(game_id):
+		game_id = "classic"
 	OnlineService.picked_game = game_id
+	_game_note.text = str(GAMES[game_id])
 	for id in _game_buttons:
-		var pill: Button = _game_buttons[id]
 		var on: bool = id == game_id
-		pill.disabled = not id in games
-		pill.set_pressed_no_signal(on)
-		(pill.find_child("Ring", true, false) as CheckRing).checked = on
+		var normal := UIKit.raised_style(Color("2a3f8f") if on else Color("1a2a5e"), 24, false, 6)
+		var pressed := UIKit.raised_style(Color("2a3f8f") if on else Color("1a2a5e"), 24, true, 6)
+		if on:
+			for style in [normal, pressed]:
+				style.border_color = Palette.GOLD_TOP
+				style.border_width = 3.0
+				style.shadow_color = Color(Palette.GOLD_BOTTOM, 0.35)
+		UIKit.style_raised_button(_game_buttons[id], normal, pressed)
+	for id in ["2", "3", "4"]:
+		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = game_id.capitalize()
 	_apply_mode_counts(OnlineService.mode_counts)
 
 
-func _style_tile(tile: Button, selected: bool) -> void:
-	var normal := UIKit.raised_style(Color("1f3f8f") if selected else Color("1a2f66"), 26, false, 10)
-	if selected:
-		normal.border_color = Palette.GOLD_TOP
-		normal.border_width = 3.0
-		normal.shadow_color = Color(Palette.GOLD_BOTTOM, 0.35)
-	UIKit.style_raised_button(tile, normal, normal)
-
-
-## Shows the server's live counts under each game, or why a game can't be picked now.
 func _apply_mode_counts(modes: Dictionary) -> void:
 	for id in _game_counts:
 		var label: Label = _game_counts[id]
-		var dot: Control = label.get_parent().get_node("Dot")
-		var unavailable := game_unavailable_text(OnlineService.picked_players, id)
-		var text := unavailable if not unavailable.is_empty() else players_count_text(modes, id)
-		label.text = text
-		label.add_theme_color_override("font_color", Palette.TEXT_MUTED if not unavailable.is_empty() else Palette.TEXT)
-		dot.visible = unavailable.is_empty() and not text.is_empty()
-		dot.modulate = Color.WHITE if int(modes.get(id, 0)) > 0 else Color(0.6, 0.6, 0.6)
-		label.get_parent().visible = not text.is_empty()
+		label.text = players_count_text(modes, id)
+		label.visible = not label.text.is_empty()
 
 
-## NEXT: find random players, or get a team code for your friend.
-func _on_next_pressed() -> void:
-	if not OnlineService.is_connected_to_server():
-		_status.text = "Not connected yet. Tap CONNECT below, then NEXT."
-		return
-	var action := next_action(OnlineService.picked_players, OnlineService.picked_game)
-	if action.kind == "party":
-		OnlineService.create_party()
-		_status.text = "Getting your team code..."
-	else:
-		OnlineService.quick_match(int(action.count), bool(action.team), bool(action.get("quick_game", false)))
-		_status.text = "Looking for players..."
-
-
-## The room card's main button: start a friends' match, or for a Team Up party find or stop finding opponents.
+## The room's main button: find opponents for a full team, else start the friends' match.
 func _on_start_pressed() -> void:
-	match _party:
-		"ready":
-			OnlineService.party_search()
-		"searching":
-			OnlineService.party_cancel()
-		_:
-			OnlineService.start_match()
+	if _party == "ready":
+		OnlineService.party_search()
+	else:
+		OnlineService.start_match()
 
 
 func _join_by_code() -> void:
@@ -683,44 +614,42 @@ func _refresh_connection_ui() -> void:
 	var live := OnlineService.is_connected_to_server()
 	_connect_button.text = "DISCONNECT" if live or OnlineService.is_connecting() else "CONNECT"
 	_url.editable = not live
-	_picker.modulate.a = 1.0 if live else 0.55
-	_friends_card.modulate.a = 1.0 if live else 0.55
+	# Only builds without a built-in server (and developers) see the address card.
+	_server_box.visible = _view == "hub" and (_url.visible or (not live and not OnlineService.is_connecting()))
 	if not live:
 		_online_label.text = "Offline"
 		_render_players([])
 
 
 func _refresh_account() -> void:
-	if OnlineService.is_signed_in():
-		var stats: Dictionary = OnlineService.account.get("stats", {})
-		_account_label.text = "Signed in as %s" % str(OnlineService.account.get("display_name", ""))
-		_online_label.text = "Wins %d • Games %d • Cups %d" % [int(stats.get("wins", 0)), int(stats.get("games_played", 0)), int(stats.get("tournament_wins", 0))]
-		_account_button.text = "ACCOUNT"
-		hide_login()
+	var signed_in := OnlineService.is_signed_in()
+	_account_button.visible = not signed_in
+	_name.editable = not signed_in
+	if signed_in:
+		_account_label.text = str(OnlineService.account.get("display_name", ""))
 		_name.text = str(OnlineService.account.get("display_name", _name.text))
-		_name.editable = false
+		hide_login()
 	else:
-		_account_label.text = "Playing as a guest"
-		_account_button.text = "SIGN IN"
-		_name.editable = true
+		_account_label.text = "%s (guest)" % _name.text.strip_edges()
 
 
 func _on_connection_changed(connected: bool, detail: String) -> void:
-	_status.text = detail
-	_refresh_connection_ui()
+	_status.text = "" if connected else detail
 	if connected:
 		OnlineService.request_online_players()
-		_status.text = "Connected. Pick players and a game, then tap NEXT."
 		_join_from_invite_link()
 		_run_queued_action()
 	else:
-		_set_room_visible(false)
+		_party = ""
+		_room_status = ""
+		_active_room_code = ""
+		_set_view("hub")
+	_refresh_connection_ui()
 
 
 func _on_presence(count: int, players: Array) -> void:
 	_apply_mode_counts(OnlineService.mode_counts)
-	if not OnlineService.is_signed_in():
-		_online_label.text = "%d player%s online" % [count, "" if count == 1 else "s"]
+	_online_label.text = "%s online" % group_digits(count)
 	_render_players(players)
 
 
@@ -740,11 +669,13 @@ func _render_players(players: Array) -> void:
 	for child in _players_box.get_children():
 		child.queue_free()
 	var others := players.filter(func(p: Variant) -> bool: return p is Dictionary and str(p.get("player_id", "")) != OnlineService.player_id and not OnlineService.is_blocked(p))
-	if others.is_empty():
-		var empty_text := "No other players online right now." if OnlineService.is_connected_to_server() else "Connect to see who is online."
-		_players_box.add_child(UIKit.label(empty_text, 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
-		return
-	var can_invite := _room_status == "LOBBY" and _room_has_space
+	# Shown while an invite makes sense: not during a search, nor in a full room.
+	_players_card.visible = not others.is_empty() and (_view == "hub" or (_view == "room" and _room_has_space))
+	# Players who can join now come first.
+	others.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.get("status", "")) == "online" and str(b.get("status", "")) != "online")
+	others = others.slice(0, SHOWN_PLAYERS)
+	# Without a room, INVITE makes one for the two of you first.
+	var can_invite := _view == "hub" or _room_has_space
 	for p in others:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
@@ -761,8 +692,7 @@ func _render_players(players: Array) -> void:
 		var invite := UIKit.button("INVITE", UIKit.ButtonKind.SECONDARY, 44)
 		invite.custom_minimum_size.x = 104
 		invite.disabled = not can_invite or status != "online"
-		invite.tooltip_text = "Create a room first, then invite players." if not can_invite else ""
-		invite.pressed.connect(OnlineService.invite_player.bind(str(p.get("player_id", ""))))
+		invite.pressed.connect(OnlineService.invite_friend.bind(str(p.get("player_id", ""))))
 		row.add_child(invite)
 		var more := UIKit.button("MORE", UIKit.ButtonKind.GHOST, 44)
 		more.custom_minimum_size.x = 80
@@ -784,7 +714,7 @@ func _on_message(message: Dictionary) -> void:
 		"ERROR":
 			_status.text = OnlineService.error_text(message)
 		"WELCOME":
-			_status.text = "Connected. Pick players and a game, then tap NEXT."
+			_status.text = ""
 		"AUTH_OK", "SOCIAL_LINKED":
 			if OnlineService.is_signed_in():
 				show_toast("Signed in as %s." % str(OnlineService.account.get("display_name", "")))
@@ -800,18 +730,13 @@ func _on_message(message: Dictionary) -> void:
 				_show_room(room)
 			if kind == "PARTY_UPDATE":
 				_status.text = "Your partner left. Share your team code to team up again." if str(message.get("reason", "")) == "PARTNER_LEFT" else "Search stopped. Tap FIND OPPONENTS when you are both ready."
-			elif not _party.is_empty():
-				pass # _show_party already says where the team stands.
-			elif bool(room.get("quick", false)) and str(room.get("status", "")) == "LOBBY":
-				_status.text = searching_text(room)
-			elif kind == "MATCHMAKING_STATUS" and str(message.get("status", "")) == "SEARCHING":
-				_status.text = "Searching for players... The match starts when the room is full."
 		"LEFT_ROOM", "ROOM_CLOSED":
+			var was_searching := _view == "search"
 			_party = ""
-			_set_room_visible(false)
 			_room_status = ""
 			_active_room_code = ""
-			_status.text = "You left the room." if kind == "LEFT_ROOM" else "The room expired."
+			_set_view("hub")
+			_status.text = "The room expired." if kind == "ROOM_CLOSED" else ("Search cancelled." if was_searching else "You left the room.")
 			_render_players(OnlineService.online_players)
 		"MATCH_COMPLETED":
 			_status.text = "Match result saved on the server."
@@ -819,76 +744,71 @@ func _on_message(message: Dictionary) -> void:
 
 func _show_room(room: Dictionary) -> void:
 	_room_status = str(room.get("status", ""))
-	_party = party_state(room, OnlineService.player_id)
 	if _room_status == "PLAYING":
 		return
-	_set_room_visible(true)
+	_party = party_state(room, OnlineService.player_id)
 	_is_host = str(room.get("host_id", "")) == OnlineService.player_id
 	_active_room_code = str(room.get("code", ""))
 	var seats: Array = room.get("players", [])
 	_room_has_space = seats.any(func(p: Variant) -> bool: return p == null)
-	_party = party_state(room, OnlineService.player_id)
+	var lobby := _room_status == "LOBBY"
+	if lobby and bool(room.get("quick", false)):
+		_status.text = ""
+		_show_search(room)
+		_render_players(OnlineService.online_players)
+		return
+	_set_view("room")
+	_fill_seats(_room_seats, room, lobby and _party.is_empty())
+	_code_label.text = _active_room_code
+	_copy_code_button.disabled = _active_room_code.is_empty()
+	var can_share := can_share_invite(room, OnlineService.player_id)
+	_share_button.visible = can_share
+	(_code_label.get_parent() as Control).visible = can_share
 	if not _party.is_empty():
 		_show_party(room)
 		return
-	_ready_button.visible = true
+	_room_title.text = "YOUR ROOM"
 	_leave_button.text = "LEAVE ROOM"
-	var lines := ["Room code: %s" % _active_room_code]
-	if bool(room.get("team", false)):
-		lines.append("Team Up 2 vs 2: Red and Yellow against Green and Blue")
-	elif bool(room.get("quick_game", false)):
-		lines.append(QUICK_ROOM_TEXT)
-	_my_ready = false
-	for player in seats:
-		if player == null:
-			lines.append("•  Waiting for player...")
-			continue
-		var me := str(player.get("player_id", "")) == OnlineService.player_id
-		if me:
-			_my_ready = bool(player.get("ready", false))
-		var tags: Array[String] = []
-		if str(player.get("player_id", "")) == str(room.get("host_id", "")):
-			tags.append("host")
-		if not bool(player.get("connected", true)):
-			tags.append("offline")
-		lines.append("•  %s%s — %s%s" % [str(player.get("display_name", "Guest")), " (you)" if me else "", "Ready" if player.get("ready", false) else "Not ready", ("  [" + ", ".join(tags) + "]") if not tags.is_empty() else ""])
-	if _room_status == "COMPLETED":
-		lines.append("Match finished. Tap Rematch on the result screen or leave the room.")
-	_room_info.text = "\n".join(lines)
-	var lobby := _room_status == "LOBBY"
-	var all_ready := not seats.is_empty() and seats.all(func(p: Variant) -> bool: return p != null and bool(p.get("ready", false)))
-	_ready_button.text = "NOT READY" if _my_ready else "I'M READY"
-	_ready_button.disabled = not lobby
-	_start_button.disabled = not _is_host or not all_ready or not lobby
-	_start_button.text = "START MATCH" if _is_host else "HOST STARTS"
-	_copy_code_button.disabled = _active_room_code.is_empty()
-	_share_button.disabled = not can_share_invite(room, OnlineService.player_id)
-	if lobby:
-		_status.text = "Share the room code or invite a player below." if _room_has_space else ("Everyone is here. Start when all are ready." if _is_host else "Waiting for the host to start.")
+	_my_ready = bool(member_of(room, OnlineService.player_id).get("ready", false))
+	var all_ready := not _room_has_space and seats.all(func(p: Variant) -> bool: return p is Dictionary and bool(p.get("ready", false)))
+	_room_info.text = game_line(room)
+	if bool(room.get("quick_game", false)):
+		_room_info.text += "\n" + QUICK_ROOM_TEXT
+	# Only what you can do now: say you are ready, or (as the host, with everyone ready) start.
+	_ready_button.visible = lobby and not _my_ready
+	_ready_button.text = "I'M READY"
+	_start_button.visible = lobby and _is_host and _my_ready and not _room_has_space
+	_start_button.text = "START MATCH"
+	_start_button.disabled = not all_ready
+	if not lobby:
+		_status.text = "Match finished. Leave the room to play again."
+	elif _room_has_space:
+		_status.text = "Share the invite, or invite a player below."
+	elif all_ready:
+		_status.text = "Everyone is ready. Start the match!" if _is_host else "Waiting for the host to start."
+	else:
+		_status.text = "Waiting for everyone to be ready."
 	_render_players(OnlineService.online_players)
 
 
-## Room card for Team Up with a friend: team code, partner and the search.
+## Your team of two: share the code, then find opponents when your partner is here.
 func _show_party(room: Dictionary) -> void:
-	var partner := partner_of(room, OnlineService.player_id)
-	_room_has_space = _party == "waiting"
-	var lines := [party_text(room, OnlineService.player_id)]
-	if _party == "ready" and not bool(partner.get("connected", true)):
-		lines.append("%s is offline." % str(partner.get("display_name", "Your partner")))
-	_room_info.text = "\n".join(lines)
+	_room_has_space = _party == "waiting" and partner_of(room, OnlineService.player_id).is_empty()
+	_room_title.text = "YOUR TEAM"
+	_room_info.text = party_text(room, OnlineService.player_id)
+	# Only the two of you: the opponents are found later.
+	_fill_seats(_room_seats, {"player_count": 2, "players": room.get("players", [])}, false)
 	_ready_button.visible = false
-	_start_button.text = "STOP SEARCH" if _party == "searching" else "FIND OPPONENTS"
-	_start_button.disabled = _party == "waiting"
-	_copy_code_button.disabled = _party != "waiting"
-	_share_button.disabled = not can_share_invite(room, OnlineService.player_id)
+	_start_button.visible = _party == "ready"
+	_start_button.text = "FIND OPPONENTS"
+	_start_button.disabled = false
 	_leave_button.text = "LEAVE TEAM"
-	match _party:
-		"waiting":
-			_status.text = "Waiting for your partner. Share the team code or invite a player below."
-		"ready":
-			_status.text = "Your partner is here. Find opponents when you are both ready."
-		"searching":
-			_status.text = searching_text(room)
+	if _party == "ready":
+		_status.text = ""
+	elif _room_has_space:
+		_status.text = "Waiting for your partner."
+	else:
+		_status.text = "Your partner is offline. Waiting for them to come back."
 	_render_players(OnlineService.online_players)
 
 
@@ -956,11 +876,17 @@ func _join_from_invite_link() -> void:
 	_status.text = "Joining your friend's room %s..." % code
 
 
-## The room card replaces the picker while you wait in a room or search.
-func _set_room_visible(on: bool) -> void:
-	_room_card.visible = on
-	_picker.visible = not on
-	_friends_card.visible = not on
+## Shows the tiles ("hub"), the search or the room; the rest stays out of the way.
+func _set_view(view: String) -> void:
+	_view = view
+	_search_card.visible = view == "search"
+	_room_card.visible = view == "room"
+	_picker.visible = view == "hub"
+	_friends_card.visible = view == "hub"
+	_server_box.visible = view == "hub" and _url.visible
+	_nav.visible = view == "hub"
+	_render_players(OnlineService.online_players)
+	_fit_layout()
 
 
 # --- Sign-in popup -------------------------------------------------------------
@@ -1069,26 +995,13 @@ func _take_queued_action(from_invite: bool) -> void:
 	if from_invite or not OnlineService.room_snapshot.is_empty():
 		_queued_action = {}
 		return
-	var picked := picker_choice(_queued_action)
-	if not picked.is_empty():
-		_select_players(str(picked.players))
-		_select_game(str(picked.game))
+	if str(_queued_action.get("kind", "")) == "quick" and not bool(_queued_action.get("team", false)):
+		_select_game("quick" if bool(_queued_action.get("quick_game", false)) else "classic")
 	if str(_queued_action.get("kind", "")) == "join":
 		_code.text = str(_queued_action.get("code", ""))
 	if not OnlineService.server_url().is_empty():
 		_status.text = queued_status_text(_queued_action, false)
 	_run_queued_action()
-
-
-## The SELECT PLAYERS and SELECT GAME choices that match an action, or {} for a code.
-static func picker_choice(action: Dictionary) -> Dictionary:
-	match str(action.get("kind", "")):
-		"party":
-			return {"players": "friends", "game": "team_up"}
-		"quick", "room":
-			var game := "quick" if bool(action.get("quick_game", false)) else ("team_up" if bool(action.get("team", false)) else "classic")
-			return {"players": str(int(action.get("count", 4))), "game": game}
-	return {}
 
 
 ## The status line while a queued action waits for the connection, or once it runs.
@@ -1183,35 +1096,11 @@ func _play_as_guest() -> void:
 	hide_login()
 
 
-## A round check mark that fills gold when its choice is picked.
-class CheckRing extends Control:
-	var checked := false:
-		set(value):
-			checked = value
-			queue_redraw()
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(52, 52)
-		size = custom_minimum_size
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.5 - 2.0
-		draw_circle(c, r, Color("0b1640") if not checked else Color("1b2f78"))
-		draw_arc(c, r, 0.0, TAU, 40, Palette.GOLD_TOP, 4.0, true)
-		draw_arc(c, r - 4.0, 0.0, TAU, 40, Color(Palette.GOLD_LIP, 0.8), 2.0, true)
-		if checked:
-			var s := r * 0.55
-			var points := PackedVector2Array([c + Vector2(-s, 0.0), c + Vector2(-s * 0.3, s * 0.7), c + Vector2(s, -s * 0.65)])
-			draw_polyline(points, Color("5a3200"), 9.0, true)
-			draw_polyline(points, Palette.GOLD_TOP, 6.0, true)
-
-
 func handle_back() -> void:
 	_queued_action = {}
+	if _view == "search" and not is_login_visible():
+		_cancel_search()
+		return
 	if is_login_visible():
 		hide_login()
-		SceneRouter.goto("home")
-		return
 	SceneRouter.goto("home")
