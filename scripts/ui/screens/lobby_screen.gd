@@ -21,7 +21,7 @@ func build() -> void:
 	if you != null and you.display_name == MatchConfig.default_name(you.seat, you.control_type) and AppState.has_profile():
 		you.display_name = AppState.player_name().substr(0, MAX_NAME_LENGTH)
 	add_header("Game Lobby")
-	var subtitle := UIKit.label("%s  •  %d players  •  Human or Bot" % [mode.title, _config.player_count()], 22, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	var subtitle := UIKit.label("%s  •  %d players  •  Human or Bot" % [_config.game_title(), _config.player_count()], 22, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	content.add_child(subtitle)
 
 	_rows_box = VBoxContainer.new()

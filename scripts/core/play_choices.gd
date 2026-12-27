@@ -10,15 +10,17 @@ const OFFLINE := "offline"
 
 const CLASSIC := "classic"
 const QUICK := "quick"
+const KILL := "kill"
 const SNAKE := "snakes_ladders"
 
 const COUNTS := [2, 3, 4]
 const CODE_LENGTH := 8
 
-const VARIATION_TITLES := {CLASSIC: "CLASSIC", QUICK: "QUICK", SNAKE: "SNAKE LUDO"}
+const VARIATION_TITLES := {CLASSIC: "CLASSIC", QUICK: "QUICK", KILL: "1 KILL WIN", SNAKE: "SNAKE LUDO"}
 const VARIATION_NOTES := {
 	CLASSIC: "The full race: 4 pawns each, first home wins.",
 	QUICK: "2 pawns each, both start on the board. First to bring both home wins.",
+	KILL: "The first player to capture a pawn wins. Stars are safe!",
 	SNAKE: "Climb the ladders, dodge the snakes, first to 100 wins.",
 }
 
@@ -26,7 +28,7 @@ const VARIATION_NOTES := {
 ## The variations a way of playing offers. Quick is played online only and
 ## Snake Ludo on this device only.
 static func variations(kind: String) -> Array:
-	return [CLASSIC, SNAKE] if kind == OFFLINE else [CLASSIC, QUICK]
+	return [CLASSIC, KILL, SNAKE] if kind == OFFLINE else [CLASSIC, QUICK, KILL]
 
 
 ## Team Up (2 vs 2 partners) is Classic with four players.
@@ -63,7 +65,7 @@ static func start_label(kind: String) -> String:
 
 ## What START does. Online kinds return the action the online screen runs:
 ## {"kind": "quick" | "room", "count", "team", "quick_game"}; offline returns
-## {"kind": "offline", "mode", "count", "team"}.
+## {"kind": "offline", "mode", "count", "team"}. 1 Kill Win adds "kill_game": true to either.
 static func start_action(kind: String, variation: String, count: int, team: bool) -> Dictionary:
 	if not variation in variations(kind):
 		variation = CLASSIC
@@ -71,15 +73,21 @@ static func start_action(kind: String, variation: String, count: int, team: bool
 		count = 4
 	team = team and team_allowed(variation, count)
 	if kind == OFFLINE:
-		return {"kind": "offline", "mode": SnakesLaddersMode.ID if variation == SNAKE else ClassicMode.ID, "count": count, "team": team}
-	return {"kind": "room" if kind == FRIENDS else "quick", "count": count, "team": team, "quick_game": variation == QUICK}
+		var offline := {"kind": "offline", "mode": SnakesLaddersMode.ID if variation == SNAKE else ClassicMode.ID, "count": count, "team": team}
+		if variation == KILL:
+			offline["kill_game"] = true
+		return offline
+	var action := {"kind": "room" if kind == FRIENDS else "quick", "count": count, "team": team, "quick_game": variation == QUICK}
+	if variation == KILL:
+		action["kill_game"] = true
+	return action
 
 
 ## How the picker reopens for the match being set up on this phone (Back from the lobby).
 static func offline_setup(config: MatchConfig) -> Dictionary:
 	if config == null:
 		return {"kind": OFFLINE, "count": 4}
-	return {"kind": OFFLINE, "count": config.player_count(), "variation": SNAKE if config.mode_id == SnakesLaddersMode.ID else CLASSIC, "team": config.team_mode}
+	return {"kind": OFFLINE, "count": config.player_count(), "variation": SNAKE if config.mode_id == SnakesLaddersMode.ID else (KILL if config.rules.first_capture_wins else CLASSIC), "team": config.team_mode}
 
 
 ## Room and team codes are 8 letters or numbers. Returns the cleaned code, or "" when it isn't one.

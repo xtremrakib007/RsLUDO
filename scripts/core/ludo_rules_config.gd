@@ -23,6 +23,8 @@ extends Resource
 ## Keep playing after the winner until only one player is left (decides every place:
 ## 1st, 2nd, 3rd). When false the match ends as soon as someone finishes.
 @export var play_until_one_left: bool = true
+## 1 Kill Win: the first capture wins the match, and everyone starts with one pawn out.
+@export var first_capture_wins: bool = false
 
 
 static func classic() -> LudoRulesConfig:
@@ -57,6 +59,7 @@ func to_dict() -> Dictionary:
 		"safe_squares_enabled": safe_squares_enabled,
 		"blocks_enabled": blocks_enabled,
 		"play_until_one_left": play_until_one_left,
+		"first_capture_wins": first_capture_wins,
 	}
 
 
@@ -75,12 +78,16 @@ static func from_dict(data: Dictionary) -> LudoRulesConfig:
 	rules.safe_squares_enabled = bool(data.get("safe_squares_enabled", rules.safe_squares_enabled))
 	rules.blocks_enabled = bool(data.get("blocks_enabled", rules.blocks_enabled))
 	rules.play_until_one_left = bool(data.get("play_until_one_left", rules.play_until_one_left))
+	rules.first_capture_wins = bool(data.get("first_capture_wins", rules.first_capture_wins))
 	return rules
 
 
 ## Short lines describing the rules, for the lobby and help screens.
 func summary() -> PackedStringArray:
 	var lines := PackedStringArray()
+	if first_capture_wins:
+		lines.append("The first player to capture a pawn wins the match")
+		lines.append("Everyone starts with one pawn on the board")
 	var rolls := PackedStringArray()
 	for value in start_rolls:
 		rolls.append(str(value))
@@ -89,7 +96,7 @@ func summary() -> PackedStringArray:
 		lines.append("A six gives another roll")
 	if max_consecutive_sixes > 0:
 		lines.append("%d sixes in a row ends the turn" % max_consecutive_sixes)
-	if extra_turn_on_capture:
+	if extra_turn_on_capture and not first_capture_wins:
 		lines.append("Capturing gives another roll")
 	if safe_squares_enabled:
 		lines.append("Star and start squares are safe")
@@ -98,7 +105,9 @@ func summary() -> PackedStringArray:
 		lines.append("Exact roll needed to finish")
 	if blocks_enabled:
 		lines.append("Two pawns of one colour block the way")
-	if play_until_one_left:
+	if first_capture_wins:
+		lines.append("Bringing all four pawns home also wins")
+	elif play_until_one_left:
 		lines.append("With 3 or 4 players, play goes on for 2nd and 3rd")
 	else:
 		lines.append("First player with all four pawns home wins")

@@ -41,8 +41,7 @@ func build() -> void:
 		content.add_child(UIKit.title(team_line, 34, Palette.ACCENT, HORIZONTAL_ALIGNMENT_CENTER))
 	if your_place > 1:
 		content.add_child(UIKit.title("You finished %s" % PLACES[your_place - 1], 34, MEDAL_COLORS[your_place - 1] if your_place <= 3 else Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	var mode := ModeRegistry.get_mode(config.mode_id)
-	content.add_child(UIKit.label(mode.title, 28, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	content.add_child(UIKit.label(config.game_title(), 28, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	if AppState.last_match_coins > 0:
 		var coins_row := coins_won_row(AppState.last_match_coins)
 		content.add_child(coins_row)
