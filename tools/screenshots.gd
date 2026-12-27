@@ -19,6 +19,14 @@ func _ready() -> void:
 	AppState.daily_prompt_shown = true
 	await _shot("home", out_dir, func() -> void: pass)
 	await _shot("home", out_dir, func() -> void: _current.call("show_daily_bonus"), "home_daily_bonus")
+	# The play-mode picker for each way to play.
+	AppState.pending_play = {"kind": PlayChoices.ONLINE, "count": 4}
+	await _shot("play", out_dir, func() -> void: pass, "play_online")
+	AppState.pending_play = {"kind": PlayChoices.FRIENDS, "count": 4}
+	await _shot("play", out_dir, func() -> void: _current.call("pick_variation", PlayChoices.QUICK), "play_friends")
+	AppState.pending_play = {"kind": PlayChoices.OFFLINE, "count": 4, "variation": PlayChoices.SNAKE}
+	await _shot("play", out_dir, func() -> void: pass, "play_pass_and_play")
+	AppState.pending_play = {}
 	await _shot("rewards", out_dir, func() -> void: pass)
 	await _shot("events", out_dir, func() -> void: pass)
 	AppState.pending_mode_id = SnakesLaddersMode.ID

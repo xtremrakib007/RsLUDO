@@ -286,9 +286,11 @@ func test_home_core_actions_open_real_screens() -> void:
 	var screen := packed.instantiate()
 	tree.root.add_child(screen)
 	await tree.process_frame
-	for label in ["Profile", "History", "Settings", "Rules", "About"]:
+	for label in ["History", "Rules", "About"]:
 		var button := _find_button(screen, label)
 		assert_not_null(button, "home has a working %s action" % label)
+	for node_name in ["NavProfile", "Settings"]:
+		assert_not_null(screen.find_child(node_name, true, false), "home has a working %s action" % node_name)
 	screen.queue_free()
 	await tree.process_frame
 

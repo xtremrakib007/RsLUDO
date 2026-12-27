@@ -3,7 +3,7 @@ extends Control
 ## Small icons drawn in code, used instead of emoji: emoji are missing from the
 ## game's font (and from the web version), where they show up as empty boxes.
 
-enum Kind { DICE, SNAKE, TROPHY, GIFT, STAR, GLOBE, PAUSE, MENU }
+enum Kind { DICE, SNAKE, TROPHY, GIFT, STAR, GLOBE, PAUSE, MENU, HOME, PERSON, PEOPLE, HEART, PODIUM, VIDEO, BOLT, CLOSE, COIN_STAR, KEY }
 
 var kind: int = Kind.DICE
 var tint: Color = Color.WHITE
@@ -43,6 +43,30 @@ func _draw() -> void:
 			# Three bars: a menu that does not pause (online matches).
 			for y in [0.24, 0.44, 0.64]:
 				draw_style_box(UIKit.flat_style(tint, int(s * 0.05)), Rect2(o + Vector2(s * 0.2, s * y), Vector2(s * 0.6, s * 0.12)))
+		Kind.HOME:
+			_home(o, s)
+		Kind.PERSON:
+			_person(o + Vector2(s * 0.5, s * 0.5), s * 0.9, Color("ffd65a"))
+		Kind.PEOPLE:
+			_person(o + Vector2(s * 0.32, s * 0.55), s * 0.62, Color("7fc4ff"))
+			_person(o + Vector2(s * 0.68, s * 0.55), s * 0.62, Color("ffd65a"))
+			_person(o + Vector2(s * 0.5, s * 0.5), s * 0.74, Color("f5f7ff"))
+		Kind.HEART:
+			_heart(o, s, Color("f0436a"))
+		Kind.PODIUM:
+			_podium(o, s)
+		Kind.VIDEO:
+			_video(o, s)
+		Kind.BOLT:
+			_bolt(o, s, Color("ffd65a"))
+		Kind.CLOSE:
+			_close(o, s)
+		Kind.COIN_STAR:
+			draw_circle(o + Vector2(s, s) * 0.5, s * 0.46, Color("c88a10"))
+			draw_circle(o + Vector2(s, s) * 0.5, s * 0.40, Color("ffcf3f"))
+			_star(o + Vector2(s, s) * 0.5, s * 0.28, s * 0.12, Color("e0435a"))
+		Kind.KEY:
+			_key(o, s)
 
 
 func _dice(o: Vector2, s: float) -> void:
@@ -115,3 +139,64 @@ func _globe(o: Vector2, s: float) -> void:
 	for y in [-0.5, 0.5]:
 		var half := r * sqrt(1.0 - y * y)
 		draw_line(c + Vector2(-half, r * y), c + Vector2(half, r * y), tint, w * 0.8, true)
+
+
+func _home(o: Vector2, s: float) -> void:
+	var roof := Color("ffb547")
+	var wall := Color("f5f7ff")
+	draw_style_box(UIKit.flat_style(wall, int(s * 0.06)), Rect2(o + Vector2(s * 0.22, s * 0.44), Vector2(s * 0.56, s * 0.42)))
+	draw_colored_polygon(PackedVector2Array([o + Vector2(s * 0.08, s * 0.5), o + Vector2(s * 0.5, s * 0.12), o + Vector2(s * 0.92, s * 0.5), o + Vector2(s * 0.8, s * 0.56), o + Vector2(s * 0.5, s * 0.3), o + Vector2(s * 0.2, s * 0.56)]), roof)
+	draw_style_box(UIKit.flat_style(Color("3b5bb0"), int(s * 0.04)), Rect2(o + Vector2(s * 0.42, s * 0.6), Vector2(s * 0.16, s * 0.26)))
+
+
+## A head and shoulders, centred on c and about w wide.
+func _person(c: Vector2, w: float, color: Color) -> void:
+	var outline := Color(0.05, 0.08, 0.2, 0.55)
+	var body := Rect2(c + Vector2(-w * 0.34, w * 0.02), Vector2(w * 0.68, w * 0.42))
+	draw_style_box(UIKit.flat_style(outline, int(w * 0.24)), body.grow(maxf(1.0, w * 0.03)))
+	draw_style_box(UIKit.flat_style(color, int(w * 0.22)), body)
+	draw_circle(c + Vector2(0, -w * 0.18), w * 0.2 + maxf(1.0, w * 0.03), outline)
+	draw_circle(c + Vector2(0, -w * 0.18), w * 0.2, color)
+
+
+func _heart(o: Vector2, s: float, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in 41:
+		var t := TAU * i / 40.0
+		var x := 16.0 * pow(sin(t), 3)
+		var y := 13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t)
+		points.append(o + Vector2(s * 0.5 + x * s * 0.026, s * 0.48 - y * s * 0.026))
+	draw_colored_polygon(points, color)
+	draw_circle(o + Vector2(s * 0.35, s * 0.34), s * 0.06, Color(1, 1, 1, 0.55))
+
+
+func _podium(o: Vector2, s: float) -> void:
+	var steps := [[0.08, 0.5, Color("c9d3ea")], [0.36, 0.3, Color("ffcf3f")], [0.64, 0.6, Color("e09a5a")]]
+	for step in steps:
+		draw_style_box(UIKit.flat_style(step[2], int(s * 0.04)), Rect2(o + Vector2(s * step[0], s * step[1]), Vector2(s * 0.28, s * (0.88 - step[1]))))
+	_star(o + Vector2(s * 0.5, s * 0.16), s * 0.13, s * 0.055, Color("ffd65a"))
+
+
+func _video(o: Vector2, s: float) -> void:
+	var r := Rect2(o + Vector2(s * 0.08, s * 0.2), Vector2(s * 0.84, s * 0.6))
+	draw_style_box(UIKit.flat_style(Color("f5a823"), int(s * 0.1), Color("8a4b06"), maxi(1, int(s * 0.04))), r)
+	var c := r.get_center()
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.1, -s * 0.15), c + Vector2(s * 0.16, 0), c + Vector2(-s * 0.1, s * 0.15)]), Color("c23b2e"))
+
+
+func _bolt(o: Vector2, s: float, color: Color) -> void:
+	var points := PackedVector2Array([o + Vector2(s * 0.58, s * 0.06), o + Vector2(s * 0.2, s * 0.56), o + Vector2(s * 0.46, s * 0.56), o + Vector2(s * 0.38, s * 0.94), o + Vector2(s * 0.8, s * 0.4), o + Vector2(s * 0.54, s * 0.4)])
+	draw_colored_polygon(points, color)
+
+
+func _close(o: Vector2, s: float) -> void:
+	var w := maxf(2.0, s * 0.14)
+	draw_line(o + Vector2(s * 0.26, s * 0.26), o + Vector2(s * 0.74, s * 0.74), tint, w, true)
+	draw_line(o + Vector2(s * 0.74, s * 0.26), o + Vector2(s * 0.26, s * 0.74), tint, w, true)
+
+
+func _key(o: Vector2, s: float) -> void:
+	var gold := Color("ffcf3f")
+	draw_arc(o + Vector2(s * 0.32, s * 0.4), s * 0.17, 0.0, TAU, 24, gold, maxf(2.0, s * 0.09), true)
+	draw_line(o + Vector2(s * 0.46, s * 0.5), o + Vector2(s * 0.86, s * 0.8), gold, maxf(2.0, s * 0.09), true)
+	draw_line(o + Vector2(s * 0.7, s * 0.68), o + Vector2(s * 0.62, s * 0.8), gold, maxf(2.0, s * 0.08), true)

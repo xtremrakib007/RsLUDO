@@ -22,6 +22,11 @@ var match_history: Array[Dictionary] = []
 var pending_mode_id: String = ClassicMode.ID
 ## True when the player-count screen should open with Team Up (2 vs 2) already on.
 var pending_team_mode: bool = false
+## How the play-mode picker opens: {"kind": PlayChoices.ONLINE / FRIENDS / OFFLINE, "count": 2-4}.
+var pending_play: Dictionary = {}
+## An online action for the online screen to run once connected (see PlayChoices.start_action),
+## or {"kind": "party"} / {"kind": "join", "code": ...}.
+var pending_online_action: Dictionary = {}
 ## Match being set up or played.
 var match_config: MatchConfig = null
 ## Seats in finishing order for the last finished match (result screen).

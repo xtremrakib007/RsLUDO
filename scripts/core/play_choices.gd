@@ -1,0 +1,96 @@
+class_name PlayChoices
+extends RefCounted
+## What the play-mode picker offers for each way to play, and what START does.
+## Kept free of UI so it can be tested on its own.
+
+## Random players online, a private room with friends, or on this device.
+const ONLINE := "online"
+const FRIENDS := "friends"
+const OFFLINE := "offline"
+
+const CLASSIC := "classic"
+const QUICK := "quick"
+const SNAKE := "snakes_ladders"
+
+const COUNTS := [2, 3, 4]
+const CODE_LENGTH := 8
+
+const VARIATION_TITLES := {CLASSIC: "CLASSIC", QUICK: "QUICK", SNAKE: "SNAKE LUDO"}
+const VARIATION_NOTES := {
+	CLASSIC: "The full race: 4 pawns each, first home wins.",
+	QUICK: "2 pawns each, both start on the board. First to bring both home wins.",
+	SNAKE: "Climb the ladders, dodge the snakes, first to 100 wins.",
+}
+
+
+## The variations a way of playing offers. Quick is played online only and
+## Snake Ludo on this device only.
+static func variations(kind: String) -> Array:
+	return [CLASSIC, SNAKE] if kind == OFFLINE else [CLASSIC, QUICK]
+
+
+## Team Up (2 vs 2 partners) is Classic with four players.
+static func team_allowed(variation: String, count: int) -> bool:
+	return variation == CLASSIC and count == 4
+
+
+static func title(kind: String, count: int) -> String:
+	match kind:
+		FRIENDS:
+			return "PLAY WITH FRIENDS"
+		OFFLINE:
+			return "PASS & PLAY"
+	return "%d PLAYERS ONLINE" % count
+
+
+static func subtitle(kind: String) -> String:
+	match kind:
+		FRIENDS:
+			return "A private room. Friends join with its code or your invite link."
+		OFFLINE:
+			return "Play on this phone with friends, or add computer players in the lobby."
+	return "Play against random players. If nobody joins in time, bots take the empty seats."
+
+
+static func start_label(kind: String) -> String:
+	match kind:
+		FRIENDS:
+			return "CREATE ROOM"
+		OFFLINE:
+			return "CONTINUE"
+	return "PLAY"
+
+
+## What START does. Online kinds return the action the online screen runs:
+## {"kind": "quick" | "room", "count", "team", "quick_game"}; offline returns
+## {"kind": "offline", "mode", "count", "team"}.
+static func start_action(kind: String, variation: String, count: int, team: bool) -> Dictionary:
+	if not variation in variations(kind):
+		variation = CLASSIC
+	if not count in COUNTS:
+		count = 4
+	team = team and team_allowed(variation, count)
+	if kind == OFFLINE:
+		return {"kind": "offline", "mode": SnakesLaddersMode.ID if variation == SNAKE else ClassicMode.ID, "count": count, "team": team}
+	return {"kind": "room" if kind == FRIENDS else "quick", "count": count, "team": team, "quick_game": variation == QUICK}
+
+
+## How the picker reopens for the match being set up on this phone (Back from the lobby).
+static func offline_setup(config: MatchConfig) -> Dictionary:
+	if config == null:
+		return {"kind": OFFLINE, "count": 4}
+	return {"kind": OFFLINE, "count": config.player_count(), "variation": SNAKE if config.mode_id == SnakesLaddersMode.ID else CLASSIC, "team": config.team_mode}
+
+
+## Room and team codes are 8 letters or numbers. Returns the cleaned code, or "" when it isn't one.
+static func clean_code(text: String) -> String:
+	var code := text.strip_edges().to_upper()
+	if code.length() != CODE_LENGTH:
+		return ""
+	for i in code.length():
+		var ch := code.unicode_at(i)
+		var is_letter := ch >= 65 and ch <= 90
+		var is_digit := ch >= 48 and ch <= 57
+		if not (is_letter or is_digit):
+			return ""
+	return code

@@ -155,4 +155,8 @@ func _start() -> void:
 
 func handle_back() -> void:
 	var mode := ModeRegistry.get_mode(_config.mode_id)
-	SceneRouter.goto("board_select" if mode != null and mode.has_board_choice else "player_select")
+	if mode != null and mode.has_board_choice:
+		SceneRouter.goto("board_select")
+		return
+	AppState.pending_play = PlayChoices.offline_setup(_config)
+	SceneRouter.goto("play")
