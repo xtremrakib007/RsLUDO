@@ -577,6 +577,9 @@ func _build_pause_menu() -> void:
 		var back := UIKit.button("Watch the Game" if finished > 0 else "Back to Game")
 		back.pressed.connect(_toggle_pause)
 		box.add_child(back)
+		var entry := int(OnlineService.room_snapshot.get("entry", 0))
+		if finished == 0 and entry > 0:
+			box.add_child(UIKit.label("If you leave now you lose your entry of %d coins." % entry, 18, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER, true))
 		var leave := UIKit.button("Leave (place kept)" if finished > 0 else "Forfeit and Leave", UIKit.ButtonKind.GHOST)
 		leave.pressed.connect(_forfeit_online)
 		box.add_child(leave)

@@ -3,6 +3,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { WebSocketServer } = require("ws");
 const rules = require("./rules");
+const { parseEntries } = require("./coins");
 const { createGameServer, safeDisplayName } = require("./game_server");
 const { JsonStore } = require("./store");
 const fs = require("node:fs");
@@ -54,6 +55,8 @@ function boot() {
     autoTournaments: process.env.RSLUDO_AUTO_TOURNAMENTS !== "0",
     // Seconds a quick match waits before bots take its empty seats (0 turns bots off).
     botFillMs: Number(process.env.RSLUDO_BOT_SECONDS ?? 20) * 1000,
+    // Coin tables: the entries players can pick, comma-separated ("" turns them off).
+    coinEntries: parseEntries(process.env.RSLUDO_COIN_ENTRIES),
     // Cup matches: minutes both players get to press READY before a walkover.
     checkinMs: Number(process.env.RSLUDO_CHECKIN_MINUTES ?? 5) * 60_000,
     // Who may set up cups in the app: Google sign-in emails and/or account ids, comma-separated.

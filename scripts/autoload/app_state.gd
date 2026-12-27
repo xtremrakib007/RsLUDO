@@ -12,6 +12,7 @@ const SAVED_MATCH_PATH := "user://saved_match.json"
 ## Exists while an offline match is on screen. Leaving the board normally removes it,
 ## so finding it at start-up means the app was closed or the page reloaded mid-game.
 const MATCH_OPEN_PATH := "user://match_open.flag"
+const BOOKED_MOVES_KEPT := 50
 const HISTORY_LIMIT := 30
 
 ## Local guest name; empty until the player chooses "Play as Guest".
@@ -61,6 +62,8 @@ var dice_style: String = "classic"
 ## Tokens you own and the one your pawns wear (see Rewards.TOKENS).
 var owned_tokens: Array = ["classic"]
 var token_look: String = "classic"
+## Coin-table entries and prizes already booked, by id, newest last (see book_coin_moves).
+var booked_moves: Array = []
 var event_week: int = -1
 var event_progress: int = 0
 var event_claimed: bool = false
@@ -380,6 +383,28 @@ func can_claim_event(day: int = Rewards.today()) -> bool:
 	return not info.claimed and int(info.progress) >= int(info.event.target)
 
 
+## Books coin-table entries and prizes from the server ({id, coins}), each only once.
+## Returns the ids that are booked now, so the server can forget them.
+func book_coin_moves(moves: Array) -> Array:
+	var ids: Array = []
+	var changed := false
+	for move in moves:
+		if not move is Dictionary or str(move.get("id", "")).is_empty():
+			continue
+		var id := str(move.id)
+		ids.append(id)
+		if id in booked_moves:
+			continue
+		coins = maxi(0, coins + int(move.get("coins", 0)))
+		booked_moves.append(id)
+		changed = true
+	while booked_moves.size() > BOOKED_MOVES_KEPT:
+		booked_moves.pop_front()
+	if changed:
+		_save_profile()
+	return ids
+
+
 ## Coins from an online cup prize, handed over by the server once.
 func add_cup_prize(amount: int) -> void:
 	if amount <= 0:
@@ -422,6 +447,7 @@ func _rewards_data() -> Dictionary:
 		"coins": coins, "stats": stats.duplicate(), "daily_last_day": daily_last_day, "daily_streak": daily_streak,
 		"claimed_achievements": claimed_achievements.duplicate(), "owned_dice": owned_dice.duplicate(), "dice_style": dice_style,
 		"owned_tokens": owned_tokens.duplicate(), "token_look": token_look,
+		"booked_moves": booked_moves.duplicate(),
 		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed,
 	}
 
@@ -449,6 +475,7 @@ func _apply_rewards_data(data: Dictionary) -> void:
 		owned_tokens.push_front("classic")
 	if not (token_look in owned_tokens):
 		token_look = "classic"
+	booked_moves = _strings(data.get("booked_moves"))
 	event_week = int(data.get("event_week", -1))
 	event_progress = maxi(0, int(data.get("event_progress", 0)))
 	event_claimed = bool(data.get("event_claimed", false))

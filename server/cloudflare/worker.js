@@ -8,6 +8,7 @@
 // and matches in progress.
 import { DurableObject } from "cloudflare:workers";
 import { createGameServer } from "../src/game_server.js";
+import { parseEntries } from "../src/coins.js";
 import { createFirebaseAuth } from "../src/firebase.js";
 import { createRoutes } from "../src/http_routes.js";
 import signInTemplate from "../src/pages/sign_in.html";
@@ -46,6 +47,8 @@ export class GameHub extends DurableObject {
       autoTournaments: env.RSLUDO_AUTO_TOURNAMENTS !== "0",
       // Seconds a quick match waits before bots take its empty seats (0 turns bots off).
       botFillMs: Number(env.RSLUDO_BOT_SECONDS ?? 20) * 1000,
+      // Coin tables: the entries players can pick, comma-separated ("" turns them off).
+      coinEntries: parseEntries(env.RSLUDO_COIN_ENTRIES),
       // Cup matches: minutes both players get to press READY before a walkover.
       checkinMs: Number(env.RSLUDO_CHECKIN_MINUTES ?? 5) * 60_000,
       // Who may set up cups in the app: Google sign-in emails and/or account ids, comma-separated.

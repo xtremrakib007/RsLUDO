@@ -366,6 +366,8 @@ func _subtitle() -> String:
 			return "Watching live • %s" % str(room.get("tournament_name", "Cup match"))
 		if room.get("tournament_name") != null:
 			return "Online tournament • %s" % str(room.tournament_name)
+		if int(room.get("entry", 0)) > 0 and room.get("prizes") is Dictionary:
+			return "Entry %d • Winner gets %d coins" % [int(room.entry), int(room.prizes.first)]
 		return "Online match • server dice"
 	return super._subtitle()
 

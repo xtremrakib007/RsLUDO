@@ -82,6 +82,9 @@ var online_players: Array = []
 var mode_counts: Dictionary = {}
 ## The game picked on the online screen ("classic", "quick" or "kill").
 var picked_game := "classic"
+## The entries coin tables offer, from the server (empty: only free matches), and the one picked.
+var coin_entries: Array = []
+var picked_entry := 0
 ## Most recent room invitation not yet answered.
 var pending_invite: Dictionary = {}
 ## Friends, requests, recent players and blocked players from the server (FRIENDS); empty until loaded.
@@ -243,6 +246,7 @@ func _handle(message: Dictionary) -> void:
 	match kind:
 		"WELCOME":
 			player_id = str(message.get("player_id", ""))
+			_set_coin_entries(message.get("coin_entries", []))
 			_reconnect_token = str(message.get("reconnect_token", ""))
 			_set_account(message.get("account"))
 			if str(message.get("auth_error", "")) == "SESSION_EXPIRED":
@@ -390,6 +394,16 @@ func cup_call_ms_left() -> int:
 	return left if left > 0 else -1
 
 
+func _set_coin_entries(value: Variant) -> void:
+	coin_entries = []
+	if value is Array:
+		for entry in value:
+			if int(entry) > 0:
+				coin_entries.append(int(entry))
+	if not (picked_entry in coin_entries):
+		picked_entry = 0
+
+
 func _set_account(value: Variant) -> void:
 	var before := str(account.get("account_id", ""))
 	account = value if value is Dictionary else {}
@@ -400,6 +414,7 @@ func _set_account(value: Variant) -> void:
 	var waiting: Variant = account.get("cup_prizes_waiting", [])
 	if waiting is Array and not (waiting as Array).is_empty() and is_connected_to_server():
 		_send({"type": "CLAIM_CUP_PRIZES"})
+	_book_coin_moves()
 	if not account.is_empty():
 		_display_name = str(account.get("display_name", _display_name))
 	account_changed.emit(account)
@@ -659,7 +674,47 @@ func decline_invite() -> void:
 
 func create_room(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false) -> void: _send(_room_request("CREATE_ROOM", player_count, team, quick_game, kill_game))
 func join_room(room_code: String) -> void: _send({"type": "JOIN_ROOM", "code": room_code.strip_edges().to_upper()})
-func quick_match(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false) -> void: _send(_room_request("QUICK_MATCH", player_count, team, quick_game, kill_game))
+func quick_match(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false, entry: int = 0) -> void:
+	var message := _room_request("QUICK_MATCH", player_count, team, quick_game, kill_game)
+	if entry > 0 and not message.team:
+		message["entry"] = entry
+	_send(message)
+
+
+## Why you cannot play for `entry` coins right now, or "" when you can.
+func entry_problem(entry: int) -> String:
+	if entry <= 0:
+		return ""
+	if not (entry in coin_entries):
+		return "That entry is not available."
+	if not is_signed_in():
+		return "Sign in to play for coins."
+	if AppState.coins < entry:
+		return "You need %d more coins for this entry." % (entry - AppState.coins)
+	return ""
+
+
+## Books entries and prizes waiting in the account, once this device has the account's
+## saved coins (booking earlier could be undone by them), and tells the server.
+func _book_coin_moves() -> void:
+	var waiting: Variant = account.get("coin_moves", [])
+	if not cloud_ready or not waiting is Array or (waiting as Array).is_empty() or not is_connected_to_server():
+		return
+	var ids := AppState.book_coin_moves(waiting)
+	account["coin_moves"] = []
+	_send({"type": "COIN_MOVES_DONE", "ids": ids})
+
+
+## Your entry and prize in the last online match: {"entry", "prize"}; zeros for a free match.
+func table_result() -> Dictionary:
+	var entry := int(last_result.get("entry", 0))
+	for row in last_result.get("players", []):
+		if entry > 0 and row is Dictionary and str(row.get("player_id", "")) == player_id:
+			return {"entry": entry, "prize": int(row.get("prize", 0))}
+	return {"entry": 0, "prize": 0}
+
+
+
 ## A CREATE_ROOM or QUICK_MATCH message. Team Up needs 4 players; Quick mode (2 pawns,
 ## first home wins) is everyone for themselves, so it is never sent with Team Up.
 static func _room_request(kind: String, player_count: int, team: bool, quick_game: bool, kill_game: bool = false) -> Dictionary:
@@ -805,6 +860,7 @@ func _merge_cloud(save: Variant) -> void:
 	elif AppState.profile_saved_at > float((remote.get("profile", {}) if remote.get("profile") is Dictionary else {}).get("saved_at", 0.0)):
 		_cloud_dirty["profile"] = true
 	cloud_ready = true
+	_book_coin_moves()
 	_cloud_next_ms = 0
 	cloud_synced.emit(changed)
 
@@ -896,6 +952,7 @@ func _load_profile() -> void:
 		_session_token = str(cfg.get_value("online", "session_token", ""))
 		_server_url = str(cfg.get_value("online", "server_url", ""))
 		_display_name = str(cfg.get_value("online", "display_name", "Guest"))
+		_set_coin_entries(cfg.get_value("online", "coin_entries", []))
 		_was_in_room = bool(cfg.get_value("online", "in_room", false))
 	if _server_url.is_empty():
 		_server_url = str(ProjectSettings.get_setting("rsludo/online/server_url", ""))
@@ -907,6 +964,7 @@ func _save_profile() -> void:
 	cfg.set_value("online", "session_token", _session_token)
 	cfg.set_value("online", "server_url", _server_url)
 	cfg.set_value("online", "display_name", _display_name)
+	cfg.set_value("online", "coin_entries", coin_entries)
 	cfg.set_value("online", "in_room", _was_in_room)
 	cfg.save(PROFILE_PATH)
 

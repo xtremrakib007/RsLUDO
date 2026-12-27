@@ -65,6 +65,9 @@ const ERROR_TEXT = {
   INVALID_CAPACITY: "Pick 4, 8 or 16 players.",
   INVALID_START_TIME: "Pick a sign-up closing time in the future.",
   INVALID_ROUND_TIMES: "Give every round a start time, in order, after sign-ups close.",
+  INVALID_ENTRY: "That entry is not available.",
+  ENTRY_SIGN_IN: "Sign in to play for coins.",
+  COINS_NOT_READY: "Your coins from the last match are still on their way. Try again in a moment.",
   INVALID_LOOK: "That token is not available.",
   INVALID_PRIZE: "Prizes must be whole numbers of coins.",
   ALREADY_STARTED: "This cup has already started.",
@@ -182,6 +185,8 @@ function createGameServer(options = {}) {
   /** A player who drops out of a waiting room loses the seat after this long offline. */
   const QUICK_LOBBY_GRACE_MS = options.quickLobbyGraceMs ?? 20_000;
   const LOBBY_GRACE_MS = options.lobbyGraceMs ?? 5 * 60_000;
+  // Coin tables: the entries a quick match can have (none turns them off).
+  const COIN_ENTRIES = options.coinEntries ?? coins.COIN_ENTRIES;
   const COMPLETED_TTL_MS = options.completedTtlMs ?? 10 * 60_000;
   // Quick matches: when the empty seats are still empty this long after the search
   // started, bots take them and the match begins. 0 or false turns bots off.
@@ -265,6 +270,8 @@ function createGameServer(options = {}) {
     const view = AccountService.privateView(account);
     if (!view) return null;
     view.cup_points = (account.stats && account.stats.cup_points) || 0;
+    // Entries paid and prizes won that this player's app has not booked yet (COIN_MOVES_DONE).
+    view.coin_moves = (account.coin_moves || []).map((x) => ({ ...x }));
     view.cup_prizes_waiting = (account.cup_prize_inbox || []).map((x) => ({ ...x }));
     view.is_admin = isAdminAccount(account);
     return view;
@@ -395,6 +402,9 @@ function createGameServer(options = {}) {
       kill_game: !!room.kill_game,
       // Team Up with a friend: two partners waiting together before they search for opponents.
       party_lobby: !!room.party_lobby,
+      // Coin table: what everyone puts in when the match starts, and what the places win (0: free).
+      entry: room.entry || 0,
+      prizes: room.entry ? coins.entryPrizes(room.entry, room.player_count) : null,
       // Quick searches: bots take the empty seats after bot_fill_ms (0 = never).
       bot_fill_ms: room.quick && !room.tournament_id ? BOT_FILL_MS : 0,
       bot_fill_ms_left: botFillAt(room) == null ? null : Math.max(0, botFillAt(room) - now),
@@ -461,6 +471,30 @@ function createGameServer(options = {}) {
     if (msg.team && count === 4) return { team: true };
     if (msg.quick_game) return { quick_game: true };
     return msg.kill_game ? { kill_game: true } : {};
+  }
+  /** The entry a player asked for in a quick match, once they may play for it; 0 is a free match. */
+  function checkedEntry(session, msg) {
+    const entry = Number(msg.entry || 0);
+    if (entry === 0) return 0;
+    if (!COIN_ENTRIES.includes(entry) || msg.team) throw Error("INVALID_ENTRY");
+    const account = session.account_id && accounts.get(session.account_id);
+    if (!account) throw Error("ENTRY_SIGN_IN");
+    // The app books every entry and prize before the next one, so none can be skipped.
+    if ((account.coin_moves || []).length) {
+      sendAccount(account.id);
+      throw Error("COINS_NOT_READY");
+    }
+    return entry;
+  }
+  /** Coins for the player's app to add or take off, kept in the account until it has. */
+  function addCoinMove(accountId, move) {
+    const account = accounts.get(accountId);
+    if (!account || !move.coins) return;
+    account.coin_moves = [...(account.coin_moves || []).filter((x) => x.id !== move.id), move].slice(-50);
+  }
+  function sendAccount(accountId) {
+    const account = accounts.get(accountId);
+    if (account) sendTo(sessionForAccount(accountId), { type: "ACCOUNT", account: accountView(account) });
   }
   function makeRoom(count, extra = {}) {
     if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
@@ -674,7 +708,12 @@ function createGameServer(options = {}) {
       const p = players.get(m.id);
       if (!p || !p.connected) m.absent_since = clock();
     }
+    // Coin table: the entries are paid now, so a search that is cancelled costs nothing.
+    const paying = room.entry ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
+    for (const accountId of paying) addCoinMove(accountId, { id: room.match_id + ":entry", kind: "entry", coins: -room.entry });
+    if (paying.length) accounts.saveAccounts();
     broadcast(room, { type: "MATCH_STARTED", match_id: room.match_id, sequence: 0 });
+    paying.forEach(sendAccount);
     persistLive(true);
     schedulePresence();
   }
@@ -725,6 +764,13 @@ function createGameServer(options = {}) {
     const withBots = result.players.some((row) => row.bot);
     if (withBots) result.bots = true;
     for (const row of result.players) row.coins = row.bot ? 0 : coins.coinsForResult(row, !!state.team, withBots);
+    if (room.entry) {
+      result.entry = room.entry;
+      for (const row of result.players) {
+        row.prize = coins.prizeForRow(row, result.players, room.entry);
+        if (row.account_id) addCoinMove(row.account_id, { id: room.match_id + ":prize", kind: "prize", coins: row.prize });
+      }
+    }
     history.push(result);
     if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
     store.save("history", history);
@@ -737,10 +783,7 @@ function createGameServer(options = {}) {
     room.turn_deadline = null;
     room.bot_due = null;
     broadcast(room, { type: "MATCH_COMPLETED", result: publicResult(result) });
-    for (const m of room.seats) if (m) {
-      const p = players.get(m.id);
-      if (p && p.account_id && p.room_id === room.id) sendTo(p, { type: "ACCOUNT", account: accountView(accounts.get(p.account_id)) });
-    }
+    for (const row of result.players) if (row.account_id) sendAccount(row.account_id);
     persistLive(true);
     if (room.tournament_id) onTournamentMatchDone(room, result);
     schedulePresence();
@@ -1079,7 +1122,7 @@ function createGameServer(options = {}) {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: accountView(accounts.get(session.account_id)), auth_error: authError,
       in_room: !!(session.room_id && rooms.has(session.room_id)),
-      turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
+      turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, coin_entries: COIN_ENTRIES, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
     afterIdentity(ws, session);
   }
@@ -1249,7 +1292,7 @@ function createGameServer(options = {}) {
       const joinCode = String(msg.code || "").trim().toUpperCase();
       if (!/^[A-F0-9]{8}$/.test(joinCode)) throw Error("INVALID_ROOM_CODE");
       const room = [...rooms.values()].find((r) => r.code === joinCode);
-      if (!room || room.status !== "LOBBY" || room.tournament_id || room.seats.every(Boolean)) throw Error("ROOM_UNAVAILABLE");
+      if (!room || room.status !== "LOBBY" || room.tournament_id || room.entry || room.seats.every(Boolean)) throw Error("ROOM_UNAVAILABLE");
       if (room.party_lobby) {
         // A Team Up party takes one partner, who sits opposite on the same team.
         const host = occupants(room);
@@ -1267,8 +1310,9 @@ function createGameServer(options = {}) {
       // Only join a search whose players are all still connected, so nobody is matched with someone who left.
       // Each game (Classic, Team Up, Quick mode, 1 Kill Win) only matches with players of the same game.
       const flags = gameFlags(msg, count);
-      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && ["team", "quick_game", "kill_game"].every((flag) => !!r[flag] === !!flags[flag]) && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r) && !hasBlocks([session], r));
-      if (!room) { room = makeRoom(count, { quick: true, search_started_at: clock(), ...flags }); seatPlayer(room, session, true); }
+      const entry = checkedEntry(session, msg);
+      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && (r.entry || 0) === entry && ["team", "quick_game", "kill_game"].every((flag) => !!r[flag] === !!flags[flag]) && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r) && !hasBlocks([session], r));
+      if (!room) { room = makeRoom(count, { quick: true, search_started_at: clock(), ...flags, ...(entry ? { entry } : {}) }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.
       if (room.seats.every(Boolean)) {
@@ -1394,7 +1438,7 @@ function createGameServer(options = {}) {
         else m.ready = m.id === session.id || !!p.bot;
       }
       if (!findMember(room, room.host_id) || isBot(findMember(room, room.host_id))) room.host_id = session.id;
-      Object.assign(room, { status: "LOBBY", state: null, match_id: null, turn_deadline: null, created_at: clock(), action_results: new Map(), quick: false });
+      Object.assign(room, { status: "LOBBY", state: null, match_id: null, turn_deadline: null, created_at: clock(), action_results: new Map(), quick: false, entry: 0 }); // a rematch is free
       sendRoom(room);
     },
 
@@ -1479,6 +1523,16 @@ function createGameServer(options = {}) {
       persistTournaments();
       notifyTournament(t);
       schedulePresence();
+    },
+    /** The app has booked these entries and prizes in the player's coins. */
+    COIN_MOVES_DONE(ws, session, msg) {
+      if (!session.account_id) throw Error("NOT_SIGNED_IN");
+      const account = accounts.get(session.account_id);
+      const done = new Set((Array.isArray(msg.ids) ? msg.ids : []).map(String));
+      const left = (account.coin_moves || []).filter((x) => !done.has(x.id));
+      if (left.length === (account.coin_moves || []).length) return;
+      account.coin_moves = left;
+      accounts.saveAccounts();
     },
     /** The app adds the cup prizes waiting in the account to the player's coins. */
     CLAIM_CUP_PRIZES(ws, session) {
