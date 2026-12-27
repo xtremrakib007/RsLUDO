@@ -39,11 +39,11 @@ func _place() -> void:
 	if size.y <= 0.0:
 		return
 	if _number_label != null:
-		var font_size := int(size.y * 0.52)
+		var font_size := int(size.y * 0.5)
 		_number_label.add_theme_font_size_override("font_size", font_size)
 		_number_label.add_theme_constant_override("outline_size", maxi(4, int(font_size * 0.12)))
 		_number_label.size = Vector2(size.x, font_size * 1.2)
-		_number_label.position = Vector2(0, -size.y * 0.06)
+		_number_label.position = Vector2(0, -size.y * 0.12)
 		_number_label.pivot_offset = _number_label.size * 0.5
 	if _icon != null:
 		var side := size.y * 0.42

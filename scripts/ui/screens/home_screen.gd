@@ -75,6 +75,10 @@ func _bottom_reserve() -> int:
 	return int(NAV_HEIGHT * _screen_density) if is_instance_valid(_nav) else 0
 
 
+func _fills_screen() -> bool:
+	return true
+
+
 func _fit_layout() -> void:
 	super._fit_layout()
 	if is_instance_valid(_nav) and size.x > 0.0:
@@ -165,8 +169,10 @@ func _top_bar() -> Control:
 		ring.draw_circle(c, r * 0.9, Palette.GOLD_BOTTOM)
 		ring.draw_circle(c, r * 0.8, Color("24397a"))
 	)
+	ring.clip_contents = true
 	var avatar := PawnPreview.new(AppState.avatar_seat)
 	avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	avatar.offset_top = 6
 	ring.add_child(avatar)
 	me_row.add_child(ring)
 	var identity := VBoxContainer.new()
@@ -199,7 +205,7 @@ func _top_bar() -> Control:
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		settings.add_theme_stylebox_override(state, gear_style)
 	settings.text = "⚙"
-	settings.add_theme_font_size_override("font_size", 30)
+	settings.add_theme_font_size_override("font_size", 26)
 	settings.add_theme_color_override("font_color", Palette.TEXT)
 	settings.pressed.connect(SceneRouter.goto.bind("settings"))
 	UIKit.add_press_feedback(settings)
@@ -219,7 +225,7 @@ func _middle_row() -> Control:
 		video.pressed.connect(SceneRouter.goto.bind("rewards"))
 		left.add_child(video)
 	_daily_button = LobbyKit.side_button(GameIcon.Kind.GIFT, "DAILY", Color("b0459f"), "1" if AppState.can_claim_daily() else "")
-	_daily_button.name = "DailyBonus"
+	_daily_button.name = "DailyButton"
 	_daily_button.pressed.connect(_on_daily_pressed)
 	left.add_child(_daily_button)
 	row.add_child(left)
@@ -253,12 +259,26 @@ func _slides() -> Array:
 	]
 
 
-## The game's name between the banner and the play tiles.
+## The game's name between the banner and the play tiles. It takes the spare height
+## on tall screens, so the play tiles sit just above the menu bar.
 func _logo() -> Control:
+	var area := Control.new()
+	area.name = "LogoArea"
+	area.custom_minimum_size = Vector2(0, 120)
+	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if Fx.full():
+		var glow := Fx.rays(Color(1.0, 0.88, 0.5, 0.14), 12)
+		glow.reach_factor = 1.0
+		glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		area.add_child(glow)
 	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	box.add_theme_constant_override("separation", 0)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var logo := UIKit.title("RS LUDO", 46, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	area.add_child(box)
+	var logo := UIKit.title("RS LUDO", 56, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER)
 	var logo_font := UIKit.variable_font(UIKit.TITLE_FONT_PATH, 650)
 	logo_font.spacing_glyph = 6
 	logo.add_theme_font_override("font", logo_font)
@@ -268,7 +288,7 @@ func _logo() -> Control:
 	var tagline := UIKit.section_label("Roll the dice. Rule the board.")
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(tagline)
-	return box
+	return area
 
 
 ## The two big tiles: 2 or 4 players online.

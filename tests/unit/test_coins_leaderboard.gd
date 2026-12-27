@@ -118,7 +118,7 @@ func test_home_offers_the_daily_bonus_once() -> void:
 	await tree.process_frame
 	var popup := home.find_child("DailyBonus", true, false)
 	assert_not_null(popup, "daily bonus popup shown")
-	assert_true(_has_text(home, "LEADERBOARD"), "home has a leaderboard tile")
+	assert_not_null(home.find_child("NavLeaderboard", true, false), "home has a leaderboard button")
 	var claim := home.find_child("ClaimDaily", true, false) as Button
 	assert_not_null(claim, "claim button")
 	if claim != null:

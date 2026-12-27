@@ -97,7 +97,9 @@ func _title_pill() -> Control:
 
 func _picture() -> Control:
 	_art_box = Control.new()
-	_art_box.custom_minimum_size = Vector2(0, 250)
+	_art_box.custom_minimum_size = Vector2(0, 230)
+	# The picture grows into the spare height on tall screens.
+	_art_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if Fx.full():
 		var glow := Fx.rays(Color(1.0, 0.88, 0.5, 0.22), 12)
@@ -166,22 +168,21 @@ func _count_section() -> Control:
 		var button := Button.new()
 		button.name = "Count%d" % n
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(130, 76)
+		button.custom_minimum_size = Vector2(140, 92)
 		button.pressed.connect(pick_count.bind(n))
-		var stack := HBoxContainer.new()
+		var stack := VBoxContainer.new()
 		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		stack.alignment = BoxContainer.ALIGNMENT_CENTER
-		stack.add_theme_constant_override("separation", 6)
+		stack.add_theme_constant_override("separation", 2)
 		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(stack)
-		stack.add_child(UIKit.title(str(n), 32, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-		var dots := GridContainer.new()
-		dots.columns = 2
-		dots.add_theme_constant_override("h_separation", 3)
-		dots.add_theme_constant_override("v_separation", 3)
+		stack.add_child(UIKit.title(str(n), 30, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+		var dots := HBoxContainer.new()
+		dots.alignment = BoxContainer.ALIGNMENT_CENTER
+		dots.add_theme_constant_override("separation", 5)
 		dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for seat in MatchConfig.seats_for_count(n):
-			dots.add_child(UIKit.color_dot(Palette.seat_color(seat), 16))
+			dots.add_child(UIKit.color_dot(Palette.seat_color(seat), 18))
 		stack.add_child(dots)
 		UIKit.add_press_feedback(button)
 		row.add_child(button)
@@ -215,7 +216,8 @@ func _team_switch() -> Control:
 	texts.add_child(UIKit.label("Partners sit opposite and win together.", 14, Palette.TEXT_MUTED))
 	row.add_child(texts)
 	_team_check = Control.new()
-	_team_check.custom_minimum_size = Vector2(48, 48)
+	_team_check.custom_minimum_size = Vector2(46, 46)
+	_team_check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_team_check.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_team_check.draw.connect(_draw_team_check)
 	row.add_child(_team_check)
@@ -271,6 +273,10 @@ func _finish_join_bar() -> void:
 		return
 	_apply_visual_density(_join_bar)
 	_fit_layout()
+
+
+func _fills_screen() -> bool:
+	return true
 
 
 func _bottom_reserve() -> int:

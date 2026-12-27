@@ -121,6 +121,9 @@ func _fit_layout() -> void:
 	if content != null:
 		content.custom_minimum_size.x = maxf(0.0, minf(max_width, size.x - side * 2.0))
 		content.add_theme_constant_override("separation", clampi(int(size.x * 0.016), 8, 16))
+		if _fills_screen():
+			# At least as tall as the visible area, so a section can soak up the spare room.
+			content.custom_minimum_size.y = maxf(0.0, size.y - (vertical + _safe_top_inset()) - (vertical + _bottom_reserve()))
 
 
 ## Fades the screen's sections in one after another. Screens can turn it off.
@@ -150,6 +153,12 @@ func _safe_top_inset() -> int:
 	if screen_size.y <= 0 or safe.position.y <= 0:
 		return 0
 	return clampi(int(safe.position.y * size.y / float(screen_size.y)), 0, 80)
+
+
+## True for screens laid out like a game lobby: the content column fills the screen's
+## height and sections marked to expand share the spare room.
+func _fills_screen() -> bool:
+	return false
 
 
 ## Room kept free under the scrolling content for a bar fixed to the bottom of the screen.

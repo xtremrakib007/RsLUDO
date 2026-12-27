@@ -116,7 +116,7 @@ func test_picker_start_hands_over_to_online_or_lobby() -> void:
 
 	AppState.pending_play = {"kind": PlayChoices.OFFLINE, "count": 4}
 	screen = await _open("play")
-	assert_eq(screen.find_child("JoinBar", true, false), null, "no room code bar on this phone")
+	assert_true(screen.find_child("JoinBar", true, false) == null, "no room code bar on this phone")
 	screen.call("pick_variation", "snakes_ladders")
 	screen.call("pick_count", 3)
 	screen.call("start")
