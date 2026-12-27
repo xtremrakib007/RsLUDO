@@ -163,6 +163,8 @@ static func _variation_icon(id: String) -> int:
 	match id:
 		PlayChoices.QUICK:
 			return GameIcon.Kind.BOLT
+		PlayChoices.KILL:
+			return GameIcon.Kind.SWORDS
 		PlayChoices.SNAKE:
 			return GameIcon.Kind.SNAKE
 	return GameIcon.Kind.COIN_STAR
@@ -361,6 +363,7 @@ func start() -> void:
 	if action.kind == "offline":
 		AppState.match_config = MatchConfig.create(str(action.mode), int(action.count))
 		AppState.match_config.team_mode = bool(action.team)
+		AppState.match_config.rules.first_capture_wins = bool(action.get("kill_game", false))
 		# Partners never capture each other in Team Up.
 		AppState.match_config.friendly_capture = false
 		var mode := ModeRegistry.get_mode(str(action.mode))

@@ -80,7 +80,7 @@ var online_players: Array = []
 ## Live player counts per game mode from the server, e.g. {"classic": 12, "team_up": 4}.
 ## Empty until the server sends them (older servers never do).
 var mode_counts: Dictionary = {}
-## The game picked on the online screen ("classic" or "quick").
+## The game picked on the online screen ("classic", "quick" or "kill").
 var picked_game := "classic"
 ## Most recent room invitation not yet answered.
 var pending_invite: Dictionary = {}
@@ -650,15 +650,17 @@ func decline_invite() -> void:
 	_send({"type": "DECLINE_INVITE", "player_id": str(pending_invite.get("from_player_id", ""))})
 	pending_invite = {}
 
-func create_room(player_count: int, team: bool = false, quick_game: bool = false) -> void: _send(_room_request("CREATE_ROOM", player_count, team, quick_game))
+func create_room(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false) -> void: _send(_room_request("CREATE_ROOM", player_count, team, quick_game, kill_game))
 func join_room(room_code: String) -> void: _send({"type": "JOIN_ROOM", "code": room_code.strip_edges().to_upper()})
-func quick_match(player_count: int, team: bool = false, quick_game: bool = false) -> void: _send(_room_request("QUICK_MATCH", player_count, team, quick_game))
+func quick_match(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false) -> void: _send(_room_request("QUICK_MATCH", player_count, team, quick_game, kill_game))
 ## A CREATE_ROOM or QUICK_MATCH message. Team Up needs 4 players; Quick mode (2 pawns,
 ## first home wins) is everyone for themselves, so it is never sent with Team Up.
-static func _room_request(kind: String, player_count: int, team: bool, quick_game: bool) -> Dictionary:
+static func _room_request(kind: String, player_count: int, team: bool, quick_game: bool, kill_game: bool = false) -> Dictionary:
 	var message := {"type": kind, "player_count": player_count, "team": team and player_count == 4}
 	if quick_game and not message.team:
 		message["quick_game"] = true
+	elif kill_game and not message.team:
+		message["kill_game"] = true
 	return message
 ## Team Up with a friend: a private two-player party; the partner joins with its code.
 func create_party() -> void: _send({"type": "CREATE_PARTY"})
@@ -862,6 +864,7 @@ func enter_match(room: Dictionary, watch: bool = false) -> bool:
 	# Team Up rooms: partners sit opposite (Red and Yellow against Green and Blue).
 	config.team_mode = bool(room.get("team", false)) and count == 4
 	config.friendly_capture = false
+	config.rules.first_capture_wins = bool(room.get("kill_game", false))
 	AppState.match_config = config
 	AppState.resume_match = {}
 	room_snapshot = room

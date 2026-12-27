@@ -11,6 +11,9 @@ const SAFE_SCORE := 24.0
 const PAIR_SCORE := 18.0
 const DANGER_PENALTY := 92.0
 const PROGRESS_WEIGHT := 0.42
+## 1 Kill Win: a capture wins outright and being captured loses, so danger counts for more.
+const KILL_WIN_SCORE := 10000.0
+const KILL_DANGER_FACTOR := 2.5
 
 
 static func choose_move(state: MatchState, rules: LudoRulesConfig, moves: Array[LudoMove], rng: RandomNumberGenerator = null) -> LudoMove:
@@ -30,6 +33,7 @@ static func choose_move(state: MatchState, rules: LudoRulesConfig, moves: Array[
 
 static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove) -> float:
 	var score := 0.0
+	var fear := KILL_DANGER_FACTOR if rules.first_capture_wins else 1.0
 	var from_index := BoardLayout.progress_to_track_index(move.seat, move.from)
 	var to_index := BoardLayout.progress_to_track_index(move.seat, move.to)
 	if move.from == MatchState.IN_BASE:
@@ -45,14 +49,14 @@ static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 	if to_index >= 0:
 		own_after = LudoRules.own_pawns_at(state, move.seat, to_index) + 1
 		for occupant in LudoRules.capture_victims(state, rules, move.seat, to_index, own_after):
-			score += CAPTURE_SCORE + float(state.pawn_progress(occupant.x, occupant.y)) * 1.1
+			score += CAPTURE_SCORE + float(state.pawn_progress(occupant.x, occupant.y)) * 1.1 + (KILL_WIN_SCORE if rules.first_capture_wins else 0.0)
 	if from_index >= 0:
 		var own_before := LudoRules.own_pawns_at(state, move.seat, from_index)
 		if own_before == 2:
 			# Leaving a pair leaves the other pawn open to a single attacker.
-			score -= DANGER_PENALTY * 0.5 * danger(state, rules, move.seat, from_index)
+			score -= fear * DANGER_PENALTY * 0.5 * danger(state, rules, move.seat, from_index)
 		elif own_before < 2:
-			score += 65.0 * danger(state, rules, move.seat, from_index) * (0.5 + float(move.from) / 100.0)
+			score += fear * 65.0 * danger(state, rules, move.seat, from_index) * (0.5 + float(move.from) / 100.0)
 	if to_index >= 0:
 		if rules.safe_squares_enabled and BoardLayout.is_safe_index(to_index):
 			score += SAFE_SCORE
@@ -60,7 +64,7 @@ static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 			# A pair cannot be captured by one pawn, so it is nearly safe.
 			score += PAIR_SCORE
 		else:
-			score -= DANGER_PENALTY * danger(state, rules, move.seat, to_index) * (0.6 + float(move.to) / 80.0)
+			score -= fear * DANGER_PENALTY * danger(state, rules, move.seat, to_index) * (0.6 + float(move.to) / 80.0)
 	score += float(move.to - maxi(move.from, 0)) * PROGRESS_WEIGHT
 	if move.to > BoardLayout.LAST_TRACK_PROGRESS and move.to < BoardLayout.FINISH_PROGRESS:
 		score += float(move.to - BoardLayout.LAST_TRACK_PROGRESS) * 3.0

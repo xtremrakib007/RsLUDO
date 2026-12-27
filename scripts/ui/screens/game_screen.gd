@@ -102,6 +102,8 @@ func build() -> void:
 	_fit_board()
 	if _online and local_match.state.pawns_in_play < BoardLayout.PAWNS_PER_PLAYER:
 		show_toast(quick_mode_intro(local_match.state.pawns_in_play))
+	if _config.rules.first_capture_wins:
+		show_toast(KILL_INTRO)
 	call_deferred("_restore_board_size")
 	board.sync(local_match.state)
 	_bot_rng.randomize()
@@ -290,6 +292,11 @@ func _play_events(events: Array[GameEvent]) -> void:
 				await board.animate_move(d["seat"], d["pawn"], d["from"], d["to"])
 			GameEvent.Type.PAWN_CAPTURED:
 				await _play_capture(d["seat"], d["pawn"], d["victim_seat"], d["victim_pawn"])
+				if _config.rules.first_capture_wins:
+					AudioManager.play_win()
+					_show_banner("First capture wins!", Palette.seat_color(d["seat"]))
+					Fx.confetti(self, 2.2, 50)
+					await _wait(1.0)
 			GameEvent.Type.PAWN_FINISHED:
 				AudioManager.play_pawn_home()
 				_pawn_home_sparkle(d["seat"], d["pawn"])
@@ -336,6 +343,10 @@ func _play_capture(seat: int, pawn: int, victim_seat: int, victim_pawn: int) -> 
 	captures_played += 1
 	await CaptureAnimator.play(board, attacker, victim, last_capture_style, board.cell_size(), board.base_position(victim_seat, victim_pawn))
 	await CaptureAnimator.celebrate(board, attacker, board.cell_size())
+
+
+## The note shown when a 1 Kill Win match opens.
+const KILL_INTRO := "1 Kill Win: the first capture wins! Stars are safe."
 
 
 ## The note shown when an online Quick mode match opens.

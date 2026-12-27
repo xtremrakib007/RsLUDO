@@ -19,11 +19,15 @@ const QUICK_PAWNS = 2;
  * start on their start square (pawns 2 and 3 sit out, stored as already home), and the
  * match ends as soon as one player brings both home; everyone else is placed by how far
  * they got. A captured pawn goes back to base and needs a 6 as usual.
+ * `options.kill` (not with Team Up or Quick) plays 1 Kill Win: four pawns each, one already
+ * on its start square, and the first capture wins the match on the spot. A player who
+ * brings all four home without a capture wins too.
  */
 function freshState(seats, options = {}) {
   const quick = !!options.quick && !(options.team && seats.length === 4);
+  const kill = !!options.kill && !quick && !(options.team && seats.length === 4);
   const progress = {};
-  for (const seat of seats) progress[seat] = quick ? [0, 0, HOME, HOME] : [-1, -1, -1, -1];
+  for (const seat of seats) progress[seat] = quick ? [0, 0, HOME, HOME] : kill ? [0, -1, -1, -1] : [-1, -1, -1, -1];
   const state = {
     schema_version: 2, seats: [...seats], progress, turn_index: 0, phase: 0, last_roll: 0,
     consecutive_sixes: 0, finish_order: [], forfeited: [], sequence: 0,
@@ -34,6 +38,7 @@ function freshState(seats, options = {}) {
     for (const seat of seats) state.teams[seat] = seat % 2;
   }
   if (quick) { state.quick_game = true; state.pawns_in_play = QUICK_PAWNS; }
+  if (kill) state.kill_game = true;
   return state;
 }
 function teamOf(s, seat) { return s.team ? s.teams[seat] : -1 - seat; }
@@ -124,8 +129,8 @@ function rankKey(s, seat) {
   return (s.forfeited || []).includes(seat) ? 100 : 50;
 }
 function gameOverIfDecided(s, events) {
-  // Quick mode ends with the first player home; otherwise play on until the places are decided.
-  const decided = s.team ? winningTeam(s) !== -9 : activeSeats(s).length <= 1 || (!!s.quick_game && s.finish_order.length > 0);
+  // Quick mode and 1 Kill Win end with their first winner; otherwise play on until the places are decided.
+  const decided = s.team ? winningTeam(s) !== -9 : activeSeats(s).length <= 1 || ((!!s.quick_game || !!s.kill_game) && s.finish_order.length > 0);
   if (!decided) return false;
   s.phase = 2;
   const order = ranking(s);
@@ -179,6 +184,12 @@ function applyMove(s, pawn) {
     const from = s.progress[victim.seat][victim.pawn]; s.progress[victim.seat][victim.pawn] = -1;
     events.push({ type: "PAWN_CAPTURED", seat: move.seat, pawn, victim_seat: victim.seat, victim_pawn: victim.pawn, track_index: track, from });
     captured = true;
+  }
+  if (captured && s.kill_game) {
+    // 1 Kill Win: the first capture decides the match.
+    s.finish_order.push(move.seat);
+    gameOverIfDecided(s, events);
+    return events;
   }
   let extra = s.last_roll === 6 || captured;
   if (move.to === HOME) { events.push({ type: "PAWN_FINISHED", seat: move.seat, pawn }); extra = true; }

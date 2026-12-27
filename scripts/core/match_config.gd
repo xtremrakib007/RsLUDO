@@ -56,6 +56,14 @@ static func create(p_mode_id: String, count: int, bots: int = 0) -> MatchConfig:
 	return config
 
 
+## The name of the game being played, for the board, the lobby and the result.
+func game_title() -> String:
+	if rules != null and rules.first_capture_wins:
+		return "1 Kill Win"
+	var mode := ModeRegistry.get_mode(mode_id)
+	return mode.title if mode != null else ""
+
+
 func set_team(seat: int, team_id: int) -> void:
 	if seat in [0, 1, 2, 3]:
 		team_by_seat[seat] = clampi(team_id, 0, 1)

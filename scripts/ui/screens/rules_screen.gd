@@ -15,6 +15,8 @@ func build() -> void:
 	_add_card("Partners", "You never capture your partner's pawns: landing on one just shares the square. Pawns of different colours never add up to a pair, so the two-pawn rule counts each colour on its own.")
 	_add_card("Helping", "When all four of your pawns are home, you keep your turns and roll to move your partner's pawns instead.")
 	_add_card("Winning together", "Your team wins when both partners have all eight pawns home. Online, if a player leaves before their own pawns are home, their team loses; a player whose pawns are already home can leave without costing the team.")
+	content.add_child(UIKit.title("1 KILL WIN", 25, Color("ff8f8f")))
+	_add_card("The first capture wins", "Everyone starts with one pawn on the board and three in base. Land on an opponent's pawn first and you win the match at once. Star and start squares are safe, and a pair can only be captured by two pawns. Bringing all four pawns home also wins. Play it online, with friends, or on this phone against friends and bots.")
 	content.add_child(UIKit.title("SNAKES & LADDERS", 25, Color("72dca8")))
 	_add_card("Goal", "Be the first player to reach square 100.")
 	_add_card("Ladders", "Landing on the bottom of a ladder moves your pawn up to its top.")

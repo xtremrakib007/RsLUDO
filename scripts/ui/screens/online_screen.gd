@@ -1,6 +1,6 @@
 extends HubScreen
 ## Online hub, laid out like Home. It shows one of three views:
-## - the hub: pick Classic or Quick, then one tap on a tile finds a match; below it
+## - the hub: pick Classic, Quick or 1 Kill Win, then one tap on a tile finds a match; below it
 ##   private rooms, joining by code, and who is online;
 ## - searching: the seats filling up, a countdown and CANCEL;
 ## - your room or team: the seats, the code to share and what you can do next.
@@ -9,7 +9,9 @@ extends HubScreen
 const AccountScreenScript := preload("res://scripts/ui/screens/account_screen.gd")
 const STATUS_TEXT := {"online": "Online", "in_room": "In a room", "playing": "Playing", "in_tournament": "In a tournament"}
 ## The games you can pick for the 2, 3 and 4 players tiles.
-const GAMES := {"classic": "4 pawns each. First to bring them all home wins.", "quick": "2 pawns each. First to bring both home wins."}
+const GAMES := {"classic": "4 pawns each. First to bring them all home wins.", "quick": "2 pawns each. First to bring both home wins.", "kill": "The first player to capture a pawn wins. Stars are safe!"}
+const GAME_TITLES := {"classic": "Classic", "quick": "Quick", "kill": "1 Kill Win"}
+const KILL_ROOM_TEXT := "The first player to capture a pawn wins"
 ## The room card line for a Quick mode room.
 const QUICK_ROOM_TEXT := "Quick: 2 pawns each, first to bring both home wins"
 const SHOWN_PLAYERS := 20
@@ -120,7 +122,7 @@ func build() -> void:
 
 
 ## What a tile does: {"kind": "quick", "count": n, "team": bool} for a random match (with
-## "quick_game": true for Quick mode), or {"kind": "party"} to get a team code for a friend.
+## "quick_game" or "kill_game": true for those games), or {"kind": "party"} to get a team code for a friend.
 static func next_action(tile_id: String, game_id: String) -> Dictionary:
 	match tile_id:
 		"friends":
@@ -130,6 +132,8 @@ static func next_action(tile_id: String, game_id: String) -> Dictionary:
 	var action := {"kind": "quick", "count": int(tile_id), "team": false}
 	if game_id == "quick":
 		action["quick_game"] = true
+	elif game_id == "kill":
+		action["kill_game"] = true
 	return action
 
 
@@ -291,7 +295,7 @@ func _invite_banner() -> Control:
 	return card
 
 
-## Classic or Quick on top, then tiles like Home's: one tap finds a match.
+## Classic, Quick or 1 Kill Win on top, then tiles like Home's: one tap finds a match.
 func _picker_section() -> Control:
 	_picker = VBoxContainer.new()
 	_picker.name = "Picker"
@@ -342,7 +346,7 @@ func _play_tile(id: String) -> void:
 		_status.text = "Not connected. Enter your server's address below, then tap CONNECT."
 
 
-## CLASSIC or QUICK, with how many are playing it right now.
+## CLASSIC, QUICK or 1 KILL WIN, with how many are playing it right now.
 func _game_button(id: String) -> Button:
 	var pill := Button.new()
 	pill.name = "Game" + id.capitalize()
@@ -353,7 +357,7 @@ func _game_button(id: String) -> Button:
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 0)
-	stack.add_child(UIKit.title(id.to_upper(), 24, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.title(str(GAME_TITLES[id]).to_upper(), 22, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var count := UIKit.label("", 14, Color("7ff0bd"), HORIZONTAL_ALIGNMENT_CENTER)
 	stack.add_child(count)
 	UIKit.ignore_mouse_recursive(stack)
@@ -461,9 +465,16 @@ func _show_search(room: Dictionary) -> void:
 	_set_view("search")
 
 
+## The game id behind a room's or an action's flags.
+static func game_of(flags: Dictionary) -> String:
+	if bool(flags.get("quick_game", false)):
+		return "quick"
+	return "kill" if bool(flags.get("kill_game", false)) else "classic"
+
+
 ## "4 players  •  Classic"
 static func game_line(room: Dictionary) -> String:
-	var game := "Team Up 2 vs 2" if bool(room.get("team", false)) else ("Quick" if bool(room.get("quick_game", false)) else "Classic")
+	var game := "Team Up 2 vs 2" if bool(room.get("team", false)) else str(GAME_TITLES[game_of(room)])
 	return "%d players  •  %s" % [int(room.get("player_count", (room.get("players", []) as Array).size())), game]
 
 
@@ -565,7 +576,7 @@ func _select_game(game_id: String) -> void:
 				style.shadow_color = Color(Palette.GOLD_BOTTOM, 0.35)
 		UIKit.style_raised_button(_game_buttons[id], normal, pressed)
 	for id in ["2", "3", "4"]:
-		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = game_id.capitalize()
+		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = str(GAME_TITLES[game_id])
 	_apply_mode_counts(OnlineService.mode_counts)
 
 
@@ -774,6 +785,8 @@ func _show_room(room: Dictionary) -> void:
 	_room_info.text = game_line(room)
 	if bool(room.get("quick_game", false)):
 		_room_info.text += "\n" + QUICK_ROOM_TEXT
+	elif bool(room.get("kill_game", false)):
+		_room_info.text += "\n" + KILL_ROOM_TEXT
 	# Only what you can do now: say you are ready, or (as the host, with everyone ready) start.
 	_ready_button.visible = lobby and not _my_ready
 	_ready_button.text = "I'M READY"
@@ -996,7 +1009,7 @@ func _take_queued_action(from_invite: bool) -> void:
 		_queued_action = {}
 		return
 	if str(_queued_action.get("kind", "")) == "quick" and not bool(_queued_action.get("team", false)):
-		_select_game("quick" if bool(_queued_action.get("quick_game", false)) else "classic")
+		_select_game(game_of(_queued_action))
 	if str(_queued_action.get("kind", "")) == "join":
 		_code.text = str(_queued_action.get("code", ""))
 	if not OnlineService.server_url().is_empty():
@@ -1031,11 +1044,11 @@ func _run_queued_action() -> void:
 		"party":
 			OnlineService.create_party()
 		"room":
-			OnlineService.create_room(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)))
+			OnlineService.create_room(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)))
 		"join":
 			OnlineService.join_room(str(action.get("code", "")))
 		"quick":
-			OnlineService.quick_match(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)))
+			OnlineService.quick_match(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)))
 		_:
 			return
 	_status.text = queued_status_text(action, true)

@@ -176,6 +176,9 @@ static func describe(data: Dictionary) -> String:
 	var config: Dictionary = data.get("config", {}) if data.get("config") is Dictionary else {}
 	var count: int = (config.get("players", []) as Array).size() if config.get("players") is Array else 0
 	var title := mode.title if mode != null else "Saved game"
+	var rules: Variant = config.get("rules")
+	if rules is Dictionary and bool(rules.get("first_capture_wins", false)):
+		title = "1 Kill Win"
 	if bool(config.get("team_mode", false)):
 		return "%s - Team Up" % title
 	return "%s - %d players" % [title, count]

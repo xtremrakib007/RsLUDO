@@ -19,6 +19,10 @@ func _init(p_config: MatchConfig, p_dice: Dice = null) -> void:
 ## Puts every pawn back in its base and gives the first turn to the first seat.
 func restart() -> void:
 	state = MatchState.create(config.seats(), config.team_mode, config.team_by_seat, config.friendly_capture)
+	if rules != null and rules.first_capture_wins:
+		# 1 Kill Win: one pawn each is already out, so the hunt starts at once.
+		for seat in state.seats:
+			state.set_pawn_progress(seat, 0, 0)
 
 
 func roll() -> Array[GameEvent]:

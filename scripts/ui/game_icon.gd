@@ -3,7 +3,7 @@ extends Control
 ## Small icons drawn in code, used instead of emoji: emoji are missing from the
 ## game's font (and from the web version), where they show up as empty boxes.
 
-enum Kind { DICE, SNAKE, TROPHY, GIFT, STAR, GLOBE, PAUSE, MENU, HOME, PERSON, PEOPLE, HEART, PODIUM, VIDEO, BOLT, CLOSE, COIN_STAR, KEY }
+enum Kind { DICE, SNAKE, TROPHY, GIFT, STAR, GLOBE, PAUSE, MENU, HOME, PERSON, PEOPLE, HEART, PODIUM, VIDEO, BOLT, CLOSE, COIN_STAR, KEY, SWORDS }
 
 var kind: int = Kind.DICE
 var tint: Color = Color.WHITE
@@ -67,6 +67,8 @@ func _draw() -> void:
 			_star(o + Vector2(s, s) * 0.5, s * 0.28, s * 0.12, Color("e0435a"))
 		Kind.KEY:
 			_key(o, s)
+		Kind.SWORDS:
+			_swords(o, s)
 
 
 func _dice(o: Vector2, s: float) -> void:
@@ -193,6 +195,16 @@ func _close(o: Vector2, s: float) -> void:
 	var w := maxf(2.0, s * 0.14)
 	draw_line(o + Vector2(s * 0.26, s * 0.26), o + Vector2(s * 0.74, s * 0.74), tint, w, true)
 	draw_line(o + Vector2(s * 0.74, s * 0.26), o + Vector2(s * 0.26, s * 0.74), tint, w, true)
+
+
+## Two crossed swords with gold guards.
+func _swords(o: Vector2, s: float) -> void:
+	for flip in [1.0, -1.0]:
+		var at := func(x: float, y: float) -> Vector2: return o + Vector2(s * (0.5 + (x - 0.5) * flip), s * y)
+		draw_line(at.call(0.3, 0.72), at.call(0.84, 0.14), Color("28345f"), maxf(3.0, s * 0.17), true)
+		draw_line(at.call(0.3, 0.72), at.call(0.83, 0.15), Color("e9f0ff"), maxf(2.0, s * 0.1), true)
+		draw_line(at.call(0.18, 0.62), at.call(0.4, 0.84), Color("ffcf3f"), maxf(2.0, s * 0.09), true)
+		draw_line(at.call(0.28, 0.74), at.call(0.14, 0.89), Color("e0435a"), maxf(2.0, s * 0.11), true)
 
 
 func _key(o: Vector2, s: float) -> void:

@@ -126,7 +126,7 @@ func _setup_match(default_mode_id: String) -> void:
 	header.add_child(menu)
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titles.add_child(UIKit.title(_mode.title, 28, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	titles.add_child(UIKit.title(_config.game_title(), 28, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	titles.add_child(UIKit.label(_subtitle(), 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	header.add_child(titles)
 	# Same width as the menu button, so the title stays centred.

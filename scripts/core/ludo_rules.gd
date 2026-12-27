@@ -81,8 +81,14 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 
 	var extra_turn := state.last_roll == 6 and rules.extra_turn_on_six
 	var track_index := BoardLayout.progress_to_track_index(seat, chosen.to)
-	if track_index >= 0 and _capture(state, rules, seat, pawn, track_index, events) and rules.extra_turn_on_capture:
-		extra_turn = true
+	if track_index >= 0 and _capture(state, rules, seat, pawn, track_index, events):
+		if rules.first_capture_wins:
+			# 1 Kill Win: the capture decides the match.
+			state.finish_order.append(seat)
+			_end_match(state, events)
+			return events
+		if rules.extra_turn_on_capture:
+			extra_turn = true
 
 	if chosen.to == BoardLayout.FINISH_PROGRESS:
 		events.append(GameEvent.new(GameEvent.Type.PAWN_FINISHED, {"seat": seat, "pawn": pawn}))
@@ -92,9 +98,7 @@ static func apply_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 			state.finish_order.append(seat)
 			events.append(GameEvent.new(GameEvent.Type.PLAYER_FINISHED, {"seat": seat, "place": state.finish_order.size()}))
 			if _is_game_over(state, rules):
-				state.phase = MatchState.Phase.GAME_OVER
-				var order := ranking(state)
-				events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": order[0], "ranking": order}))
+				_end_match(state, events)
 				return events
 			extra_turn = false
 
@@ -141,10 +145,16 @@ static func winning_team(state: MatchState) -> int:
 	return -9
 
 
+static func _end_match(state: MatchState, events: Array[GameEvent]) -> void:
+	state.phase = MatchState.Phase.GAME_OVER
+	var order := ranking(state)
+	events.append(GameEvent.new(GameEvent.Type.GAME_OVER, {"winner": order[0], "ranking": order}))
+
+
 static func _is_game_over(state: MatchState, rules: LudoRulesConfig) -> bool:
 	if state.team_mode:
 		return winning_team(state) != -9
-	if not rules.play_until_one_left:
+	if rules.first_capture_wins or not rules.play_until_one_left:
 		return true
 	return state.seats.size() - state.finish_order.size() <= 1
 
