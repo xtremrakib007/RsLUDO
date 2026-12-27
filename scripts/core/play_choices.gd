@@ -36,6 +36,11 @@ static func team_allowed(variation: String, count: int) -> bool:
 	return variation == CLASSIC and count == 4
 
 
+## Coin entries are for matches against random players, everyone for themselves.
+static func entry_allowed(kind: String, team: bool) -> bool:
+	return kind == ONLINE and not team
+
+
 static func title(kind: String, count: int) -> String:
 	match kind:
 		FRIENDS:
@@ -65,8 +70,9 @@ static func start_label(kind: String) -> String:
 
 ## What START does. Online kinds return the action the online screen runs:
 ## {"kind": "quick" | "room", "count", "team", "quick_game"}; offline returns
-## {"kind": "offline", "mode", "count", "team"}. 1 Kill Win adds "kill_game": true to either.
-static func start_action(kind: String, variation: String, count: int, team: bool) -> Dictionary:
+## {"kind": "offline", "mode", "count", "team"}. 1 Kill Win adds "kill_game": true to either,
+## and a coin table adds "entry".
+static func start_action(kind: String, variation: String, count: int, team: bool, entry: int = 0) -> Dictionary:
 	if not variation in variations(kind):
 		variation = CLASSIC
 	if not count in COUNTS:
@@ -80,6 +86,8 @@ static func start_action(kind: String, variation: String, count: int, team: bool
 	var action := {"kind": "room" if kind == FRIENDS else "quick", "count": count, "team": team, "quick_game": variation == QUICK}
 	if variation == KILL:
 		action["kill_game"] = true
+	if entry > 0 and entry_allowed(kind, team):
+		action["entry"] = entry
 	return action
 
 

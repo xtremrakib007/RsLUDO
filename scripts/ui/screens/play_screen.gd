@@ -24,6 +24,7 @@ var _team_row: Button
 var _team_check: Control
 var _start: Button
 var _coins: Button
+var _entry: EntryPicker
 var _join_bar: PanelContainer
 var _code: LineEdit
 
@@ -47,6 +48,9 @@ func build() -> void:
 	content.add_child(_count_section())
 	content.add_child(_team_switch())
 	content.add_child(TokenButton.new())
+	_entry = EntryPicker.new(true)
+	_entry.picked.connect(func(_amount: int) -> void: _refresh())
+	content.add_child(_entry)
 	_start = UIKit.button(PlayChoices.start_label(kind), UIKit.ButtonKind.PRIMARY, 84)
 	_start.name = "Start"
 	_start.add_theme_font_size_override("font_size", 30)
@@ -355,6 +359,8 @@ func _refresh() -> void:
 		UIKit.style_raised_button(button, normal, pressed)
 	_team_row.visible = PlayChoices.team_allowed(variation, count)
 	_team_check.queue_redraw()
+	_entry.allowed = PlayChoices.entry_allowed(kind, team)
+	_entry.show_for(count)
 	if is_instance_valid(_art):
 		_art.queue_free()
 	_art = ModeArt.new(SnakesLaddersMode.ID if variation == PlayChoices.SNAKE else ClassicMode.ID)
@@ -365,7 +371,11 @@ func _refresh() -> void:
 ## START: online choices go to the online screen, which connects and then runs them;
 ## on this phone it opens the lobby (or the board picker for Snake Ludo).
 func start() -> void:
-	var action := PlayChoices.start_action(kind, variation, count, team)
+	var entry := OnlineService.picked_entry if PlayChoices.entry_allowed(kind, team) else 0
+	if not OnlineService.entry_problem(entry).is_empty():
+		show_toast(OnlineService.entry_problem(entry))
+		return
+	var action := PlayChoices.start_action(kind, variation, count, team, entry)
 	if action.kind == "offline":
 		AppState.match_config = MatchConfig.create(str(action.mode), int(action.count))
 		AppState.match_config.team_mode = bool(action.team)

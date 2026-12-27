@@ -80,4 +80,35 @@ function coinsFromHistory(history) {
   return totals;
 }
 
-module.exports = { MATCH_COINS, coinsForResult, compareRanked, buildLeaderboard, playedWith, coinsFromHistory };
+// --- coin tables ------------------------------------------------------------
+// A quick match can have an entry: everyone puts in the same coins when it starts, and
+// they come back out as prizes. Nothing is added or kept: prizes always add up to the pot.
+// These coins never count on the leaderboard, so nobody can buy a rank with a big entry.
+
+/** Entries players can pick; RSLUDO_COIN_ENTRIES changes them, and an empty value turns coin tables off. */
+const COIN_ENTRIES = [100, 500, 1000];
+
+/** "100, 500" -> [100, 500]; undefined -> the usual entries; "" or "0" -> none. */
+function parseEntries(text) {
+  if (text === undefined || text === null) return [...COIN_ENTRIES];
+  const values = String(text).split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0 && n <= 1_000_000);
+  return [...new Set(values)].sort((a, b) => a - b).slice(0, 5);
+}
+
+/** What first and second place get. With 3 or 4 players second place gets its entry back. */
+function entryPrizes(entry, playerCount) {
+  const second = playerCount >= 3 ? entry : 0;
+  return { first: entry * playerCount - second, second };
+}
+
+/** Each result row's prize. A second place who left the match gets nothing: it goes to the winner. */
+function prizeForRow(row, rows, entry) {
+  if (!entry) return 0;
+  const { first, second } = entryPrizes(entry, rows.length);
+  const runnerUp = rows.find((r) => r.place === 2);
+  const secondPaid = second && runnerUp && !runnerUp.forfeited;
+  if (row.place === 1) return first + (secondPaid ? 0 : second);
+  return row.place === 2 && secondPaid ? second : 0;
+}
+
+module.exports = { COIN_ENTRIES, parseEntries, entryPrizes, prizeForRow, MATCH_COINS, coinsForResult, compareRanked, buildLeaderboard, playedWith, coinsFromHistory };

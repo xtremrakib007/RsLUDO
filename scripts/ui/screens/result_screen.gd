@@ -52,11 +52,16 @@ func build() -> void:
 			(func() -> void: Fx.count_up(amount_label, 0, amount, 1.0, "+%d coins", 0.45)).call_deferred()
 		if fresh:
 			_add_double_button()
+	var table := OnlineService.table_result() if AppState.last_match_online else {}
+	if not table_text(table).is_empty():
+		var prize_line := UIKit.title(table_text(table), 26, Palette.GOLD_TOP if int(table.prize) > 0 else Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		prize_line.name = "TableResult"
+		content.add_child(prize_line)
 	# Outside cups, a finished match counts toward the next full-screen ad.
 	if fresh and AppState.last_match_tournament_id.is_empty():
 		Ads.count_finished_match()
 
-	var table := UIKit.card()
+	var places := UIKit.card()
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 14)
 	for i in ranking.size():
@@ -79,11 +84,22 @@ func build() -> void:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(name_label)
 		rows.add_child(row)
-	table.add_child(rows)
-	content.add_child(table)
+	places.add_child(rows)
+	content.add_child(places)
 	content.add_child(UIKit.spacer())
 	_add_buttons(true)
 	_celebrate(preview)
+
+
+## What the coin table did for you: {"entry", "prize"} -> a line, or "" for a free match.
+static func table_text(table: Dictionary) -> String:
+	var entry := int(table.get("entry", 0))
+	var prize := int(table.get("prize", 0))
+	if entry <= 0:
+		return ""
+	if prize > entry:
+		return "Table prize: +%d coins" % prize
+	return "Your entry of %d coins came back" % entry if prize == entry else "Entry: -%d coins" % entry
 
 
 ## "+100 coins" with a coin, centred, for what the match added to your purse.
@@ -142,7 +158,7 @@ func _add_online_buttons() -> void:
 		bracket.pressed.connect(SceneRouter.goto.bind("tournaments"))
 		content.add_child(bracket)
 	else:
-		var again := UIKit.button("Rematch")
+		var again := UIKit.button("Free Rematch" if int(OnlineService.table_result().entry) > 0 else "Rematch")
 		again.pressed.connect(_rematch)
 		content.add_child(again)
 		var lobby := UIKit.button("Online Lobby", UIKit.ButtonKind.SECONDARY)

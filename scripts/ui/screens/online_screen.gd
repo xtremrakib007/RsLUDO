@@ -33,6 +33,7 @@ var _player_tiles: Dictionary = {}
 var _game_buttons: Dictionary = {}
 var _game_counts: Dictionary = {}
 var _game_note: Label
+var _entry: EntryPicker
 ## "hub", "search" or "room"
 var _view := "hub"
 var _search_card: Control
@@ -94,6 +95,9 @@ func build() -> void:
 	OnlineService.message_received.connect(_on_message)
 	OnlineService.account_changed.connect(func(_account: Dictionary) -> void: _refresh_account())
 	OnlineService.presence_changed.connect(_on_presence)
+	OnlineService.cloud_synced.connect(func(_changed: bool) -> void:
+		_entry.refresh()
+		_run_queued_action())
 	OnlineService.friends_changed.connect(_on_friends_changed)
 	OnlineService.social_sign_in_changed.connect(_on_social_changed)
 	InviteLinks.code_received.connect(_on_invite_code)
@@ -123,7 +127,7 @@ func build() -> void:
 
 ## What a tile does: {"kind": "quick", "count": n, "team": bool} for a random match (with
 ## "quick_game" or "kill_game": true for those games), or {"kind": "party"} to get a team code for a friend.
-static func next_action(tile_id: String, game_id: String) -> Dictionary:
+static func next_action(tile_id: String, game_id: String, entry: int = 0) -> Dictionary:
 	match tile_id:
 		"friends":
 			return {"kind": "party"}
@@ -134,6 +138,8 @@ static func next_action(tile_id: String, game_id: String) -> Dictionary:
 		action["quick_game"] = true
 	elif game_id == "kill":
 		action["kill_game"] = true
+	if entry > 0:
+		action["entry"] = entry
 	return action
 
 
@@ -308,6 +314,9 @@ func _picker_section() -> Control:
 	_picker.add_child(games)
 	_game_note = UIKit.label("", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_picker.add_child(_game_note)
+	_entry = EntryPicker.new()
+	_entry.picked.connect(func(_amount: int) -> void: _refresh_tiles())
+	_picker.add_child(_entry)
 	var big := HBoxContainer.new()
 	big.add_theme_constant_override("separation", 14)
 	big.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -336,7 +345,7 @@ func _tile(id: String, title_text: String, subtitle: String, tint: Color, art: P
 
 ## A tile was tapped: find that match now, or as soon as the game is connected.
 func _play_tile(id: String) -> void:
-	_queued_action = next_action(id, OnlineService.picked_game)
+	_queued_action = next_action(id, OnlineService.picked_game, OnlineService.picked_entry)
 	if OnlineService.is_connected_to_server():
 		_run_queued_action()
 	elif OnlineService.ensure_connected(_name.text):
@@ -475,7 +484,11 @@ static func game_of(flags: Dictionary) -> String:
 ## "4 players  •  Classic"
 static func game_line(room: Dictionary) -> String:
 	var game := "Team Up 2 vs 2" if bool(room.get("team", false)) else str(GAME_TITLES[game_of(room)])
-	return "%d players  •  %s" % [int(room.get("player_count", (room.get("players", []) as Array).size())), game]
+	var line := "%d players  •  %s" % [int(room.get("player_count", (room.get("players", []) as Array).size())), game]
+	var entry := int(room.get("entry", 0))
+	if entry > 0:
+		line += "\nEntry %s coins, paid when the match starts\nWinner gets %s" % [group_digits(entry), group_digits(int(room.prizes.first))]
+	return line
 
 
 ## One picture per seat, you first; in a room each says whether they are ready.
@@ -575,9 +588,18 @@ func _select_game(game_id: String) -> void:
 				style.border_width = 3.0
 				style.shadow_color = Color(Palette.GOLD_BOTTOM, 0.35)
 		UIKit.style_raised_button(_game_buttons[id], normal, pressed)
-	for id in ["2", "3", "4"]:
-		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = str(GAME_TITLES[game_id])
+	_refresh_tiles()
 	_apply_mode_counts(OnlineService.mode_counts)
+
+
+## The line under each tile: the game, or what the winner gets at the coin table picked.
+## Team Up is always free.
+func _refresh_tiles() -> void:
+	var entry := OnlineService.picked_entry
+	for id in ["2", "3", "4"]:
+		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = str(GAME_TITLES[OnlineService.picked_game]) if entry <= 0 else "Win %s coins" % group_digits(int(Rewards.entry_prizes(entry, int(id)).first))
+	(_player_tiles["team_up"].find_child("Subtitle", true, false) as Label).text = "2 vs 2" if entry <= 0 else "2 vs 2, free"
+	(_player_tiles["friends"].find_child("Subtitle", true, false) as Label).text = "with a friend" if entry <= 0 else "friend, free"
 
 
 func _apply_mode_counts(modes: Dictionary) -> void:
@@ -726,6 +748,8 @@ func _on_message(message: Dictionary) -> void:
 			_status.text = OnlineService.error_text(message)
 		"WELCOME":
 			_status.text = ""
+			_entry.refresh()
+			_refresh_tiles()
 		"AUTH_OK", "SOCIAL_LINKED":
 			if OnlineService.is_signed_in():
 				show_toast("Signed in as %s." % str(OnlineService.account.get("display_name", "")))
@@ -1038,6 +1062,17 @@ func _run_queued_action() -> void:
 	if not OnlineService.room_snapshot.is_empty():
 		_queued_action = {}
 		return
+	var entry := int(_queued_action.get("entry", 0))
+	if entry > 0:
+		# Coins first: the account's saved coins, and any prize still waiting, are loaded.
+		if OnlineService.is_signed_in() and not OnlineService.cloud_ready:
+			return
+		var problem := OnlineService.entry_problem(entry)
+		if not problem.is_empty():
+			_queued_action = {}
+			_status.text = ""
+			show_toast(problem)
+			return
 	var action := _queued_action
 	_queued_action = {}
 	match str(action.get("kind", "")):
@@ -1048,7 +1083,7 @@ func _run_queued_action() -> void:
 		"join":
 			OnlineService.join_room(str(action.get("code", "")))
 		"quick":
-			OnlineService.quick_match(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)))
+			OnlineService.quick_match(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)), int(action.get("entry", 0)))
 		_:
 			return
 	_status.text = queued_status_text(action, true)
