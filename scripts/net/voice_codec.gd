@@ -20,13 +20,28 @@ const _STEP_TABLE := [
 ]
 
 
+## Packs one stream of sound piece by piece. Every piece starts where the last one
+## ended; starting each from nothing would make a click at every join.
+class Encoder:
+	extends RefCounted
+	var predictor := 0
+	var index := 0
+	var fresh := true
+
+	func encode(samples: PackedFloat32Array) -> PackedByteArray:
+		return VoiceCodec.encode(samples, self)
+
+
 ## Samples in -1..1 -> ADPCM bytes. An odd sample count is padded with silence.
-static func encode(samples: PackedFloat32Array) -> PackedByteArray:
+static func encode(samples: PackedFloat32Array, stream: Encoder = null) -> PackedByteArray:
 	var out := PackedByteArray()
 	var count := samples.size()
 	out.resize(HEADER + (count + 1) / 2)
 	var predictor := clampi(int(samples[0] * 32767.0), -32768, 32767) if count > 0 else 0
 	var index := 0
+	if stream != null and not stream.fresh:
+		predictor = stream.predictor
+		index = stream.index
 	out.encode_s16(0, predictor)
 	out[2] = index
 	out[3] = 0
@@ -59,6 +74,10 @@ static func encode(samples: PackedFloat32Array) -> PackedByteArray:
 			out[HEADER + i / 2] = byte | (code << 4)
 	if count % 2 == 1:
 		out[HEADER + count / 2] = byte
+	if stream != null:
+		stream.predictor = predictor
+		stream.index = index
+		stream.fresh = false
 	return out
 
 
@@ -116,17 +135,30 @@ class Downsampler:
 		for i in frames.size():
 			_buffer[start_size + i] = (frames[i].x + frames[i].y) * 0.5
 		var out := PackedFloat32Array()
-		# Each output sample averages the input samples it covers (a simple low-pass).
-		while _pos + ratio <= _buffer.size():
-			var from := int(_pos)
-			var to := int(_pos + ratio)
-			var total := 0.0
-			for k in range(from, to):
-				total += _buffer[k]
-			out.append(total / maxf(1.0, to - from))
+		# Each output sample averages exactly the stretch of input it covers, parts of
+		# samples included: whole samples only would add noise at 44.1 kHz.
+		var size := _buffer.size()
+		var sums := PackedFloat64Array()
+		sums.resize(size + 1)
+		var total := 0.0
+		for i in size:
+			total += _buffer[i]
+			sums[i + 1] = total
+		var before := _sum_at(sums, _pos)
+		while _pos + ratio <= size:
 			_pos += ratio
+			var after := _sum_at(sums, _pos)
+			out.append((after - before) / ratio)
+			before = after
 		var used := int(_pos)
 		if used > 0:
 			_buffer = _buffer.slice(used)
 			_pos -= used
 		return out
+
+	## The sum of the input up to `at`, which may lie between two samples.
+	func _sum_at(sums: PackedFloat64Array, at: float) -> float:
+		var i := int(at)
+		if i + 1 >= sums.size():
+			return sums[sums.size() - 1]
+		return sums[i] + (sums[i + 1] - sums[i]) * (at - i)

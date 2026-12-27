@@ -314,3 +314,109 @@ func test_chat_hides_itself_on_an_older_server() -> void:
 	OnlineService.local_seat = -1
 	OnlineService.player_id = saved_player
 	AppState.match_config = null
+
+
+## The biggest change of slope in a sound: high where it clicks.
+func _sharpest(samples: PackedFloat32Array, from: int, to: int) -> float:
+	var worst := 0.0
+	for i in range(from + 2, to):
+		worst = maxf(worst, absf(samples[i] - 2.0 * samples[i - 1] + samples[i - 2]))
+	return worst
+
+
+func _talk(voice: VoiceChat, sent: Array[Dictionary]) -> void:
+	voice.send_request = func(message: Dictionary) -> void: sent.append(message)
+	voice.set_server_piece_ms(80)
+	tree.root.add_child(voice)
+	voice.mic = true
+	voice.listening = true
+
+
+func test_pieces_of_a_voice_join_without_clicks() -> void:
+	var voice := VoiceChat.new()
+	var sent: Array[Dictionary] = []
+	voice.echo_guard = false
+	_talk(voice, sent)
+	voice.feed_microphone(_tone(3.0, AudioServer.get_mix_rate(), 0.17))
+	var heard := PackedFloat32Array()
+	for message in sent:
+		heard.append_array(VoiceCodec.decode(Marshalls.base64_to_raw(str(message.data))))
+	var piece := voice.piece_samples()
+	var inside := 0.0
+	var joins := 0.0
+	for k in range(12, sent.size() - 1):
+		inside = maxf(inside, _sharpest(heard, k * piece + 200, k * piece + piece - 200))
+		joins = maxf(joins, _sharpest(heard, k * piece - 10, k * piece + 30))
+	assert_true(joins <= inside * 1.5, "joins are as smooth as the rest (%f, %f)" % [joins, inside])
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_a_burst_fades_in_and_out_and_has_its_own_number() -> void:
+	var rate := AudioServer.get_mix_rate()
+	var voice := VoiceChat.new()
+	var sent: Array[Dictionary] = []
+	_talk(voice, sent)
+	voice.feed_microphone(_tone(0.5, rate, 0.3))
+	voice.feed_microphone(_tone(2.0, rate, 0.0))
+	var first := sent.size()
+	var start := VoiceCodec.decode(Marshalls.base64_to_raw(str(sent[0].data)))
+	assert_true(absf(start[0]) < 0.01, "starts from silence")
+	voice.feed_microphone(_tone(0.5, rate, 0.3))
+	assert_true(int(sent[first].seq) > int(sent[first - 1].seq) + 1, "listeners can tell a new burst from a late piece")
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_talking_over_someone_is_not_cut_to_bits() -> void:
+	var rate := AudioServer.get_mix_rate()
+	var voice := VoiceChat.new()
+	var sent: Array[Dictionary] = []
+	voice.echo_guard = true
+	_talk(voice, sent)
+	voice.receive(_voice_message(0.25, 0.3))
+	voice.feed_microphone(_tone(1.0, rate, 0.06))
+	assert_eq(sent.size(), 0, "echo alone stays out")
+	voice.feed_microphone(_tone(0.24, rate, 0.4))
+	var before := sent.size()
+	assert_true(before > 0, "a clearly louder voice goes through")
+	# Speech is never even: its soft syllables are not much louder than the echo.
+	for i in 5:
+		voice.feed_microphone(_tone(0.16, rate, 0.07))
+		voice.feed_microphone(_tone(0.16, rate, 0.4))
+	assert_true(sent.size() - before >= 18, "soft syllables are sent too (%d of 20)" % (sent.size() - before))
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_leaving_out_a_wave_is_not_heard() -> void:
+	var samples := PackedFloat32Array()
+	for f in _tone(0.08, 16000.0, 0.3):
+		samples.append(f.x)
+	var shorter := VoiceChat.shorten(samples)
+	var cut := samples.size() - shorter.size()
+	assert_true(cut >= 80 and cut <= 240, "a few milliseconds shorter (%d samples)" % cut)
+	assert_eq(shorter[0], samples[0], "follows on from the piece before")
+	assert_true(_sharpest(shorter, 0, shorter.size()) <= _sharpest(samples, 0, samples.size()) * 1.5, "no click at the cut")
+
+
+func test_a_late_piece_makes_the_app_wait_longer_next_time() -> void:
+	var voice := VoiceChat.new()
+	tree.root.add_child(voice)
+	voice.listening = true
+	voice.receive(_voice_message(0.08, 0.3, 5))
+	var entry: Dictionary = voice.get("_speakers")["p2"]
+	assert_eq(float(entry.pad_ms), VoiceChat.MIN_PAD_MS, "a short wait to begin with")
+	await tree.create_timer(0.45).timeout
+	voice.receive(_voice_message(0.08, 0.3, 6))
+	assert_true(float(entry.pad_ms) > VoiceChat.MIN_PAD_MS, "the next piece came late: wait longer")
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_the_microphone_takes_out_rumble_and_hiss() -> void:
+	var bus := VoiceMic.ensure_bus()
+	var last := AudioServer.get_bus_effect_count(bus) - 1
+	assert_true(AudioServer.get_bus_effect(bus, 0) is AudioEffectHighPassFilter)
+	assert_true(AudioServer.get_bus_effect(bus, 1) is AudioEffectLowPassFilter)
+	assert_true(AudioServer.get_bus_effect(bus, last) is AudioEffectCapture, "the sound is taken after the filters")
