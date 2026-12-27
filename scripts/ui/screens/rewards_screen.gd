@@ -5,6 +5,9 @@ var _coins_label: Label
 var _daily_box: VBoxContainer
 var _achievements_box: VBoxContainer
 var _dice_box: GridContainer
+## Free coins for a video (Android app only).
+var _video_button: Button
+var _video_note: Label
 
 
 func build() -> void:
@@ -25,6 +28,9 @@ func build() -> void:
 	content.add_child(UIKit.section_label("DAILY BONUS"))
 	_daily_box = VBoxContainer.new()
 	content.add_child(_daily_box)
+	if Ads.available():
+		content.add_child(UIKit.section_label("FREE COINS"))
+		content.add_child(_free_coins_card())
 	content.add_child(UIKit.section_label("ACHIEVEMENTS"))
 	_achievements_box = VBoxContainer.new()
 	_achievements_box.add_theme_constant_override("separation", 8)
@@ -79,6 +85,61 @@ func _build_daily() -> void:
 	column.add_child(UIKit.label("Claim every day to climb the streak. Missing a day starts again at day 1.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	card.add_child(column)
 	_daily_box.add_child(card)
+
+
+## "Watch a short video for 50 coins", a few times a day.
+func _free_coins_card() -> Control:
+	var card := UIKit.card(Palette.PANEL, 20, 14)
+	card.name = "FreeCoins"
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var texts := VBoxContainer.new()
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.add_child(UIKit.title("Watch a short video", 20))
+	_video_note = UIKit.label("", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	texts.add_child(_video_note)
+	row.add_child(texts)
+	_video_button = UIKit.button("+%d" % AdRules.FREE_COINS, UIKit.ButtonKind.PRIMARY, 56)
+	_video_button.custom_minimum_size.x = 120
+	_video_button.icon = UIKit.coin_texture(24)
+	_video_button.pressed.connect(_watch_video)
+	row.add_child(_video_button)
+	card.add_child(row)
+	Ads.rewarded_ready_changed.connect(_show_video_state.unbind(1))
+	_show_video_state()
+	return card
+
+
+func _show_video_state() -> void:
+	if not is_instance_valid(_video_button):
+		return
+	var left := Ads.free_videos_left()
+	if left <= 0:
+		_video_note.text = "No more videos today. Come back tomorrow."
+		_video_button.disabled = true
+	elif not Ads.rewarded_ready():
+		_video_note.text = "Getting a video ready…  %d left today." % left
+		_video_button.disabled = true
+	else:
+		_video_note.text = "%d coins each time, %d left today." % [AdRules.FREE_COINS, left]
+		_video_button.disabled = false
+
+
+func _watch_video() -> void:
+	_video_button.disabled = true
+	Ads.watch_for_free_coins(_on_video_done)
+
+
+func _on_video_done(amount: int) -> void:
+	if not is_inside_tree():
+		return
+	if amount > 0:
+		AudioManager.play_win()
+		show_toast("+%d coins! Thanks for watching." % amount)
+		_refresh()
+	else:
+		show_toast("Watch the whole video to get the coins.")
+	_show_video_state()
 
 
 func _build_achievements() -> void:

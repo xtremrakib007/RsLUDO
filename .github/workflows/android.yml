@@ -1,5 +1,8 @@
 name: Android debug APK
 
+# Test APK for phones: a Gradle build, so it includes the invite links and the
+# AdMob plugin (always Google's test ads here, never the real ad units).
+
 on:
   push:
   workflow_dispatch:
@@ -15,7 +18,7 @@ jobs:
   apk:
     name: Build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GODOT_VERSION: 4.4.1-stable
       TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.4.1.stable
@@ -33,20 +36,26 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /tmp/godot/godot
 
-      - name: Restore Android export templates
+      - name: Restore Android build template
         id: templates
         uses: actions/cache@v4
         with:
           path: ${{ env.TEMPLATES_DIR }}
-          key: godot-android-templates-${{ env.GODOT_VERSION }}
+          key: godot-android-source-${{ env.GODOT_VERSION }}
 
-      - name: Download Android export templates
+      - name: Download Android build template
         if: steps.templates.outputs.cache-hit != 'true'
         run: |
           curl -sSfL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
           mkdir -p "$TEMPLATES_DIR"
-          unzip -j -o /tmp/templates.tpz templates/android_debug.apk templates/android_release.apk templates/version.txt -d "$TEMPLATES_DIR"
+          unzip -j -o /tmp/templates.tpz templates/android_source.zip templates/version.txt -d "$TEMPLATES_DIR"
           rm /tmp/templates.tpz
+
+      - name: Install the Gradle build template into the project
+        run: tools/prepare_android_build.sh "$TEMPLATES_DIR"
+
+      - name: Build the AdMob plugin
+        run: JAVA_HOME="$JAVA_HOME_17_X64" tools/build_ads_plugin.sh
 
       # Reusing one debug key lets a new APK install over the previous one.
       - name: Restore debug signing key
@@ -81,15 +90,22 @@ jobs:
           RSLUDO_SERVER_URL: ${{ vars.RSLUDO_SERVER_URL }}
         run: tools/set_server_url.sh project.godot
 
+      - name: Turn on the invite link and ads plugins
+        run: tools/enable_android_plugins.sh rsludo_links rsludo_ads
+
       - name: Import project
         run: timeout 300 /tmp/godot/godot --headless --path . --import
 
       - name: Export debug APK
         run: |
           mkdir -p build
-          timeout 600 /tmp/godot/godot --headless --path . --export-debug "Android" build/RsLUDO-debug.apk 2>&1 | tee export.log
+          set -o pipefail
+          timeout 1500 /tmp/godot/godot --headless --path . --export-debug "Android" build/RsLUDO-debug.apk 2>&1 | tee export.log
           test -s build/RsLUDO-debug.apk || { echo "APK was not created"; exit 1; }
           ls -la build/
+
+      - name: Check the app includes AdMob with Google's test app ID
+        run: tools/check_ads_manifest.sh test
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
