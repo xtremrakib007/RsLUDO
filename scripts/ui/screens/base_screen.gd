@@ -117,7 +117,7 @@ func _fit_layout() -> void:
 	_margin.add_theme_constant_override("margin_left", side)
 	_margin.add_theme_constant_override("margin_right", side)
 	_margin.add_theme_constant_override("margin_top", vertical + _safe_top_inset())
-	_margin.add_theme_constant_override("margin_bottom", vertical)
+	_margin.add_theme_constant_override("margin_bottom", vertical + _bottom_reserve())
 	if content != null:
 		content.custom_minimum_size.x = maxf(0.0, minf(max_width, size.x - side * 2.0))
 		content.add_theme_constant_override("separation", clampi(int(size.x * 0.016), 8, 16))
@@ -150,6 +150,11 @@ func _safe_top_inset() -> int:
 	if screen_size.y <= 0 or safe.position.y <= 0:
 		return 0
 	return clampi(int(safe.position.y * size.y / float(screen_size.y)), 0, 80)
+
+
+## Room kept free under the scrolling content for a bar fixed to the bottom of the screen.
+func _bottom_reserve() -> int:
+	return 0
 
 
 ## Smallest and largest gap at the left and right of the screen.

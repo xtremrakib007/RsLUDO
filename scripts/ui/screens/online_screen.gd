@@ -60,6 +60,9 @@ var _room_status := ""
 var _room_has_space := false
 var _is_host := false
 var _my_ready := false
+## What the play-mode picker or Home asked for (see AppState.pending_online_action),
+## run once the game is connected and the sign-in popup is closed.
+var _queued_action: Dictionary = {}
 
 
 func build() -> void:
@@ -100,6 +103,7 @@ func build() -> void:
 		show_login()
 	if from_invite:
 		_join_from_invite_link()
+	_take_queued_action(from_invite)
 
 
 ## Which games can be played with a SELECT PLAYERS choice: Team Up needs four
@@ -702,6 +706,7 @@ func _on_connection_changed(connected: bool, detail: String) -> void:
 		OnlineService.request_online_players()
 		_status.text = "Connected. Pick players and a game, then tap NEXT."
 		_join_from_invite_link()
+		_run_queued_action()
 	else:
 		_set_room_visible(false)
 
@@ -1035,9 +1040,79 @@ func show_login() -> void:
 	_refresh_login()
 
 
+## Takes the action asked for on Home or the play-mode picker and shows the matching
+## choices in the picker. Dropped when a friend's invite link or a room comes first.
+func _take_queued_action(from_invite: bool) -> void:
+	_queued_action = AppState.pending_online_action
+	AppState.pending_online_action = {}
+	if _queued_action.is_empty():
+		return
+	if from_invite or not OnlineService.room_snapshot.is_empty():
+		_queued_action = {}
+		return
+	var picked := picker_choice(_queued_action)
+	if not picked.is_empty():
+		_select_players(str(picked.players))
+		_select_game(str(picked.game))
+	if str(_queued_action.get("kind", "")) == "join":
+		_code.text = str(_queued_action.get("code", ""))
+	if not OnlineService.server_url().is_empty():
+		_status.text = queued_status_text(_queued_action, false)
+	_run_queued_action()
+
+
+## The SELECT PLAYERS and SELECT GAME choices that match an action, or {} for a code.
+static func picker_choice(action: Dictionary) -> Dictionary:
+	match str(action.get("kind", "")):
+		"party":
+			return {"players": "friends", "game": "team_up"}
+		"quick", "room":
+			var game := "quick" if bool(action.get("quick_game", false)) else ("team_up" if bool(action.get("team", false)) else "classic")
+			return {"players": str(int(action.get("count", 4))), "game": game}
+	return {}
+
+
+## The status line while a queued action waits for the connection, or once it runs.
+static func queued_status_text(action: Dictionary, running: bool) -> String:
+	if not running:
+		return "Connecting... your game starts as soon as you're online."
+	match str(action.get("kind", "")):
+		"party":
+			return "Getting your team code..."
+		"room":
+			return "Making your room..."
+		"join":
+			return "Joining room %s..." % str(action.get("code", ""))
+	return "Looking for players..."
+
+
+## Runs the queued action once connected and the sign-in popup is closed.
+func _run_queued_action() -> void:
+	if _queued_action.is_empty() or not OnlineService.is_connected_to_server() or is_login_visible():
+		return
+	if not OnlineService.room_snapshot.is_empty():
+		_queued_action = {}
+		return
+	var action := _queued_action
+	_queued_action = {}
+	match str(action.get("kind", "")):
+		"party":
+			OnlineService.create_party()
+		"room":
+			OnlineService.create_room(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)))
+		"join":
+			OnlineService.join_room(str(action.get("code", "")))
+		"quick":
+			OnlineService.quick_match(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)))
+		_:
+			return
+	_status.text = queued_status_text(action, true)
+
+
 func hide_login() -> void:
 	if is_instance_valid(_login_layer):
 		_login_layer.visible = false
+	_run_queued_action.call_deferred()
 
 
 func is_login_visible() -> bool:
@@ -1115,6 +1190,7 @@ class CheckRing extends Control:
 
 
 func handle_back() -> void:
+	_queued_action = {}
 	if is_login_visible():
 		hide_login()
 		SceneRouter.goto("home")

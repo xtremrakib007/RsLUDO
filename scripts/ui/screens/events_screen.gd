@@ -90,8 +90,9 @@ func _play_for(stat: String) -> void:
 	if stat.ends_with("online"):
 		SceneRouter.goto("online")
 		return
-	AppState.pending_mode_id = SnakesLaddersMode.ID if stat.ends_with(SnakesLaddersMode.ID) else ClassicMode.ID
-	SceneRouter.goto("player_select")
+	var snake := stat.ends_with(SnakesLaddersMode.ID)
+	AppState.pending_play = {"kind": PlayChoices.OFFLINE, "count": 4, "variation": PlayChoices.SNAKE if snake else PlayChoices.CLASSIC, "team": stat.ends_with("team")}
+	SceneRouter.goto("play")
 
 
 func handle_back() -> void:

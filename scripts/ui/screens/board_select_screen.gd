@@ -102,4 +102,5 @@ func _select() -> void:
 
 
 func handle_back() -> void:
-	SceneRouter.goto("player_select")
+	AppState.pending_play = PlayChoices.offline_setup(AppState.match_config)
+	SceneRouter.goto("play")

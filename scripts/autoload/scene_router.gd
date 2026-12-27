@@ -18,6 +18,7 @@ const SCREENS := {
 	"history": "res://scenes/screens/history.tscn",
 	"rewards": "res://scenes/screens/rewards.tscn",
 	"events": "res://scenes/screens/events.tscn",
+	"play": "res://scenes/screens/play.tscn",
 	"player_select": "res://scenes/screens/player_select.tscn",
 	"lobby": "res://scenes/screens/lobby.tscn",
 	"game": "res://scenes/screens/game.tscn",
