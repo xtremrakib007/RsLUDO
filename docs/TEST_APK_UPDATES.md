@@ -60,5 +60,6 @@ To make the key permanent, it can be stored as a repository secret instead.
   feature and a build number.
 - `scripts/ui/update_popup.gd`: the popup; Home and Settings show it.
 - `export_presets.cfg`: only the **Android** (test) preset has the
-  `sideload_updates` feature and `permissions/request_install_packages`.
+  `sideload_updates` feature and the `REQUEST_INSTALL_PACKAGES` permission
+  (in `permissions/custom_permissions`).
 - `tests/unit/test_app_updates.gd`.

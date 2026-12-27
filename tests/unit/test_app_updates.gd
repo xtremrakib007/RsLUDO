@@ -174,9 +174,16 @@ func test_only_the_test_apk_can_install_updates() -> void:
 	var play := int(names.get("Android Release", -1))
 	assert_true(test_apk >= 0 and play >= 0, "both Android presets found")
 	assert_true(str(presets.get_value("preset.%d" % test_apk, "custom_features", "")).contains(AppUpdates.FEATURE), "test APK has the update feature")
-	assert_true(bool(presets.get_value("preset.%d.options" % test_apk, "permissions/request_install_packages", false)), "test APK may open the installer")
+	assert_true(_has_install_permission(presets, test_apk), "test APK may open the installer")
 	assert_false(str(presets.get_value("preset.%d" % play, "custom_features", "")).contains(AppUpdates.FEATURE), "Play build never checks for APKs")
-	assert_false(bool(presets.get_value("preset.%d.options" % play, "permissions/request_install_packages", false)), "Play build has no install permission")
+	assert_false(_has_install_permission(presets, play), "Play build has no install permission")
+
+
+func _has_install_permission(presets: ConfigFile, index: int) -> bool:
+	var section := "preset.%d.options" % index
+	var custom: Variant = presets.get_value(section, "permissions/custom_permissions", PackedStringArray())
+	var listed := typeof(custom) == TYPE_PACKED_STRING_ARRAY and (custom as PackedStringArray).has("android.permission.REQUEST_INSTALL_PACKAGES")
+	return listed or bool(presets.get_value(section, "permissions/request_install_packages", false))
 
 
 func assert_null_node(value: Variant, message: String) -> void:
