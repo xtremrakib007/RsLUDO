@@ -44,6 +44,10 @@ Every change merged into `main` is published to GitHub Pages (`.github/workflows
 
 The installed app keeps the game files, so offline matches start without a connection; online play needs one. The settings are in the `Web` preset of `export_presets.cfg` (home-screen icons in `assets/pwa/`, made from `icon.svg` with square corners), and the web CI job fails if the build stops being installable.
 
+## Being found in search
+
+A game drawn on a canvas is blank to search engines, so `tools/add_site_pages.py` runs after the web export and adds a title, description, share picture and structured data to the game's page, plus the plain pages in `web/` (Ludo rules, Snakes & Ladders) and `sitemap.xml`. Edit the words in `web/index_extra.json` and `web/*/index.html`; keep them true to the rules in the game.
+
 ## Invite links
 
 In a private room or a Team Up party that is waiting for a friend, **SHARE INVITE** sends a link like `https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34` (code in `scripts/net/invite_link.gd`):
