@@ -122,4 +122,5 @@ func test_online_match_uses_the_rule_from_the_room() -> void:
 	OnlineService.active_match = false
 	OnlineService.local_seat = -1
 	OnlineService.room_snapshot = {}
+	OnlineService.call("_set_in_room", false)
 	AppState.match_config = null
