@@ -9,7 +9,6 @@ var _signed_out_box: VBoxContainer
 var _signed_in_box: VBoxContainer
 var _email: LineEdit
 var _password: LineEdit
-var _display_name: LineEdit
 var _profile_label: Label
 var _stats_label: Label
 var _new_name: LineEdit
@@ -77,19 +76,12 @@ func _build_signed_out() -> Control:
 	box.add_child(UIKit.label("PASSWORD", 13, Palette.TEXT_MUTED))
 	_password = _edit("At least 8 characters", true)
 	_password.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD
-	_password.text_submitted.connect(func(_text: String) -> void: _sign_in())
+	_password.text_submitted.connect(func(_text: String) -> void: _continue_with_email())
 	box.add_child(_password)
-	box.add_child(UIKit.label("DISPLAY NAME (new accounts)", 13, Palette.TEXT_MUTED))
-	_display_name = _edit("Name other players see")
-	_display_name.max_length = 18
-	_display_name.text = AppState.guest_name if AppState.has_profile() else ""
-	box.add_child(_display_name)
-	var sign_in := UIKit.button("SIGN IN", UIKit.ButtonKind.PRIMARY, 60)
-	sign_in.pressed.connect(_sign_in)
-	box.add_child(sign_in)
-	var create := UIKit.button("CREATE ACCOUNT", UIKit.ButtonKind.SECONDARY, 58)
-	create.pressed.connect(_create_account)
-	box.add_child(create)
+	var go := UIKit.button("CONTINUE WITH EMAIL", UIKit.ButtonKind.PRIMARY, 60)
+	go.pressed.connect(_continue_with_email)
+	box.add_child(go)
+	box.add_child(UIKit.label("New here? This creates your account in the same step, with your current player name. You can change the name later.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	card.add_child(box)
 	_signed_out_box.add_child(card)
 	_signed_out_box.add_child(UIKit.label("An account keeps your wins, match history and tournament results across devices, and is needed to enter tournaments. Your guest games so far are added to a new account.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
@@ -294,24 +286,13 @@ func _validate_credentials() -> bool:
 	return true
 
 
-func _sign_in() -> void:
+## Signs in, or creates the account when the email is new, in one step.
+func _continue_with_email() -> void:
 	if _busy or not _require_connection() or not _validate_credentials():
 		return
 	_busy = true
 	_status.text = "Signing in..."
-	OnlineService.sign_in(_email.text, _password.text)
-
-
-func _create_account() -> void:
-	if _busy or not _require_connection() or not _validate_credentials():
-		return
-	var name := _display_name.text.strip_edges()
-	if name.is_empty():
-		_status.text = "Choose a display name for your account."
-		return
-	_busy = true
-	_status.text = "Creating your account..."
-	OnlineService.register_account(_email.text, _password.text, name)
+	OnlineService.continue_with_email(_email.text, _password.text)
 
 
 func _save_name() -> void:
@@ -358,7 +339,7 @@ func _on_message(message: Dictionary) -> void:
 			_old_password.text = ""
 			_new_password.text = ""
 			_new_name.text = ""
-			_status.text = "Signed in. Your progress is saved to your account."
+			_status.text = "Account created. Your progress is saved to it." if bool(message.get("new_account", false)) else "Signed in. Your progress is saved to your account."
 			_refresh()
 		"LOGGED_OUT":
 			_status.text = "Signed out. You can keep playing as a guest."

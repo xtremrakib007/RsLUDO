@@ -18,12 +18,12 @@ const OPEN = 1;
 const RATE_WINDOWS = {
   HELLO: [60, 60_000], CREATE_ROOM: [10, 10 * 60_000], JOIN_ROOM: [20, 60_000], QUICK_MATCH: [20, 60_000],
   REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
-  PING: [20, 60_000],
+  PING: [20, 60_000], EMAIL_CONTINUE: [30, 10 * 60_000],
   CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
   INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000], SPECTATE: [30, 60_000], TOURNAMENT_READY: [20, 60_000], CUP_MESSAGE_SEND: [12, 60_000],
   DEFAULT: [40, 10_000],
 };
-const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN"]);
+const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN", "EMAIL_CONTINUE"]);
 const ERROR_TEXT = {
   RATE_LIMITED: "Too many requests. Please wait and try again.",
   AUTH_REQUIRED: "Connect with HELLO first.",
@@ -32,6 +32,7 @@ const ERROR_TEXT = {
   PASSWORD_TOO_LONG: "Password must be at most 128 characters.",
   EMAIL_IN_USE: "An account with this email already exists. Sign in instead.",
   INVALID_CREDENTIALS: "Email or password is incorrect.",
+  EMAIL_USES_SOCIAL: "This email signs in with Google. Tap Continue with Google instead.",
   ACCOUNT_IN_USE: "This account is already playing a match on another device.",
   ACCOUNT_REQUIRED: "Sign in or create an account to join tournaments.",
   NOT_SIGNED_IN: "You are not signed in.",
@@ -904,10 +905,10 @@ function createGameServer(options = {}) {
     }
     if (changed) { store.save("history", history); accounts.saveAccounts(); }
   }
-  function sendAuth(ws, session, token) {
+  function sendAuth(ws, session, token, extra = {}) {
     ensureToken(session);
     const account = accounts.get(session.account_id);
-    send(ws, { type: "AUTH_OK", player_id: session.id, reconnect_token: session.token, session_token: token, account: accountView(account) });
+    send(ws, { type: "AUTH_OK", player_id: session.id, reconnect_token: session.token, session_token: token, account: accountView(account), ...extra });
     afterIdentity(ws, session);
   }
   function afterIdentity(ws, session) {
@@ -1002,6 +1003,15 @@ function createGameServer(options = {}) {
       const account = await accounts.login(msg.email, msg.password);
       const current = bindAccount(ws, ws.player || session, account);
       sendAuth(ws, current, accounts.createSession(account.id));
+    },
+    /** Email and password in one step: signs in, or creates the account if the email is new. */
+    async EMAIL_CONTINUE(ws, session, msg) {
+      const email = String(msg.email || "").trim().toLowerCase();
+      if (rateLimits && !consumeRateLimit("login:" + email, 10, 15 * 60_000)) throw Error("RATE_LIMITED");
+      const { account, created } = await accounts.continueWithEmail(msg.email, msg.password, safeDisplayName(msg.display_name || session.name));
+      const current = bindAccount(ws, ws.player || session, account);
+      if (created) linkGuestHistory(current, account.id);
+      sendAuth(ws, current, accounts.createSession(account.id), { new_account: created });
     },
     SOCIAL_SIGN_IN_START(ws, session, msg) {
       if (!social) throw Error("SOCIAL_NOT_CONFIGURED");

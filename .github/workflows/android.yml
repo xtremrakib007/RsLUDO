@@ -107,6 +107,12 @@ jobs:
       - name: Check the app includes AdMob with Google's test app ID
         run: tools/check_ads_manifest.sh test
 
+      - name: Check the APK can open rsludo:// links
+        run: |
+          AAPT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1)
+          "$AAPT" dump xmltree build/RsLUDO-debug.apk AndroidManifest.xml | grep -A1 -E 'scheme|host' | grep -oE '"(rsludo|join|signin)"' | sort -u | tee links.txt
+          for want in rsludo join signin; do grep -q "\"$want\"" links.txt || { echo "::error::The APK cannot open rsludo://$want links"; exit 1; }; done
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

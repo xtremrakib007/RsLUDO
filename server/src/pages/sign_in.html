@@ -27,7 +27,7 @@
 <body>
 <main>
   <h1>RS LUDO</h1>
-  <p id="intro">Choose how to sign in. You will return to the game automatically.</p>
+  <p id="intro">Choose how to sign in. This closes by itself and takes you back to the game.</p>
   <div id="buttons">
     <button class="google" data-provider="google" hidden>Continue with Google</button>
     <button class="facebook" data-provider="facebook" hidden>Continue with Facebook</button>
@@ -45,6 +45,7 @@
   <div id="recaptcha"></div>
   <button class="ghost" id="cancel">Cancel</button>
   <p id="status" role="status"></p>
+  <button class="secondary" id="back" hidden>Back to RS Ludo</button>
 </main>
 <script type="application/json" id="cfg">__CONFIG__</script>
 <script type="module">
@@ -58,11 +59,27 @@ let done = false;
 
 function say(text, kind = "") { status.textContent = text; status.className = kind; }
 function busy(on) { for (const b of document.querySelectorAll("button")) b.disabled = on; }
+// How this page was opened: as a pop-up from the web game (closes itself), or from the
+// Android app (?return=app: hands the player back with the rsludo://signin link).
+const fromApp = new URLSearchParams(location.search).get("return") === "app";
+const asPopup = !!window.opener;
+function backToGame() {
+  if (asPopup) { try { window.close(); } catch (_) { /* fall through to the button */ } }
+  if (fromApp) location.href = "rsludo://signin";
+}
 function finish(message, ok) {
   done = true;
   for (const el of [document.getElementById("buttons"), document.getElementById("phone-form"), document.getElementById("code-form"), document.getElementById("cancel")]) el.hidden = true;
   document.getElementById("intro").textContent = ok ? "All done." : "Sign-in not completed.";
   say(message, ok ? "ok" : "err");
+  if (asPopup || fromApp) {
+    const back = document.getElementById("back");
+    back.hidden = false;
+    back.disabled = false;
+    back.addEventListener("click", backToGame);
+    // Give the player a moment to read the result, then go back by ourselves.
+    setTimeout(backToGame, ok ? 900 : 1800);
+  }
 }
 const FRIENDLY = {
   "auth/popup-closed-by-user": "The sign-in window was closed. Try again.",

@@ -842,3 +842,22 @@ test("rejoin: an app that stops sending keep-alives counts as offline; one that 
   assert.equal(first.ws.readyState, 3, "the dead socket is closed");
   assert.equal(player(other).connected, true, "a client that never pings is not judged by silence");
 });
+
+test("one step email sign-in: creates the account the first time, signs in after", async () => {
+  const { client } = setup();
+  const a = await client("Ana");
+  await a.send({ type: "EMAIL_CONTINUE", email: "Ana@Example.com", password: "secret-pass" });
+  const first = a.ws.last("AUTH_OK");
+  assert.ok(first, "signed in");
+  assert.equal(first.new_account, true, "new account made");
+  assert.equal(first.account.display_name, "Ana", "the guest name is kept");
+  const b = await client("Other device");
+  await b.send({ type: "EMAIL_CONTINUE", email: "ana@example.com", password: "secret-pass" });
+  assert.equal(b.ws.last("AUTH_OK").new_account, false, "same account signs in");
+  assert.equal(b.ws.last("AUTH_OK").account.account_id ?? b.ws.last("AUTH_OK").account.id, first.account.account_id ?? first.account.id);
+  const c = await client("Wrong");
+  await c.send({ type: "EMAIL_CONTINUE", email: "ana@example.com", password: "not-the-pass" });
+  assert.equal(c.ws.last("ERROR").reason, "INVALID_CREDENTIALS");
+  await c.send({ type: "EMAIL_CONTINUE", email: "new@example.com", password: "short" });
+  assert.equal(c.ws.last("ERROR").reason, "WEAK_PASSWORD");
+});

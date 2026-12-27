@@ -562,3 +562,22 @@ func test_online_match_shows_the_turn_countdown_and_cannot_be_paused() -> void:
 	OnlineService.local_seat = -1
 	OnlineService.room_snapshot = {}
 	AppState.match_config = MatchConfig.create(ClassicMode.ID, 4)
+
+
+func test_sign_in_page_hands_the_player_back_to_the_app() -> void:
+	assert_eq(SignInWindow.with_app_return("https://x.dev/auth/start?state=ab"), "https://x.dev/auth/start?state=ab&return=app")
+	assert_eq(SignInWindow.with_app_return("https://x.dev/auth/start?state=ab&return=app"), "https://x.dev/auth/start?state=ab&return=app", "added once")
+	var filter := InviteLink.android_intent_filter()
+	assert_true(filter.contains("android:host=\"signin\""), "the app opens rsludo://signin")
+	assert_true(filter.contains("android:host=\"join\""), "the app still opens invite links")
+
+
+func test_email_sign_in_is_one_step() -> void:
+	var scene: PackedScene = load(SceneRouterScript.SCREENS["account"])
+	var screen := scene.instantiate()
+	tree.root.add_child(screen)
+	await tree.process_frame
+	assert_not_null(_find_button(screen, "CONTINUE WITH EMAIL"), "one button signs in or signs up")
+	assert_true(_find_button(screen, "CREATE ACCOUNT") == null, "no separate create-account step")
+	screen.queue_free()
+	await tree.process_frame
