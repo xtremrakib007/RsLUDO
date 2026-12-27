@@ -106,7 +106,18 @@ func _picture() -> Control:
 		glow.reach_factor = 1.1
 		glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_art_box.add_child(glow)
+	_art_box.resized.connect(_place_art)
 	return _art_box
+
+
+## The game picture stays a sensible size in the middle of its area, however tall that is.
+func _place_art() -> void:
+	if not is_instance_valid(_art) or _art_box.size.y <= 0.0:
+		return
+	var side := minf(minf(_art_box.size.y, _art_box.size.x), 330.0 * _screen_density)
+	_art.custom_minimum_size = Vector2.ZERO
+	_art.size = Vector2(side, side)
+	_art.position = (_art_box.size - _art.size) * 0.5
 
 
 func _variation_section() -> Control:
@@ -339,8 +350,8 @@ func _refresh() -> void:
 	if is_instance_valid(_art):
 		_art.queue_free()
 	_art = ModeArt.new(SnakesLaddersMode.ID if variation == PlayChoices.SNAKE else ClassicMode.ID)
-	_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_art_box.add_child(_art)
+	_place_art()
 
 
 ## START: online choices go to the online screen, which connects and then runs them;

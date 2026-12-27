@@ -268,8 +268,8 @@ func _logo() -> Control:
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if Fx.full():
-		var glow := Fx.rays(Color(1.0, 0.88, 0.5, 0.14), 12)
-		glow.reach_factor = 1.0
+		var glow := Fx.rays(Color(1.0, 0.88, 0.5, 0.12), 12)
+		glow.reach_factor = 0.7
 		glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		area.add_child(glow)
 	var box := VBoxContainer.new()
@@ -294,7 +294,11 @@ func _logo() -> Control:
 ## The two big tiles: 2 or 4 players online.
 func _main_tiles() -> Control:
 	var row := HBoxContainer.new()
+	row.name = "MainTiles"
 	row.add_theme_constant_override("separation", 14)
+	# On tall screens the tiles grow a little into the spare height (the logo takes most).
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.size_flags_stretch_ratio = 0.6
 	var two := _play_tile("TwoPlayers", "2 PLAYERS", "Online", Color("f2a41f"), PlayTileArt.new("2", [0, 2], 1), 270)
 	two.pressed.connect(_open_play.bind(PlayChoices.ONLINE, 2))
 	row.add_child(two)
@@ -307,7 +311,10 @@ func _main_tiles() -> Control:
 ## The smaller ways to play: a private room, Team Up with a friend online, and on this phone.
 func _more_tiles() -> Control:
 	var row := HBoxContainer.new()
+	row.name = "MoreTiles"
 	row.add_theme_constant_override("separation", 10)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.size_flags_stretch_ratio = 0.3
 	var friends := _play_tile("PlayWithFriends", "PLAY WITH\nFRIENDS", "", Color("c9416a"), PlayTileArt.new("", [0, 1], 0, GameIcon.Kind.HEART), 180, 17)
 	friends.pressed.connect(_open_play.bind(PlayChoices.FRIENDS, 4))
 	row.add_child(friends)
