@@ -11,6 +11,8 @@ var _coins_button: Button
 var _rewards_label: Label
 ## The daily bonus popup, while it is open.
 var _daily_layer: Control
+## The test APK's "new version ready" popup, while it is open.
+var _update_popup: UpdatePopup
 
 
 func build() -> void:
@@ -69,6 +71,8 @@ func build() -> void:
 	if AppState.has_profile() and AppState.can_claim_daily() and not AppState.daily_prompt_shown:
 		AppState.daily_prompt_shown = true
 		show_daily_bonus()
+	AppUpdates.changed.connect(offer_update)
+	offer_update()
 
 
 func _on_account_changed(_account: Dictionary) -> void:
@@ -299,6 +303,9 @@ func _open_mode(mode_id: String, team_up: bool = false) -> void:
 
 
 func handle_back() -> void:
+	if is_instance_valid(_update_popup):
+		_update_popup.dismiss()
+		return
 	if is_instance_valid(_daily_layer):
 		close_daily_bonus()
 		return
@@ -308,6 +315,18 @@ func handle_back() -> void:
 		return
 	_last_back_ms = now
 	show_toast("Press back again to exit.")
+
+
+## Shows the test APK's "new version ready" popup when there is one, after the
+## daily bonus popup. Home is never up during a match, so this never interrupts one.
+func offer_update() -> void:
+	if is_instance_valid(_update_popup) or not AppUpdates.should_offer():
+		return
+	if is_instance_valid(_daily_layer):
+		_daily_layer.tree_exited.connect(offer_update, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+		return
+	_update_popup = UpdatePopup.new()
+	add_child(_update_popup)
 
 
 # --- Daily bonus popup ------------------------------------------------------------

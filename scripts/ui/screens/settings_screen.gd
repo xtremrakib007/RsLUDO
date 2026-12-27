@@ -1,6 +1,10 @@
 extends BaseScreen
 ## Functional local audio and display settings.
 
+var _waiting_for_update_check := false
+var _update_popup: UpdatePopup
+
+
 func build() -> void:
 	add_header("Settings")
 	content.add_child(UIKit.section_label("AUDIO"))
@@ -36,6 +40,8 @@ func build() -> void:
 	content.add_child(_setting_card(effects_box))
 	if Ads.available():
 		_add_ads_section()
+	if AppUpdates.supported():
+		_add_updates_section()
 	var note := UIKit.label("RsLUDO automatically scales its interface to your screen. Use your device's system display settings to change overall brightness.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	content.add_child(_setting_card(note))
 	var reset := UIKit.button("RESET AUDIO SETTINGS", UIKit.ButtonKind.GHOST)
@@ -58,6 +64,40 @@ func _add_ads_section() -> void:
 	content.add_child(_setting_card(box))
 
 
+## Test APK only: which build this is, and a button to look for a newer one.
+func _add_updates_section() -> void:
+	content.add_child(UIKit.section_label("UPDATES"))
+	var box := VBoxContainer.new()
+	box.add_child(UIKit.label("Test version, build %d. RS Ludo tells you on the Home screen when a newer one is out." % AppUpdates.current_build, 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	var check := UIKit.button("CHECK FOR UPDATES", UIKit.ButtonKind.SECONDARY, 52)
+	check.name = "CheckUpdates"
+	check.pressed.connect(_check_updates)
+	box.add_child(check)
+	content.add_child(_setting_card(box))
+
+
+func _check_updates() -> void:
+	_waiting_for_update_check = true
+	if not AppUpdates.changed.is_connected(_on_updates_changed):
+		AppUpdates.changed.connect(_on_updates_changed)
+	AppUpdates.check(true)
+	_on_updates_changed()
+
+
+func _on_updates_changed() -> void:
+	if not _waiting_for_update_check or AppUpdates.state == AppUpdates.State.CHECKING:
+		return
+	_waiting_for_update_check = false
+	if AppUpdates.should_offer():
+		if not is_instance_valid(_update_popup):
+			_update_popup = UpdatePopup.new()
+			add_child(_update_popup)
+	elif AppUpdates.last_result == "failed":
+		show_toast(AppUpdates.error_text)
+	else:
+		show_toast("You have the newest version.")
+
+
 func _setting_card(child: Control) -> Control:
 	var card := UIKit.card(Palette.PANEL, 20, 16)
 	card.add_child(child)
@@ -74,4 +114,7 @@ func _reset_audio() -> void:
 	SceneRouter.goto("settings")
 
 func handle_back() -> void:
+	if is_instance_valid(_update_popup):
+		_update_popup.dismiss()
+		return
 	SceneRouter.goto("home")

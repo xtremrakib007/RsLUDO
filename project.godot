@@ -25,6 +25,7 @@ AppState="*res://scripts/autoload/app_state.gd"
 SceneRouter="*res://scripts/autoload/scene_router.gd"
 UiTheme="*res://scripts/autoload/ui_theme.gd"
 AudioManager="*res://scripts/autoload/audio_manager.gd"
+AppUpdates="*res://scripts/autoload/app_updates.gd"
 OnlineService="*res://scripts/net/online_service.gd"
 InviteLinks="*res://scripts/autoload/invite_links.gd"
 Ads="*res://scripts/net/ads.gd"
@@ -58,6 +59,13 @@ environment/defaults/default_clear_color=Color(0.051, 0.075, 0.2, 1)
 
 online/server_url="wss://rsludo-online.xtremrakib.workers.dev"
 online/invite_url="https://xtremrakib007.github.io/RsLUDO/"
+
+; Test APK self-update (Android test APK only, see docs/TEST_APK_UPDATES.md). The
+; Android workflow sets the build number, its signing key and the version file's
+; address for each test build; 0 here means "not a numbered build", so no checks.
+updates/manifest_url="https://github.com/xtremrakib007/RsLUDO/releases/download/android-test/latest.json"
+updates/build=0
+updates/signer_sha256=""
 
 ; AdMob (Android app only). Google's test IDs until tools/set_ad_ids.sh builds in
 ; the real ones from the repository variables ADMOB_APP_ID, ADMOB_REWARDED_UNIT and
