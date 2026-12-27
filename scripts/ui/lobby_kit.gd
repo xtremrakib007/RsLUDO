@@ -239,3 +239,94 @@ static func nav_bar(items: Array, current_id: String, on_pick: Callable) -> Pane
 			UIKit.add_press_feedback(button)
 		row.add_child(button)
 	return bar
+
+
+## A raised, glossy play tile: the picture fills it, the title sits at the bottom.
+static func play_tile(node_name: String, title_text: String, subtitle: String, tint: Color, art: PlayTileArt, height: int, title_size: int = 26) -> Button:
+	var button := Button.new()
+	button.name = node_name
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(0, height)
+	var normal := UIKit.raised_style(tint, 24, false, 8)
+	var pressed := UIKit.raised_style(tint, 24, true, 8)
+	for style in [normal, pressed]:
+		style.top_color = tint.lightened(0.12)
+		style.bottom_color = tint.darkened(0.28)
+		style.border_color = Color(1, 1, 1, 0.32)
+		style.border_width = 2.0
+		style.gloss = 0.18
+		style.shadow_color = Color(tint, 0.3)
+		style.shadow_size = 12.0
+	UIKit.style_raised_button(button, normal, pressed)
+	var stack := VBoxContainer.new()
+	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.offset_top = 6
+	stack.offset_bottom = -12
+	stack.add_theme_constant_override("separation", 0)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(stack)
+	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.add_child(art)
+	var title := UIKit.title(title_text, title_size, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_color_override("font_outline_color", tint.darkened(0.6))
+	title.add_theme_constant_override("outline_size", 6)
+	title.add_theme_constant_override("line_spacing", -4)
+	stack.add_child(title)
+	if not subtitle.is_empty():
+		var under := UIKit.label(subtitle, 15, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
+		under.name = "Subtitle"
+		stack.add_child(under)
+	# Each tile catches the light now and then, and its number or icon breathes gently.
+	Fx.add_shine(button, 24, randf_range(5.5, 8.0), 0.2)
+	UIKit.add_press_feedback(button)
+	(func() -> void:
+		var top := art.top_item()
+		if top != null:
+			Fx.breathe(top, 1.05, 2.6 + randf() * 0.6)
+	).call_deferred()
+	return button
+
+
+## A player's place while a room fills up: their pawn in a gold ring with the name under it,
+## or a breathing "?" for a free seat. `mark` is a short line such as "READY".
+static func seat_spot(seat: int, name_text: String, mark: String = "", mark_color: Color = Palette.TEXT_MUTED) -> Control:
+	var free_seat := name_text.is_empty()
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 4)
+	var holder := CenterContainer.new()
+	var ring := Control.new()
+	ring.custom_minimum_size = Vector2(124, 124)
+	ring.clip_contents = true
+	ring.draw.connect(func() -> void:
+		var c := ring.size * 0.5
+		var r := minf(ring.size.x, ring.size.y) * 0.5
+		if free_seat:
+			ring.draw_circle(c, r, Color(1, 1, 1, 0.16))
+			ring.draw_circle(c, r * 0.92, Color("16214f"))
+		else:
+			ring.draw_circle(c, r, Palette.GOLD_LIP)
+			ring.draw_circle(c, r * 0.93, Palette.GOLD_BOTTOM)
+			ring.draw_circle(c, r * 0.84, Palette.seat_color(seat).darkened(0.45)))
+	if free_seat:
+		var mystery := UIKit.title("?", 54, Color(1, 1, 1, 0.45), HORIZONTAL_ALIGNMENT_CENTER)
+		mystery.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		mystery.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ring.add_child(mystery)
+		(func() -> void: Fx.breathe(ring, 1.08, 1.8)).call_deferred()
+	else:
+		var pawn := PawnPreview.new(seat)
+		pawn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		pawn.offset_top = 8
+		ring.add_child(pawn)
+	holder.add_child(ring)
+	box.add_child(holder)
+	var caption := UIKit.title("Waiting..." if free_seat else name_text, 18, Palette.TEXT_MUTED if free_seat else Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	caption.clip_text = true
+	caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	box.add_child(caption)
+	if not mark.is_empty():
+		box.add_child(UIKit.label(mark, 14, mark_color, HORIZONTAL_ALIGNMENT_CENTER))
+	UIKit.ignore_mouse_recursive(box)
+	return box

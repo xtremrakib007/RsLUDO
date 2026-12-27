@@ -80,8 +80,7 @@ var online_players: Array = []
 ## Live player counts per game mode from the server, e.g. {"classic": 12, "team_up": 4}.
 ## Empty until the server sends them (older servers never do).
 var mode_counts: Dictionary = {}
-## The last choices on the online picker ("2", "3", "4" or "friends"; "classic" or "team_up").
-var picked_players := "4"
+## The game picked on the online screen ("classic" or "quick").
 var picked_game := "classic"
 ## Most recent room invitation not yet answered.
 var pending_invite: Dictionary = {}

@@ -59,11 +59,6 @@ func test_short_coin_numbers() -> void:
 
 
 func test_online_screen_matches_picker_choices() -> void:
-	assert_eq(OnlineScreenScript.picker_choice({"kind": "quick", "count": 2, "team": false, "quick_game": false}), {"players": "2", "game": "classic"})
-	assert_eq(OnlineScreenScript.picker_choice({"kind": "quick", "count": 4, "team": true, "quick_game": false}), {"players": "4", "game": "team_up"})
-	assert_eq(OnlineScreenScript.picker_choice({"kind": "room", "count": 3, "team": false, "quick_game": true}), {"players": "3", "game": "quick"})
-	assert_eq(OnlineScreenScript.picker_choice({"kind": "party"}), {"players": "friends", "game": "team_up"})
-	assert_eq(OnlineScreenScript.picker_choice({"kind": "join", "code": "AB12CD34"}), {})
 	assert_eq(OnlineScreenScript.queued_status_text({"kind": "join", "code": "AB12CD34"}, true), "Joining room AB12CD34...")
 
 
@@ -71,13 +66,11 @@ func test_online_screen_takes_the_queued_action() -> void:
 	AppState.pending_online_action = {"kind": "quick", "count": 2, "team": false, "quick_game": true}
 	var screen := await _open("online")
 	assert_eq(AppState.pending_online_action, {}, "the action is taken once")
-	assert_eq(OnlineService.picked_players, "2", "picker shows 2 players")
 	assert_eq(OnlineService.picked_game, "quick", "picker shows Quick")
 	assert_eq(screen.get("_queued_action"), {"kind": "quick", "count": 2, "team": false, "quick_game": true}, "waits for the connection")
 	screen.call("handle_back")
 	assert_eq(screen.get("_queued_action"), {}, "leaving drops it")
 	await _close(screen)
-	OnlineService.picked_players = "4"
 	OnlineService.picked_game = "classic"
 
 

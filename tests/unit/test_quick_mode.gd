@@ -9,17 +9,9 @@ const GameScreenScript := preload("res://scripts/ui/screens/game_screen.gd")
 const OnlineServiceScript := preload("res://scripts/net/online_service.gd")
 
 
-func test_quick_can_be_picked_with_2_3_or_4_random_players() -> void:
-	for players_id in ["2", "3", "4"]:
-		assert_true("quick" in OnlineScreenScript.games_for_players(players_id), "Quick with %s players" % players_id)
-		assert_eq(OnlineScreenScript.game_unavailable_text(players_id, "quick"), "")
-	assert_false("quick" in OnlineScreenScript.games_for_players("friends"), "a friend's team plays Team Up")
-
-
 func test_next_and_rooms_ask_the_server_for_quick_mode() -> void:
 	assert_eq(OnlineScreenScript.next_action("3", "quick"), {"kind": "quick", "count": 3, "team": false, "quick_game": true})
 	assert_eq(OnlineScreenScript.next_action("4", "quick"), {"kind": "quick", "count": 4, "team": false, "quick_game": true})
-	assert_eq(OnlineScreenScript.room_choice("2", "quick"), {"count": 2, "team": false, "quick_game": true})
 	assert_eq(OnlineScreenScript.next_action("2", "classic"), {"kind": "quick", "count": 2, "team": false}, "Classic sends no Quick flag")
 
 
@@ -27,32 +19,6 @@ func test_messages_never_mix_quick_mode_and_team_up() -> void:
 	assert_eq(OnlineServiceScript._room_request("QUICK_MATCH", 2, false, true), {"type": "QUICK_MATCH", "player_count": 2, "team": false, "quick_game": true})
 	assert_eq(OnlineServiceScript._room_request("CREATE_ROOM", 4, false, false), {"type": "CREATE_ROOM", "player_count": 4, "team": false})
 	assert_eq(OnlineServiceScript._room_request("QUICK_MATCH", 4, true, true), {"type": "QUICK_MATCH", "player_count": 4, "team": true})
-
-
-func test_quick_button_shows_its_live_count() -> void:
-	var scene: PackedScene = load(SceneRouterScript.SCREENS["online"])
-	var screen := scene.instantiate()
-	tree.root.add_child(screen)
-	await tree.process_frame
-	var games: Dictionary = screen.get("_game_buttons")
-	var counts: Dictionary = screen.get("_game_counts")
-	assert_true(games.has("quick"), "QUICK sits beside CLASSIC and TEAM UP")
-	assert_false((games["quick"] as Button).disabled)
-	OnlineService.mode_counts = {"classic": 3, "team_up": 0, "quick": 5}
-	screen.call("_on_presence", 8, [])
-	assert_eq((counts["quick"] as Label).text, "Players: 5")
-	(games["quick"] as Button).pressed.emit()
-	assert_eq(OnlineService.picked_game, "quick")
-	(screen.get("_player_tiles")["2"] as Button).pressed.emit()
-	assert_eq(OnlineService.picked_game, "quick", "Quick still fits with 2 players")
-	(screen.get("_player_tiles")["friends"] as Button).pressed.emit()
-	assert_eq(OnlineService.picked_game, "team_up")
-	assert_true((games["quick"] as Button).disabled)
-	screen.queue_free()
-	await tree.process_frame
-	OnlineService.picked_players = "4"
-	OnlineService.picked_game = "classic"
-	OnlineService.mode_counts = {}
 
 
 func test_match_state_counts_only_pawns_in_play() -> void:

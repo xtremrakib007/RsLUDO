@@ -1,5 +1,5 @@
 extends "res://tests/test_case.gd"
-## The online picker: sign-in popup, SELECT PLAYERS, SELECT GAME with live counts, NEXT.
+## The online screen: tiles that find a match in one tap, the search view, rooms and the sign-in popup.
 
 const SceneRouterScript := preload("res://scripts/autoload/scene_router.gd")
 const OnlineScreenScript := preload("res://scripts/ui/screens/online_screen.gd")
@@ -15,36 +15,22 @@ func _open() -> Node:
 func _close(screen: Node) -> void:
 	screen.queue_free()
 	await tree.process_frame
-	OnlineService.picked_players = "4"
 	OnlineService.picked_game = "classic"
 	OnlineService.mode_counts = {}
+	OnlineService.online_players = []
 
 
-func test_games_that_fit_each_players_choice() -> void:
-	assert_eq(OnlineScreenScript.games_for_players("2"), ["classic", "quick"])
-	assert_eq(OnlineScreenScript.games_for_players("3"), ["classic", "quick"])
-	assert_eq(OnlineScreenScript.games_for_players("4"), ["classic", "team_up", "quick"])
-	assert_eq(OnlineScreenScript.games_for_players("friends"), ["team_up"], "a friend's team always plays Team Up")
-	assert_eq(OnlineScreenScript.game_unavailable_text("2", "team_up"), "Team Up needs 4 players.")
-	assert_eq(OnlineScreenScript.game_unavailable_text("friends", "classic"), "With a friend you play Team Up.")
-	assert_eq(OnlineScreenScript.game_unavailable_text("4", "team_up"), "")
-
-
-func test_next_finds_random_players_or_makes_a_team_code() -> void:
+func test_each_tile_finds_its_match() -> void:
 	assert_eq(OnlineScreenScript.next_action("2", "classic"), {"kind": "quick", "count": 2, "team": false})
-	assert_eq(OnlineScreenScript.next_action("4", "classic"), {"kind": "quick", "count": 4, "team": false})
-	assert_eq(OnlineScreenScript.next_action("4", "team_up"), {"kind": "quick", "count": 4, "team": true})
-	assert_eq(OnlineScreenScript.next_action("3", "team_up"), {"kind": "quick", "count": 3, "team": false}, "never Team Up with 3")
-	assert_eq(OnlineScreenScript.next_action("friends", "team_up"), {"kind": "party"})
-	assert_eq(OnlineScreenScript.room_choice("friends", "team_up"), {"count": 4, "team": true})
-	assert_eq(OnlineScreenScript.room_choice("3", "classic"), {"count": 3, "team": false})
+	assert_eq(OnlineScreenScript.next_action("4", "quick"), {"kind": "quick", "count": 4, "team": false, "quick_game": true})
+	assert_eq(OnlineScreenScript.next_action("team_up", "quick"), {"kind": "quick", "count": 4, "team": true}, "Team Up is always Classic with 4")
+	assert_eq(OnlineScreenScript.next_action("friends", "classic"), {"kind": "party"})
 
 
 func test_player_counts_come_from_the_server() -> void:
-	assert_eq(OnlineScreenScript.players_count_text({}, "classic"), "", "no line until the server sends counts")
-	assert_eq(OnlineScreenScript.players_count_text({"classic": 0}, "classic"), "No one playing yet. Be the first!")
-	assert_eq(OnlineScreenScript.players_count_text({"classic": 1280}, "classic"), "Players: 1,280")
-	assert_eq(OnlineScreenScript.players_count_text({"team_up": 7}, "team_up"), "Players: 7")
+	assert_eq(OnlineScreenScript.players_count_text({}, "classic"), "", "nothing until the server sends counts")
+	assert_eq(OnlineScreenScript.players_count_text({"classic": 0}, "classic"), "", "an empty game is not advertised")
+	assert_eq(OnlineScreenScript.players_count_text({"classic": 1280}, "classic"), "1,280 playing now")
 	assert_eq(OnlineScreenScript.group_digits(1234567), "1,234,567")
 	assert_eq(OnlineScreenScript.group_digits(999), "999")
 
@@ -56,24 +42,73 @@ func test_presence_keeps_the_mode_counts() -> void:
 	assert_eq(OnlineService.mode_counts, {}, "an older server sends none")
 
 
-func test_picking_players_limits_the_games() -> void:
+func test_picking_a_game_names_it_on_the_tiles() -> void:
 	var screen := _open()
 	await tree.process_frame
 	var tiles: Dictionary = screen.get("_player_tiles")
-	var games: Dictionary = screen.get("_game_buttons")
-	assert_eq(tiles.size(), 4, "2, 3 and 4 players online, and 2 friends 2 online")
-	assert_eq(OnlineService.picked_players, "4", "4 players online is picked first")
-	assert_true((tiles["4"] as Button).button_pressed)
-	(games["team_up"] as Button).pressed.emit()
-	assert_eq(OnlineService.picked_game, "team_up")
-	(tiles["2"] as Button).pressed.emit()
-	assert_eq(OnlineService.picked_game, "classic", "Team Up is not possible with 2 players")
-	assert_true((games["team_up"] as Button).disabled)
-	assert_false((tiles["4"] as Button).button_pressed, "only one players choice is ticked")
-	(tiles["friends"] as Button).pressed.emit()
-	assert_eq(OnlineService.picked_game, "team_up")
-	assert_true((games["classic"] as Button).disabled)
-	assert_false((games["team_up"] as Button).disabled)
+	assert_eq(tiles.keys(), ["2", "4", "3", "team_up", "friends"])
+	(screen.get("_game_buttons")["quick"] as Button).pressed.emit()
+	assert_eq(OnlineService.picked_game, "quick")
+	assert_eq((tiles["2"].find_child("Subtitle", true, false) as Label).text, "Quick")
+	assert_eq((tiles["team_up"].find_child("Subtitle", true, false) as Label).text, "2 vs 2")
+	await _close(screen)
+
+
+func _room(players: Array, extra: Dictionary = {}) -> Dictionary:
+	var room := {"room_id": "r1", "code": "77BFC75B", "status": "LOBBY", "host_id": "me", "player_count": 2, "quick": false, "players": players}
+	room.merge(extra, true)
+	return room
+
+
+func _seat(id: String, seat: int, ready: bool = true) -> Dictionary:
+	return {"player_id": id, "display_name": id.capitalize(), "seat": seat, "ready": ready, "connected": true}
+
+
+func _shown(screen: Node, text: String) -> bool:
+	return screen.find_children("*", "Button", true, false).any(func(b: Node) -> bool: return (b as Button).text == text and (b as Button).is_visible_in_tree())
+
+
+func test_searching_shows_only_the_search() -> void:
+	var old_id := OnlineService.player_id
+	OnlineService.player_id = "me"
+	var screen := _open()
+	await tree.process_frame
+	screen.call("hide_login")
+	screen.call("_on_message", {"type": "MATCHMAKING_STATUS", "status": "SEARCHING", "room": _room([_seat("me", 0), null], {"quick": true, "bot_fill_ms_left": 18000})})
+	assert_true((screen.get("_search_card") as Control).visible)
+	assert_true(_shown(screen, "CANCEL"))
+	for text in ["START MATCH", "I'M READY", "SHARE INVITE", "COPY", "LEAVE ROOM", "JOIN", "CREATE ROOM"]:
+		assert_false(_shown(screen, text), "%s has no place in a search" % text)
+	assert_eq((screen.get("_search_seats") as Node).get_child_count(), 2, "one picture per seat")
+	screen.call("_on_message", {"type": "LEFT_ROOM"})
+	assert_true((screen.get("_picker") as Control).visible, "cancelling brings the tiles back")
+	assert_eq((screen.get("_status") as Label).text, "Search cancelled.")
+	OnlineService.player_id = old_id
+	await _close(screen)
+
+
+func test_search_countdown() -> void:
+	assert_eq(OnlineScreenScript.search_note(20000, 6100), "Starting with bots in 14 s if nobody joins")
+	assert_eq(OnlineScreenScript.search_note(20000, 20500), "Starting...")
+	assert_eq(OnlineScreenScript.search_note(-1, 5000), "The match starts when everyone is here.", "a server without bots")
+
+
+func test_a_room_offers_only_what_you_can_do_now() -> void:
+	var old_id := OnlineService.player_id
+	OnlineService.player_id = "me"
+	var screen := _open()
+	await tree.process_frame
+	screen.call("hide_login")
+	screen.call("_show_room", _room([_seat("me", 0), null]))
+	assert_true(_shown(screen, "SHARE INVITE") and not _shown(screen, "START MATCH"), "alone: share")
+	screen.call("_show_room", _room([_seat("me", 0), _seat("ana", 2, false)]))
+	assert_false(_shown(screen, "SHARE INVITE"), "full: nothing to share")
+	assert_true((screen.get("_start_button") as Button).disabled, "Ana is not ready yet")
+	screen.call("_show_room", _room([_seat("me", 0), _seat("ana", 2)]))
+	assert_false((screen.get("_start_button") as Button).disabled, "everyone is ready")
+	screen.call("_show_room", _room([_seat("me", 0, false), _seat("ana", 2)], {"host_id": "ana"}))
+	assert_true(_shown(screen, "I'M READY") and not _shown(screen, "START MATCH"), "a guest of the room says they are ready")
+	OnlineService.player_id = old_id
 	await _close(screen)
 
 
@@ -81,21 +116,21 @@ func test_game_buttons_show_live_counts() -> void:
 	var screen := _open()
 	await tree.process_frame
 	var counts: Dictionary = screen.get("_game_counts")
-	assert_false((counts["classic"] as Label).get_parent().visible, "no count line before the server sends counts")
-	OnlineService.mode_counts = {"classic": 12, "team_up": 0}
-	screen.call("_on_presence", 12, [])
-	assert_eq((counts["classic"] as Label).text, "Players: 12")
-	assert_eq((counts["team_up"] as Label).text, "No one playing yet. Be the first!")
-	(screen.get("_player_tiles")["3"] as Button).pressed.emit()
-	assert_eq((counts["team_up"] as Label).text, "Team Up needs 4 players.", "a game you can't pick says why")
+	assert_false((counts["classic"] as Label).visible, "no count line before the server sends counts")
+	OnlineService.mode_counts = {"classic": 12, "quick": 5}
+	screen.call("_on_presence", 17, [])
+	assert_eq((counts["classic"] as Label).text, "12 playing now")
+	assert_eq((counts["quick"] as Label).text, "5 playing now")
+	assert_false((screen.get("_players_card") as Control).visible, "nobody else online: no empty list")
 	await _close(screen)
 
 
-func test_next_needs_a_connection() -> void:
+func test_a_tile_says_when_there_is_no_server() -> void:
 	var screen := _open()
 	await tree.process_frame
-	(screen.get("_next_button") as Button).pressed.emit()
+	(screen.get("_player_tiles")["2"] as Button).pressed.emit()
 	assert_true((screen.get("_status") as Label).text.contains("Not connected"), (screen.get("_status") as Label).text)
+	assert_eq(screen.get("_queued_action"), {})
 	await _close(screen)
 
 

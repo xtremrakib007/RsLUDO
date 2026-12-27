@@ -48,6 +48,9 @@ func _save() -> void:
 	AppState.guest_name = entered
 	AppState.avatar_seat = _avatar_choice.get_selected_id()
 	AppState.save_profile()
+	# Guests play online under this name; accounts have their own.
+	if OnlineService.is_connected_to_server() and not OnlineService.is_signed_in():
+		OnlineService.update_display_name(entered)
 	show_toast("Profile saved on this device.")
 
 func handle_back() -> void:

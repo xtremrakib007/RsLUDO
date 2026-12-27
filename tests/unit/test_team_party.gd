@@ -42,7 +42,7 @@ func test_partner_is_the_party_player_on_your_team() -> void:
 
 func test_party_text_gives_the_code_then_the_partner() -> void:
 	var waiting := _party_room([_player("me", 0), null, null, null])
-	assert_true(OnlineScreenScript.party_text(waiting, "me").contains("AB12CD34"), "the team code to send")
+	assert_true(OnlineScreenScript.party_text(waiting, "me").contains("invite"), "says how to bring a friend in")
 	var ready := _party_room([_player("me", 0), null, _player("ana", 2), null])
 	var text := OnlineScreenScript.party_text(ready, "me")
 	assert_true(text.contains("Ana is your partner"), text)
@@ -60,8 +60,6 @@ func test_online_screen_party_buttons() -> void:
 	tree.root.add_child(screen)
 	await tree.process_frame
 	screen.call("hide_login")
-	(screen.get("_player_tiles")["friends"] as Button).pressed.emit()
-	assert_eq(OnlineService.picked_game, "team_up", "2 FRIENDS, 2 ONLINE plays Team Up")
 	var start: Button = screen.get("_start_button")
 	var ready_button: Button = screen.get("_ready_button")
 	var copy: Button = screen.get("_copy_code_button")
@@ -69,17 +67,18 @@ func test_online_screen_party_buttons() -> void:
 	screen.call("_on_message", {"type": "ROOM_CREATED", "room": _party_room([_player("me", 0), null, null, null])})
 	assert_true((screen.get("_room_card") as Control).visible)
 	assert_false((screen.get("_picker") as Control).visible, "the room card takes the picker's place")
-	assert_eq(start.text, "FIND OPPONENTS")
-	assert_true(start.disabled, "waits for the partner")
+	assert_false(start.visible, "waits for the partner")
 	assert_false(copy.disabled, "the team code can be copied")
+	assert_eq((screen.get("_code_label") as Label).text, "AB12CD34")
 	assert_false(ready_button.visible)
 	assert_eq(leave.text, "LEAVE TEAM")
 	screen.call("_on_message", {"type": "ROOM_SNAPSHOT", "room": _party_room([_player("me", 0), null, _player("ana", 2), null])})
-	assert_false(start.disabled, "both here: find opponents")
+	assert_true(start.visible and not start.disabled, "both here: find opponents")
+	assert_eq(start.text, "FIND OPPONENTS")
 	assert_eq(screen.get("_party"), "ready")
 	screen.call("_on_message", {"type": "MATCHMAKING_STATUS", "status": "SEARCHING", "room": _party_room([_player("me", 0), null, _player("ana", 2), null], true)})
-	assert_eq(start.text, "STOP SEARCH")
-	assert_false(start.disabled)
+	assert_true((screen.get("_search_card") as Control).visible, "searching has its own view")
+	assert_true((screen.get("_search_title") as Label).text.contains("You and Ana"))
 	screen.call("_on_message", {"type": "PARTY_UPDATE", "reason": "PARTNER_LEFT", "room": _party_room([_player("me", 0), null, null, null])})
 	assert_eq(screen.get("_party"), "waiting")
 	assert_true((screen.get("_status") as Label).text.contains("partner left"))
@@ -88,13 +87,12 @@ func test_online_screen_party_buttons() -> void:
 	assert_true((screen.get("_picker") as Control).visible, "the picker comes back after leaving")
 	# A normal friends' room still has the usual buttons.
 	screen.call("_on_message", {"type": "ROOM_SNAPSHOT", "room": {"code": "ABCD1234", "status": "LOBBY", "host_id": "me", "player_count": 2, "players": [_player("me", 0, false), null]}})
-	assert_true(ready_button.visible)
-	assert_eq(start.text, "START MATCH")
+	assert_false(ready_button.visible, "you are ready already")
+	assert_false(start.visible, "nobody to start with yet")
 	assert_eq(leave.text, "LEAVE ROOM")
 	screen.queue_free()
 	await tree.process_frame
 	OnlineService.player_id = old_id
-	OnlineService.picked_players = "4"
 	OnlineService.picked_game = "classic"
 
 
@@ -118,7 +116,7 @@ func test_how_to_play_explains_team_up_with_a_friend() -> void:
 	await tree.process_frame
 	var found := false
 	for label in screen.find_children("*", "Label", true, false):
-		if (label as Label).text.contains("2 FRIENDS, 2 ONLINE"):
+		if (label as Label).text.contains("TEAM UP with a friend"):
 			found = true
 	assert_true(found, "How to Play tells you how to team up with a friend online")
 	screen.queue_free()
