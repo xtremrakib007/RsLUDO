@@ -28,7 +28,7 @@ func build() -> void:
 	var rays := Fx.rays(Color(winner.color().lerp(Palette.GOLD_TOP, 0.55), 0.20))
 	rays.custom_minimum_size = Vector2(520, 300)
 	hero.add_child(rays)
-	var preview := PawnPreview.new(winner.seat)
+	var preview := PawnPreview.new(winner.seat, winner.look)
 	preview.custom_minimum_size = Vector2(220, 240)
 	hero.add_child(preview)
 	Fx.add_sparkles(rays, 12, Palette.GOLD_TOP.lerp(Color.WHITE, 0.4))

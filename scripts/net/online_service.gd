@@ -123,6 +123,7 @@ var _offline_since_ms := -1
 
 
 func _ready() -> void:
+	AppState.token_changed.connect(send_look)
 	_load_profile()
 	AppState.progress_saved.connect(_on_progress_saved)
 	# Signed-in players and players with a match in progress reconnect at launch,
@@ -253,6 +254,7 @@ func _handle(message: Dictionary) -> void:
 			if message.get("rejoin_grace_ms") != null:
 				rejoin_grace_ms = int(message.rejoin_grace_ms)
 			social_providers = message.get("social_sign_in", []) if message.get("social_sign_in") is Array else []
+			send_look()
 			connection_changed.emit(true, "Connected to RsLUDO online.")
 			if is_social_sign_in_pending():
 				_social_next_poll_ms = 0
@@ -271,6 +273,7 @@ func _handle(message: Dictionary) -> void:
 			_set_account(message.get("account"))
 			_save_profile()
 			_finish_social("done")
+			send_look()
 			_start_cloud_sync()
 			request_friends()
 		"SOCIAL_SIGN_IN_URL":
@@ -540,6 +543,10 @@ func delete_account_with_social() -> void:
 	_send({"type": "SOCIAL_SIGN_IN_START", "delete": true})
 func update_display_name(name: String) -> void:
 	_send({"type": "UPDATE_PROFILE", "display_name": name.strip_edges()})
+## Tells the server which token your pawns wear, so other players see it too.
+func send_look() -> void:
+	if is_connected_to_server():
+		_send({"type": "SET_LOOK", "look": AppState.token_look})
 func request_account() -> void: _send({"type": "ACCOUNT"})
 
 ## Starts sign-in with Google (or Facebook, Microsoft, phone, as the server offers)
@@ -854,8 +861,11 @@ func enter_match(room: Dictionary, watch: bool = false) -> bool:
 		var player := config.player_at_seat(seat)
 		if player != null:
 			player.display_name = str(data.get("display_name", "Guest"))
+			player.look = str(data.get("look", "classic"))
 		if str(data.get("player_id", "")) == player_id:
 			local_seat = seat
+			if player != null and not watch:
+				player.look = AppState.token_look
 	if watch:
 		local_seat = -1
 	elif local_seat < 0:

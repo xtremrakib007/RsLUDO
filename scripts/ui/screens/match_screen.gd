@@ -107,6 +107,10 @@ func _setup_match(default_mode_id: String) -> void:
 		_config = MatchConfig.create(default_mode_id, 4)
 		AppState.match_config = _config
 	_mode = ModeRegistry.get_mode(_config.mode_id)
+	# On this phone your own seat wears your token; online the room says who wears what.
+	var you := _config.player_at_seat(_config.owner_seat)
+	if you != null and not _is_online():
+		you.look = AppState.token_look
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
@@ -240,7 +244,7 @@ func _player_panel(seat: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	# The player's own pawn as their picture, standing on a ring of their colour.
-	var avatar := PawnPreview.new(seat)
+	var avatar := PawnPreview.new(seat, player.look)
 	avatar.custom_minimum_size = Vector2(40, 50)
 	avatar.draw.connect(func() -> void:
 		var c := avatar.size * Vector2(0.5, 0.66)

@@ -9,6 +9,8 @@ enum ControlType { LOCAL_HUMAN, COMPUTER, REMOTE }
 var seat: int = 0
 var display_name: String = ""
 var control_type: int = ControlType.LOCAL_HUMAN
+## How this player's pawns look (see Rewards.TOKENS).
+var look: String = "classic"
 
 
 func _init(p_seat: int = 0, p_name: String = "", p_control: int = ControlType.LOCAL_HUMAN) -> void:

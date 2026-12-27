@@ -65,6 +65,7 @@ const ERROR_TEXT = {
   INVALID_CAPACITY: "Pick 4, 8 or 16 players.",
   INVALID_START_TIME: "Pick a sign-up closing time in the future.",
   INVALID_ROUND_TIMES: "Give every round a start time, in order, after sign-ups close.",
+  INVALID_LOOK: "That token is not available.",
   INVALID_PRIZE: "Prizes must be whole numbers of coins.",
   ALREADY_STARTED: "This cup has already started.",
   NOT_ENOUGH_PLAYERS: "A cup needs at least 2 players to start.",
@@ -109,6 +110,9 @@ const DEFAULT_ROLL_MS = 10_000;
 const DEFAULT_MOVE_MS = 15_000;
 /** Rough time (ms) the apps spend animating each event before the next player can act. */
 const ANIMATION_MS = { ROLLED: 1400, NO_MOVES: 700, THREE_SIXES: 900, PAWN_CAPTURED: 4000, PAWN_FINISHED: 400, PLAYER_FINISHED: 1000, PLAYER_FORFEITED: 900 };
+/** Names of pawn looks (scripts/core/rewards.gd TOKENS), and the ones bots wear. */
+const LOOK = /^[a-z_]{1,20}$/;
+const BOT_LOOKS = ["classic", "king", "ninja", "wizard", "hero", "astronaut", "panda", "robot"];
 const ANIMATION_STEP_MS = 160;
 const ANIMATION_MAX_MS = 8000;
 /** How long the apps need to show these events: dice, pawn hops, captures and banners. */
@@ -276,6 +280,7 @@ function createGameServer(options = {}) {
       id: p.id, token_hash: p.token_hash, name: p.name, account_id: p.account_id,
       room_id: p.room_id, seat: p.seat, disconnected_at: p.connected ? clock() : p.disconnected_at,
       ...(p.bot ? { bot: true } : {}),
+      ...(p.look ? { look: p.look } : {}),
       ...((p.blocked_players || []).length ? { blocked_players: p.blocked_players } : {}),
       ...(p.chat_muted_until > clock() ? { chat_muted_until: p.chat_muted_until } : {}),
     }));
@@ -297,6 +302,7 @@ function createGameServer(options = {}) {
       const session = { id: s.id, token: null, token_hash: s.token_hash, name: safeDisplayName(s.name), account_id: s.account_id || null, ws: null, connected: false, room_id: s.room_id || null, seat: s.seat ?? null, disconnected_at: now };
       if (session.account_id && !accounts.get(session.account_id)) session.account_id = null;
       if (Array.isArray(s.blocked_players)) session.blocked_players = s.blocked_players;
+      if (LOOK.test(s.look || "")) session.look = s.look;
       if (s.chat_muted_until) session.chat_muted_until = s.chat_muted_until;
       // Bots never go offline: they come back with their room and keep playing.
       if (s.bot) Object.assign(session, { bot: true, account_id: null, connected: true });
@@ -366,7 +372,7 @@ function createGameServer(options = {}) {
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party, bot: !!(p && p.bot) };
+    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party, bot: !!(p && p.bot), look: (p && p.look) || "classic" };
     // Mid-match: how long a player who lost their connection still has to come back.
     if (room.status === "PLAYING" && !view.connected && !seatOut && m.absent_since != null) {
       view.away_ms_left = Math.max(0, RECONNECT_MS - (clock() - m.absent_since));
@@ -505,7 +511,7 @@ function createGameServer(options = {}) {
     const used = new Set(room.seats.filter(Boolean).map((m) => (players.get(m.id) || {}).name));
     const free = BOT_NAMES.map((n) => n + " (Bot)").filter((n) => !used.has(n));
     const name = free.length ? free[randomInt(free.length)] : "Bot";
-    const session = { id: "bot-" + id(), token: null, token_hash: sha256(crypto.randomBytes(16).toString("hex")), name, account_id: null, ws: null, connected: true, room_id: null, seat: null, disconnected_at: clock(), bot: true };
+    const session = { id: "bot-" + id(), token: null, token_hash: sha256(crypto.randomBytes(16).toString("hex")), name, account_id: null, ws: null, connected: true, room_id: null, seat: null, disconnected_at: clock(), bot: true, look: BOT_LOOKS[randomInt(BOT_LOOKS.length)] };
     players.set(session.id, session);
     return session;
   }
@@ -1166,6 +1172,15 @@ function createGameServer(options = {}) {
       send(ws, { type: "PROFILE_UPDATED", display_name: name, account: accountView(accounts.get(session.account_id)) });
       const room = rooms.get(session.room_id);
       if (room) sendRoom(room); else schedulePresence();
+    },
+    /** How the player's pawns look to everyone. Only a name: the apps draw the ones they know. */
+    SET_LOOK(ws, session, msg) {
+      const look = String(msg.look || "");
+      if (!LOOK.test(look)) throw Error("INVALID_LOOK");
+      if ((session.look || "classic") === look) return;
+      session.look = look;
+      const room = rooms.get(session.room_id);
+      if (room) sendRoom(room);
     },
     CLOUD_LOAD(ws, session) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");

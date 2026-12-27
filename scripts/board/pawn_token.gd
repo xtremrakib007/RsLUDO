@@ -16,6 +16,11 @@ var seat: int = 0:
 	set(value):
 		seat = value
 		queue_redraw()
+## The token the player wears (Rewards.TOKENS id). Unknown ids look like Classic.
+var look: String = "classic":
+	set(value):
+		look = value
+		queue_redraw()
 ## Roughly half a board square. The figure is about 2 x radius tall.
 var radius: float = 20.0:
 	set(value):
@@ -209,6 +214,8 @@ func _draw() -> void:
 
 	var body_xf := _body_transform()
 	draw_set_transform_matrix(body_xf)
+	if look == "hero":
+		_draw_cape(r)
 
 	# Back arm, back leg, then front leg (so the front leg overlaps).
 	_draw_arm(_shoulder(false), _back_arm_angle(), shirt_dark, skin_dark, false)
@@ -232,7 +239,15 @@ func _draw() -> void:
 
 	# Neck and head.
 	draw_rect(Rect2(Vector2(-r * 0.08, -r * 1.3), Vector2(r * 0.16, r * 0.14)), skin_dark)
-	_draw_head(Vector2(0, -r * 1.62), r * 0.4, skin, skin_dark, outline, line_width)
+	var head_at := Vector2(0, -r * 1.62)
+	match look:
+		"robot":
+			_draw_robot_head(head_at, r * 0.4, line_width)
+		"panda":
+			_draw_panda_head(head_at, r * 0.4, line_width)
+		_:
+			_draw_head(head_at, r * 0.4, skin, skin_dark, outline, line_width)
+			_draw_headwear(head_at, r * 0.4, skin, line_width)
 
 	# Front arm, with the prop in its hand during a capture.
 	_draw_arm(_shoulder(true), _front_arm_angle(), shirt, skin, true)
@@ -249,6 +264,120 @@ func _draw() -> void:
 			var p := head + Vector2(cos(a) * r * 0.5, -r * 0.5 + sin(a) * r * 0.14)
 			_draw_star(p, r * 0.13, Palette.ACCENT)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# --- Tokens (Rewards.TOKENS) ------------------------------------------------
+
+## What the King, Ninja, Wizard, Hero and Astronaut wear over the everyday head.
+func _draw_headwear(c: Vector2, h: float, skin: Color, line_width: float) -> void:
+	var team := Palette.seat_color(seat)
+	match look:
+		"king":
+			var gold := Color("ffcf3f")
+			var crown := PackedVector2Array([
+				c + Vector2(-h * 0.95, -h * 0.45), c + Vector2(-h * 1.1, -h * 1.5), c + Vector2(-h * 0.5, -h * 1.05),
+				c + Vector2(0, -h * 1.75), c + Vector2(h * 0.5, -h * 1.05), c + Vector2(h * 1.1, -h * 1.5), c + Vector2(h * 0.95, -h * 0.45)])
+			draw_colored_polygon(crown, gold)
+			crown.append(crown[0])
+			draw_polyline(crown, Color("9a5f0a"), line_width, true)
+			for tip in [Vector2(-1.1, -1.5), Vector2(0, -1.75), Vector2(1.1, -1.5)]:
+				draw_circle(c + tip * h, h * 0.15, Color("fff3c4"))
+			draw_circle(c + Vector2(0, -h * 0.8), h * 0.17, team.lightened(0.15))
+			draw_circle(c + Vector2(-h * 0.55, -h * 0.72), h * 0.1, Color("e0435a"))
+			draw_circle(c + Vector2(h * 0.55, -h * 0.72), h * 0.1, Color("2e86de"))
+		"ninja":
+			var cloth := Color("23263a")
+			# Hood, with a slit left open for the eyes.
+			draw_circle(c, h * 1.12, cloth)
+			draw_colored_polygon(_ellipse(c + Vector2(h * 0.28, h * 0.02), h * 0.76, h * 0.3), skin)
+			_draw_token_eyes(c + Vector2(h * 0.05, h * 0.03), c + Vector2(h * 0.55, h * 0.03), h, Palette.TEXT_DARK, line_width, true)
+			# Headband in the seat's colour, its tails flying behind.
+			draw_arc(c, h * 1.02, PI * 1.1, PI * 1.9, 16, team, h * 0.3, true)
+			var knot := c + Vector2(-h * 1.0, -h * 0.35)
+			for tail in [Vector2(-0.85, -0.25), Vector2(-0.8, 0.35)]:
+				draw_line(knot, knot + tail * h, team.darkened(0.15), h * 0.2, true)
+		"wizard":
+			var cloth := Color("5a3fc0")
+			var hat := PackedVector2Array([c + Vector2(-h * 0.95, -h * 0.55), c + Vector2(-h * 0.35, -h * 1.5), c + Vector2(-h * 0.5, -h * 2.3), c + Vector2(h * 0.35, -h * 1.6), c + Vector2(h * 0.95, -h * 0.55)])
+			draw_colored_polygon(hat, cloth)
+			draw_polyline(hat, cloth.darkened(0.4), line_width, true)
+			draw_line(c + Vector2(-h * 0.88, -h * 0.72), c + Vector2(h * 0.88, -h * 0.72), team, h * 0.26, true)
+			draw_colored_polygon(_ellipse(c + Vector2(0, -h * 0.52), h * 1.45, h * 0.24), cloth.darkened(0.15))
+			_draw_star(c + Vector2(h * 0.05, -h * 1.28), h * 0.26, Color("ffdc5a"))
+			# A short white beard.
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-h * 0.35, h * 0.62), c + Vector2(h * 0.85, h * 0.55), c + Vector2(h * 0.35, h * 1.45)]), Color("f2f4fb"))
+		"hero":
+			# Eye mask in a dark shade of the seat's colour.
+			var mask := team.darkened(0.45)
+			draw_colored_polygon(_ellipse(c + Vector2(h * 0.26, h * 0.03), h * 0.78, h * 0.32), mask)
+			draw_line(c + Vector2(-h * 0.95, -h * 0.05), c + Vector2(-h * 0.3, 0), mask, h * 0.2, true)
+			_draw_token_eyes(c + Vector2(h * 0.02, h * 0.03), c + Vector2(h * 0.52, h * 0.03), h, Palette.TEXT_DARK, line_width, true)
+		"astronaut":
+			var white := Color("f1f4fb")
+			draw_circle(c, h * 1.4, Color(0.62, 0.86, 1.0, 0.24))
+			draw_arc(c, h * 1.4, 0.0, TAU, 40, white, h * 0.24, true)
+			draw_arc(c, h * 1.53, 0.0, TAU, 40, Color("7d88a6"), line_width, true)
+			draw_arc(c, h * 1.1, PI * 1.55, PI * 1.85, 10, Color(1, 1, 1, 0.75), h * 0.12, true)
+			draw_line(c + Vector2(-h * 0.8, h * 1.36), c + Vector2(h * 0.8, h * 1.36), team, h * 0.24, true)
+			draw_line(c + Vector2(-h * 0.7, -h * 1.3), c + Vector2(-h * 0.95, -h * 1.85), Color("7d88a6"), line_width * 1.3, true)
+			draw_circle(c + Vector2(-h * 0.95, -h * 1.9), h * 0.16, Color("ff5a5a"))
+
+
+## The Hero's cape, behind the body. It streams out behind while walking.
+func _draw_cape(r: float) -> void:
+	var team := Palette.seat_color(seat)
+	var flow := r * (0.55 if _walking() else 0.18)
+	var cape := PackedVector2Array([Vector2(-r * 0.2, -r * 1.2), Vector2(r * 0.2, -r * 1.2), Vector2(r * 0.42, -r * 0.3), Vector2(-r * 0.6 - flow, -r * 0.12), Vector2(-r * 0.45, -r * 0.8)])
+	draw_colored_polygon(cape, team.lerp(Color("ffcf3f"), 0.75))
+	cape.append(cape[0])
+	draw_polyline(cape, team.darkened(0.5), maxf(1.0, r * 0.05), true)
+
+
+func _draw_robot_head(c: Vector2, h: float, line_width: float) -> void:
+	var metal := Color("b9c4d8")
+	var team := Palette.seat_color(seat)
+	draw_line(c + Vector2(0, -h * 0.9), c + Vector2(0, -h * 1.5), Color("6d7890"), h * 0.14, true)
+	draw_circle(c + Vector2(0, -h * 1.6), h * 0.22, team.lightened(0.15))
+	for side in [-1.0, 1.0]:
+		draw_rect(Rect2(c + Vector2(side * h * 1.08 - h * 0.14, -h * 0.25), Vector2(h * 0.28, h * 0.6)), Color("6d7890"))
+	var box := Rect2(c + Vector2(-h, -h * 0.95), Vector2(h * 2.0, h * 1.85))
+	draw_style_box(UIKit.flat_style(metal, maxi(1, int(h * 0.32)), Color("56617a"), maxi(1, int(line_width))), box)
+	draw_line(c + Vector2(-h * 0.7, -h * 0.7), c + Vector2(h * 0.7, -h * 0.7), team, h * 0.18, true)
+	draw_style_box(UIKit.flat_style(Color("1b2340"), maxi(1, int(h * 0.2)), Color.TRANSPARENT, 0), Rect2(c + Vector2(-h * 0.62, -h * 0.42), Vector2(h * 1.46, h * 0.62)))
+	_draw_token_eyes(c + Vector2(-h * 0.18, -h * 0.1), c + Vector2(h * 0.48, -h * 0.1), h, Color("5ff0ff"), line_width, false)
+	for i in 4:
+		draw_line(c + Vector2(-h * 0.3 + i * h * 0.28, h * 0.42), c + Vector2(-h * 0.3 + i * h * 0.28, h * 0.68), Color("56617a"), line_width, true)
+
+
+func _draw_panda_head(c: Vector2, h: float, line_width: float) -> void:
+	var black := Color("23242e")
+	draw_circle(c + Vector2(-h * 0.75, -h * 0.85), h * 0.42, black)
+	draw_circle(c + Vector2(h * 0.75, -h * 0.85), h * 0.42, black)
+	draw_circle(c, h * 1.1, Color("f7f7fb"))
+	draw_arc(c, h * 1.1, 0.0, TAU, 32, Color("8b8fa3"), line_width, true)
+	# Dark eye patches, a nose and a smile, looking the way the pawn faces.
+	draw_colored_polygon(_ellipse(c + Vector2(-h * 0.18, h * 0.02), h * 0.27, h * 0.33), black)
+	draw_colored_polygon(_ellipse(c + Vector2(h * 0.58, h * 0.02), h * 0.27, h * 0.33), black)
+	_draw_token_eyes(c + Vector2(-h * 0.14, 0), c + Vector2(h * 0.54, 0), h, Palette.TEXT_DARK, line_width, true)
+	draw_colored_polygon(_ellipse(c + Vector2(h * 0.24, h * 0.36), h * 0.16, h * 0.11), black)
+	draw_arc(c + Vector2(h * 0.24, h * 0.5), h * 0.2, 0.25, PI - 0.25, 8, black, line_width, true)
+
+
+## Eyes for tokens with their own face: open, blinking, laughing or knocked out.
+func _draw_token_eyes(a: Vector2, b: Vector2, h: float, color: Color, line_width: float, whites: bool) -> void:
+	var pen := maxf(line_width, h * 0.1)
+	for e in [a, b]:
+		if knocked_out or dizzy:
+			var x_color := Color.WHITE if look == "panda" else color
+			draw_line(e + Vector2(-1, -1) * h * 0.13, e + Vector2(1, 1) * h * 0.13, x_color, pen, true)
+			draw_line(e + Vector2(-1, 1) * h * 0.13, e + Vector2(1, -1) * h * 0.13, x_color, pen, true)
+		elif face in [Face.LAUGH, Face.SNEEZE, Face.INHALE]:
+			draw_arc(e + Vector2(0, h * 0.06), h * 0.14, PI * 1.1, PI * 1.9, 8, Color.WHITE if look == "panda" else color, pen, true)
+		elif whites:
+			draw_circle(e, h * 0.17, Color.WHITE)
+			draw_circle(e + Vector2(h * 0.05, -h * 0.08 if face == Face.WORRIED else h * 0.02), h * 0.1, color)
+		else:
+			draw_circle(e, h * (0.21 if face == Face.WORRIED else 0.16), color)
 
 
 func _draw_leg(side: float, r: float) -> void:

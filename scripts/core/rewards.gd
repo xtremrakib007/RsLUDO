@@ -40,6 +40,19 @@ const DICE_STYLES := [
 	{"id": "midnight", "title": "Midnight", "price": 1500, "body": "1d2140", "pip": "ffd65a"},
 ]
 
+## How your pawns look, bought with coins. PawnToken draws each one; the shirt always
+## keeps the seat's colour, so every pawn can still be told apart. Looks only.
+const TOKENS := [
+	{"id": "classic", "title": "Classic", "price": 0},
+	{"id": "king", "title": "King", "price": 500},
+	{"id": "ninja", "title": "Ninja", "price": 800},
+	{"id": "wizard", "title": "Wizard", "price": 800},
+	{"id": "hero", "title": "Hero", "price": 1000},
+	{"id": "astronaut", "title": "Astronaut", "price": 1200},
+	{"id": "panda", "title": "Panda", "price": 1500},
+	{"id": "robot", "title": "Robot", "price": 2000},
+]
+
 ## One challenge runs each week (Monday to Sunday), in this order.
 const EVENTS := [
 	{"id": "classic_week", "title": "Classic Week", "text": "Win 3 Classic Ludo matches", "stat": "wins_classic", "target": 3, "coins": 300},
@@ -93,6 +106,14 @@ static func match_stats(mode_id: String, team_mode: bool, online: bool, won: boo
 		if online:
 			keys.append("wins_online")
 	return keys
+
+
+## The token with this id, or Classic for one this version does not know.
+static func token(token_id: String) -> Dictionary:
+	for entry in TOKENS:
+		if entry.id == token_id:
+			return entry
+	return TOKENS[0]
 
 
 static func dice_style(style_id: String) -> Dictionary:

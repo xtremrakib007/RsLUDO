@@ -4,6 +4,8 @@ extends Node
 ## A saved game or the stats changed: "match" or "profile". OnlineService copies
 ## them to the signed-in account on the server.
 signal progress_saved(slot: String)
+## You picked another token for your pawns.
+signal token_changed
 
 const PROFILE_PATH := "user://profile.cfg"
 const SAVED_MATCH_PATH := "user://saved_match.json"
@@ -56,6 +58,9 @@ var daily_streak: int = 0
 var claimed_achievements: Array = []
 var owned_dice: Array = ["classic"]
 var dice_style: String = "classic"
+## Tokens you own and the one your pawns wear (see Rewards.TOKENS).
+var owned_tokens: Array = ["classic"]
+var token_look: String = "classic"
 var event_week: int = -1
 var event_progress: int = 0
 var event_claimed: bool = false
@@ -337,6 +342,22 @@ func buy_dice(style_id: String) -> bool:
 	return true
 
 
+## Wears a token, buying it first when you do not own it yet. False when it cannot.
+func use_token(token_id: String) -> bool:
+	var entry := Rewards.token(token_id)
+	if entry.id != token_id:
+		return false
+	if not (token_id in owned_tokens):
+		if coins < int(entry.price):
+			return false
+		coins -= int(entry.price)
+		owned_tokens.append(token_id)
+	token_look = token_id
+	_save_profile()
+	token_changed.emit()
+	return true
+
+
 func dice_colors() -> Array[Color]:
 	var style := Rewards.dice_style(dice_style)
 	return [Color(str(style.body)), Color(str(style.pip))] as Array[Color]
@@ -400,6 +421,7 @@ func _rewards_data() -> Dictionary:
 	return {
 		"coins": coins, "stats": stats.duplicate(), "daily_last_day": daily_last_day, "daily_streak": daily_streak,
 		"claimed_achievements": claimed_achievements.duplicate(), "owned_dice": owned_dice.duplicate(), "dice_style": dice_style,
+		"owned_tokens": owned_tokens.duplicate(), "token_look": token_look,
 		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed,
 	}
 
@@ -419,6 +441,14 @@ func _apply_rewards_data(data: Dictionary) -> void:
 	dice_style = str(data.get("dice_style", "classic"))
 	if not (dice_style in owned_dice):
 		dice_style = "classic"
+	# Older versions of the app save no tokens: keep the ones on this device then.
+	if data.has("owned_tokens"):
+		owned_tokens = _strings(data.owned_tokens)
+		token_look = str(data.get("token_look", "classic"))
+	if not ("classic" in owned_tokens):
+		owned_tokens.push_front("classic")
+	if not (token_look in owned_tokens):
+		token_look = "classic"
 	event_week = int(data.get("event_week", -1))
 	event_progress = maxi(0, int(data.get("event_progress", 0)))
 	event_claimed = bool(data.get("event_claimed", false))

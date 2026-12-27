@@ -19,6 +19,7 @@ func build() -> void:
 
 	content.add_child(_corner_row(0, 1))
 	board = SnlBoardView.new()
+	board.looks = _config.looks()
 	board.setup(snl_match.board, _config.seats())
 	content.add_child(board)
 	content.add_child(_corner_row(3, 2))

@@ -290,7 +290,7 @@ static func play_tile(node_name: String, title_text: String, subtitle: String, t
 
 ## A player's place while a room fills up: their pawn in a gold ring with the name under it,
 ## or a breathing "?" for a free seat. `mark` is a short line such as "READY".
-static func seat_spot(seat: int, name_text: String, mark: String = "", mark_color: Color = Palette.TEXT_MUTED) -> Control:
+static func seat_spot(seat: int, name_text: String, mark: String = "", mark_color: Color = Palette.TEXT_MUTED, look: String = "classic") -> Control:
 	var free_seat := name_text.is_empty()
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -316,7 +316,7 @@ static func seat_spot(seat: int, name_text: String, mark: String = "", mark_colo
 		ring.add_child(mystery)
 		(func() -> void: Fx.breathe(ring, 1.08, 1.8)).call_deferred()
 	else:
-		var pawn := PawnPreview.new(seat)
+		var pawn := PawnPreview.new(seat, look)
 		pawn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		pawn.offset_top = 8
 		ring.add_child(pawn)
