@@ -491,6 +491,10 @@ func display_name() -> String:
 
 func register_account(email: String, password: String, name: String) -> void:
 	_send({"type": "REGISTER", "email": email.strip_edges(), "password": password, "display_name": name.strip_edges()})
+## Email and password in one step: signs in, or creates the account when the email is
+## new (the new account keeps the player's current name).
+func continue_with_email(email: String, password: String) -> void:
+	_send({"type": "EMAIL_CONTINUE", "email": email.strip_edges(), "password": password, "display_name": _display_name})
 func sign_in(email: String, password: String) -> void:
 	_send({"type": "LOGIN", "email": email.strip_edges(), "password": password})
 func sign_out() -> void:
@@ -505,6 +509,8 @@ func request_account() -> void: _send({"type": "ACCOUNT"})
 ## through Firebase, or links it to the signed-in account. The server replies with
 ## the URL of its sign-in page, which opens in the system browser.
 func social_sign_in(link: bool = false) -> void:
+	if OS.has_feature("web"):
+		SignInWindow.prepare_web()
 	_send({"type": "SOCIAL_SIGN_IN_START", "link": link})
 func unlink_social() -> void: _send({"type": "UNLINK_SOCIAL"})
 func cancel_social_sign_in() -> void:
@@ -513,10 +519,22 @@ func is_social_sign_in_pending() -> bool:
 	return not social_state.is_empty()
 func has_social_sign_in() -> bool:
 	return not social_providers.is_empty()
-## Opens (or re-opens) the sign-in page. On the web this must follow a tap to avoid pop-up blocking.
+## Opens (or re-opens) the sign-in page as a pop-up over the game: a small window on
+## the web (it closes itself when sign-in ends), a Chrome Custom Tab on Android (the page
+## hands the player back to the app with rsludo://signin), else the browser.
 func open_sign_in_page() -> void:
-	if not social_url.is_empty():
-		OS.shell_open(social_url)
+	if social_url.is_empty():
+		return
+	if OS.has_feature("web"):
+		if not SignInWindow.open_web(social_url):
+			OS.shell_open(social_url)
+		return
+	if OS.get_name() == "Android":
+		var url := SignInWindow.with_app_return(social_url)
+		if not SignInWindow.open_android(url):
+			OS.shell_open(url)
+		return
+	OS.shell_open(social_url)
 func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
 ## scope: "all" for everyone, "friends" for you and the players you have played online with.
 func request_leaderboard(scope: String = "all") -> void: _send({"type": "LEADERBOARD", "scope": scope})

@@ -15,6 +15,8 @@ const DEFAULT_BASE_URL := "https://xtremrakib007.github.io/RsLUDO/"
 ## The app's own link: rsludo://join/<code>.
 const APP_SCHEME := "rsludo"
 const APP_HOST := "join"
+## rsludo://signin brings the app back after signing in (see SignInWindow).
+const SIGN_IN_HOST := "signin"
 const QUERY_KEY := "join"
 ## Android Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY: reopened from Recents, so the
 ## link was already used.
@@ -102,7 +104,7 @@ static func whatsapp_url(text: String) -> String:
 	return "https://wa.me/?text=" + text.uri_encode()
 
 
-## The intent filter that lets the Android app open rsludo://join/<code> links.
+## The intent filter that lets the Android app open rsludo://join/<code> and rsludo://signin links.
 static func android_intent_filter() -> String:
 	return "\n".join([
 		"            <intent-filter>",
@@ -110,6 +112,8 @@ static func android_intent_filter() -> String:
 		"                <category android:name=\"android.intent.category.DEFAULT\" />",
 		"                <category android:name=\"android.intent.category.BROWSABLE\" />",
 		"                <data android:scheme=\"%s\" android:host=\"%s\" />" % [APP_SCHEME, APP_HOST],
+		# rsludo://signin: the sign-in page hands the player back to the app.
+		"                <data android:scheme=\"%s\" android:host=\"%s\" />" % [APP_SCHEME, SIGN_IN_HOST],
 		"            </intent-filter>",
 	])
 

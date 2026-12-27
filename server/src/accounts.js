@@ -99,6 +99,19 @@ class AccountService {
     return account;
   }
 
+  /**
+   * One step for email players: signs in when the email has an account, otherwise
+   * creates one. Returns { account, created }.
+   */
+  async continueWithEmail(emailInput, password, displayName) {
+    const email = normalizeEmail(emailInput);
+    validateEmail(email);
+    const existing = this.findByEmail(email);
+    if (existing && !existing.password_hash) throw Error("EMAIL_USES_SOCIAL");
+    if (existing) return { account: await this.login(email, password), created: false };
+    return { account: await this.register(email, password, displayName), created: true };
+  }
+
   findByFirebase(uid) { return this.accounts.find((a) => a.firebase_uid === uid) || null; }
 
   /**
