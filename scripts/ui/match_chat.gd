@@ -6,7 +6,7 @@ extends Control
 ## overlay on top of the board. Messages, reactions and voice all go through the
 ## game server to the other players in the same room (server/src/chat.js).
 ## Players can mute anyone: that hides their messages and reactions and silences
-## their voice on this device.
+## their voice on this device. Tapping a player's name offers friends, block and report.
 
 const MAX_TEXT := 120
 const MAX_LOG := 60
@@ -57,6 +57,9 @@ func _init() -> void:
 	voice = VoiceChat.new()
 	voice.name = "Voice"
 	voice.send_request = _send
+	# Muted players stay muted when the board is opened again.
+	for id in OnlineService.muted_players:
+		voice.set_muted(id, true)
 	add_child(voice)
 
 
@@ -67,6 +70,7 @@ func _ready() -> void:
 	voice.speaking_changed.connect(_on_speaking_changed)
 	OnlineService.message_received.connect(_on_message)
 	OnlineService.connection_changed.connect(_on_connection_changed)
+	OnlineService.friends_changed.connect(_refresh_players)
 	_request_history()
 	_refresh_buttons()
 
@@ -305,7 +309,7 @@ func _build_panel() -> void:
 	input_row.add_child(send)
 	box.add_child(input_row)
 
-	box.add_child(UIKit.label("Players (tap to mute or unmute)", 15, Palette.TEXT_MUTED))
+	box.add_child(UIKit.label("Players (tap a name to add, block or report)", 15, Palette.TEXT_MUTED))
 	_players_box = VBoxContainer.new()
 	_players_box.add_theme_constant_override("separation", 4)
 	box.add_child(_players_box)
@@ -361,8 +365,14 @@ func handles_error(message: Dictionary) -> bool:
 		_probe_pending = false
 		_set_unavailable()
 		return true
+	if request in BaseScreen.FRIEND_REQUESTS:
+		return true # The screen shows it as a short note.
 	if not request in REQUESTS:
 		return false
+	if reason == "CHAT_MUTED":
+		voice.set_mic(false)
+		_toast(OnlineService.error_text(message))
+		return true
 	if request != "VOICE_DATA" and reason in ["CHAT_TOO_FAST", "RATE_LIMITED"]:
 		_toast(OnlineService.error_text(message))
 	return true
@@ -410,6 +420,8 @@ func _on_message(message: Dictionary) -> void:
 			_refresh_players()
 		"VOICE_DATA":
 			voice.receive(message)
+		"CHAT_MUTED":
+			voice.set_mic(false)
 		"ROOM_SNAPSHOT", "RESYNC":
 			if panel_open:
 				_refresh_players()
@@ -480,7 +492,9 @@ func _refresh_players() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(0, 46)
-		var status := "muted" if is_muted else ("talking" if voice.is_speaking(id) else ("mic on" if bool(_voice_on.get(id, false)) else ""))
+		var is_bot := bool(data.get("bot", false))
+		var is_blocked := OnlineService.is_blocked(data)
+		var status := "blocked" if is_blocked else "muted" if is_muted else ("talking" if voice.is_speaking(id) else ("mic on" if bool(_voice_on.get(id, false)) else ""))
 		b.text = "  %s%s" % [str(data.get("display_name", "Player")), ("  •  " + status) if not status.is_empty() else ""]
 		UIKit.style_button(b, Palette.PANEL if not is_muted else Color("3a2030"), Palette.TEXT if not is_muted else Palette.TEXT_MUTED, 1, 14)
 		b.add_theme_font_size_override("font_size", 17)
@@ -488,14 +502,32 @@ func _refresh_players() -> void:
 		var dot := UIKit.color_dot(Palette.seat_color(clampi(seat, 0, 3)), 12)
 		dot.position = Vector2(8, 17)
 		b.add_child(dot)
-		b.pressed.connect(set_player_muted.bind(id, not is_muted))
-		_players_box.add_child(b)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		row.add_child(b)
+		_players_box.add_child(row)
+		if is_bot:
+			b.disabled = true
+			continue
+		b.pressed.connect(func() -> void:
+			PlayerSheet.open(get_parent(), data, func(value: bool) -> void: set_player_muted(id, value), is_muted))
+		if not is_blocked:
+			var mute := UIKit.button("UNMUTE" if is_muted else "MUTE", UIKit.ButtonKind.SECONDARY, 46)
+			mute.name = "Mute"
+			mute.custom_minimum_size.x = 120
+			mute.pressed.connect(set_player_muted.bind(id, not is_muted))
+			row.add_child(mute)
 	if count == 0:
 		_players_box.add_child(UIKit.label("Nobody else is here yet.", 15, Palette.TEXT_MUTED))
 
 
 func set_player_muted(player_id: String, value: bool) -> void:
 	voice.set_muted(player_id, value)
+	if value:
+		OnlineService.muted_players[player_id] = true
+	else:
+		OnlineService.muted_players.erase(player_id)
 	_refresh_players()
 
 

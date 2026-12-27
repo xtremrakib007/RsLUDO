@@ -11,6 +11,7 @@ const SCREENS := {
 	"tournaments": "res://scenes/screens/tournaments.tscn",
 	"admin": "res://scenes/screens/admin.tscn",
 	"leaderboard": "res://scenes/screens/leaderboard.tscn",
+	"friends": "res://scenes/screens/friends.tscn",
 	"about": "res://scenes/screens/about.tscn",
 	"profile": "res://scenes/screens/profile.tscn",
 	"settings": "res://scenes/screens/settings.tscn",
@@ -85,6 +86,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _send_back() -> void:
 	if _busy:
+		return
+	if PopupCard.close_top():
 		return
 	var screen := get_tree().current_scene
 	if screen != null and screen.has_method("handle_back"):

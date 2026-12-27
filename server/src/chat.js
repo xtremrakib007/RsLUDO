@@ -57,7 +57,9 @@ function cleanText(value) {
 
 /**
  * Adds the social commands to a game server.
- * `hooks`: { rooms, players, findMember, sendTo, send, clock, safeDisplayName }.
+ * `hooks`: { rooms, players, findMember, sendTo, send, clock, blockedBetween, chatMuted }.
+ * Players who blocked one another get nothing from each other; a player the admin muted
+ * can read and listen but not write, react or talk.
  */
 function createMatchChat(hooks) {
   const { rooms, players, findMember, sendTo, send, clock } = hooks;
@@ -94,6 +96,10 @@ function createMatchChat(hooks) {
     }
     return out;
   }
+  /** The players in the room who get what `session` says (blocked players do not). */
+  function listeners(room, session, exceptId = null) {
+    return audience(room, exceptId).filter((p) => p === session || !hooks.blockedBetween(p, session));
+  }
 
   function prune() {
     for (const roomId of history.keys()) if (!rooms.has(roomId)) history.delete(roomId);
@@ -122,6 +128,7 @@ function createMatchChat(hooks) {
   const commands = {
     CHAT_SEND(ws, session, msg) {
       const { room, member } = seated(session);
+      if (hooks.chatMuted(session)) throw Error("CHAT_MUTED");
       if (!allowed(session, "CHAT_SEND")) throw Error("CHAT_TOO_FAST");
       const text = cleanText(msg.text);
       if (!text) return;
@@ -131,18 +138,23 @@ function createMatchChat(hooks) {
       list.push(message);
       if (list.length > HISTORY_LIMIT) list.splice(0, list.length - HISTORY_LIMIT);
       history.set(room.id, list);
-      for (const p of audience(room)) sendTo(p, { type: "CHAT", message });
+      for (const p of listeners(room, session)) sendTo(p, { type: "CHAT", message });
     },
     EMOTE(ws, session, msg) {
       const { room, member } = seated(session);
+      if (hooks.chatMuted(session)) throw Error("CHAT_MUTED");
       const emote = String(msg.emote || "");
       if (!EMOTES.includes(emote)) throw Error("UNKNOWN_EMOTE");
       if (!allowed(session, "EMOTE")) throw Error("CHAT_TOO_FAST");
-      for (const p of audience(room)) sendTo(p, { type: "EMOTE", player_id: session.id, seat: member.seat, emote });
+      for (const p of listeners(room, session)) sendTo(p, { type: "EMOTE", player_id: session.id, seat: member.seat, emote });
     },
     CHAT_HISTORY(ws, session) {
       const { room } = seated(session);
-      send(ws, { type: "CHAT_HISTORY", messages: history.get(room.id) || [], voice: { piece_ms: VOICE_PIECE_MS } });
+      const messages = (history.get(room.id) || []).filter((m) => {
+        const from = players.get(m.player_id);
+        return !from || from === session || !hooks.blockedBetween(from, session);
+      });
+      send(ws, { type: "CHAT_HISTORY", messages, voice: { piece_ms: VOICE_PIECE_MS } });
       send(ws, { type: "VOICE_STATE", players: voicePlayers(room) });
     },
     /** { listening: hear others, mic: send my voice } */
@@ -153,6 +165,7 @@ function createMatchChat(hooks) {
       if (!allowed(session, "VOICE_STATE")) throw Error("CHAT_TOO_FAST");
       prune();
       const states = voice.get(room.id) || new Map();
+      if (msg.mic && hooks.chatMuted(session)) throw Error("CHAT_MUTED");
       const mic = !!msg.mic;
       states.set(session.id, { listening: !!msg.listening || mic, mic });
       voice.set(room.id, states);
@@ -165,13 +178,13 @@ function createMatchChat(hooks) {
       if (!member) return;
       const states = voice.get(room.id);
       const mine = states && states.get(session.id);
-      if (!mine || !mine.mic) return;
+      if (!mine || !mine.mic || hooks.chatMuted(session)) return;
       const data = msg.data;
       if (typeof data !== "string" || data.length === 0 || data.length > MAX_VOICE_FRAME || !/^[A-Za-z0-9+/=]+$/.test(data)) return;
       // Too many frames: drop quietly; an error per frame would flood the player.
       if (!allowed(session, "VOICE_DATA")) return;
       const payload = { type: "VOICE_DATA", player_id: session.id, seat: member.seat, seq: Number(msg.seq) | 0, rate: 16000, data };
-      for (const p of audience(room, session.id)) {
+      for (const p of listeners(room, session, session.id)) {
         const s = states.get(p.id);
         if (s && s.listening) sendTo(p, payload);
       }

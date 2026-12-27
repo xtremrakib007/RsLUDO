@@ -7,6 +7,9 @@ const MAX_CONTENT_WIDTH := 760.0
 const MIN_SIDE_MARGIN := 16
 const MAX_SIDE_MARGIN := 32
 
+## Requests whose errors show as a short note on whatever screen is open.
+const FRIEND_REQUESTS: Array[String] = ["FRIEND_REQUEST", "FRIEND_ACCEPT", "FRIEND_DECLINE", "FRIEND_REMOVE", "BLOCK_PLAYER", "UNBLOCK_PLAYER", "REPORT_PLAYER"]
+
 var content: VBoxContainer
 var _margin: MarginContainer
 var _scroll: ScrollContainer
@@ -65,7 +68,19 @@ func _ready() -> void:
 	OnlineService.message_received.connect(_on_online_notice)
 
 
+## How an invite from another player shows here: "popup", "toast" or "none".
+func _invite_style() -> String:
+	return "popup"
+
+
 func _on_online_notice(message: Dictionary) -> void:
+	if str(message.get("type", "")) == "INVITE" and is_inside_tree():
+		match _invite_style():
+			"popup":
+				InvitePopup.open(self)
+			"toast":
+				show_toast("%s Open Online to join." % InvitePopup.text_for(message))
+		return
 	var text := online_notice_text(message)
 	if not text.is_empty() and is_inside_tree():
 		show_toast(text)
@@ -82,6 +97,24 @@ static func online_notice_text(message: Dictionary) -> String:
 			if bool(message.get("approved", false)):
 				return "You're in %s! Watch Tournaments for your match time." % cup
 			return "The admin declined your request to join %s." % cup
+		"FRIEND_REQUESTED":
+			return "%s wants to be your friend. Open Friends to answer." % str(message.get("display_name", "A player"))
+		"FRIEND_REQUEST_SENT":
+			return "Friend request sent to %s." % str(message.get("display_name", "the player"))
+		"FRIEND_ADDED":
+			return "You and %s are friends now." % str(message.get("display_name", "the player"))
+		"PLAYER_BLOCKED":
+			return "%s is blocked." % str(message.get("display_name", "The player"))
+		"REPORT_SENT":
+			return "Thanks. Your report about %s was sent to the admin." % str(message.get("display_name", "the player"))
+		"REPORT_RECEIVED":
+			return "New report about %s. Open Tournaments, then ADMIN." % str(message.get("display_name", "a player"))
+		"CHAT_MUTED":
+			var days := int(message.get("days", 1))
+			return "The game's admin paused your chat for %d day%s after a report. You can still play." % [days, "" if days == 1 else "s"]
+		"ERROR":
+			if str(message.get("request", "")) in FRIEND_REQUESTS:
+				return OnlineService.error_text(message)
 		"CUP_PRIZES":
 			var won := int(message.get("coins", 0))
 			return ("Cup prize: +%d coins!" % won) if won > 0 else ""
@@ -249,7 +282,10 @@ func show_toast(message: String) -> void:
 	var tween := panel.create_tween()
 	tween.tween_property(panel, "modulate:a", 1.0, 0.18)
 	# Rises into place with a little overshoot.
-	tween.parallel().tween_property(panel, "position:y", panel.position.y, 0.32).from(panel.position.y + 40.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# Offsets, not the position: a long text has not wrapped yet, so its height is not known.
+	for side in ["offset_top", "offset_bottom"]:
+		var rest: float = panel.get(side)
+		tween.parallel().tween_property(panel, side, rest, 0.32).from(rest + 40.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_interval(2.0)
 	tween.tween_property(panel, "modulate:a", 0.0, 0.25)
 	tween.tween_callback(panel.queue_free)

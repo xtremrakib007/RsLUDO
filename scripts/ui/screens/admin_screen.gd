@@ -19,9 +19,10 @@ var messages: CupMessages
 
 
 func build() -> void:
-	add_header("Cup Admin")
+	add_header("Admin")
 	_status = UIKit.label("", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	content.add_child(_status)
+	content.add_child(ReportsPanel.new())
 
 	var form_card := UIKit.card(Palette.PANEL, 20, 16)
 	var form := VBoxContainer.new()

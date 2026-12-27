@@ -149,6 +149,10 @@ func _add_online_buttons() -> void:
 		var lobby := UIKit.button("Online Lobby", UIKit.ButtonKind.SECONDARY)
 		lobby.pressed.connect(_leave_to_online)
 		content.add_child(lobby)
+	# The people you just played with are at the top of "Played with lately" there.
+	var friends := UIKit.button("Add Friends", UIKit.ButtonKind.SECONDARY)
+	friends.pressed.connect(SceneRouter.goto.bind("friends"))
+	content.add_child(friends)
 	var home := UIKit.button("Home", UIKit.ButtonKind.SECONDARY)
 	# Rematch and the lobby keep players together, so only Home may show an ad,
 	# and never after a cup match.
