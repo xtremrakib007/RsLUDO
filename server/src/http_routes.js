@@ -61,7 +61,7 @@ function createRoutes(game, { adminKey = "", signInTemplate, uptimeSeconds = () 
       if (url.pathname === "/auth/start" && req.method === "GET") {
         const state = url.searchParams.get("state") || "";
         if (!STATE_RE.test(state) || !auth.pageAllowed(state)) return html(400, messagePage("Link expired", "This sign-in link has expired. Return to RsLUDO and try again."));
-        return html(200, signInPage(signInTemplate, auth.config(), state));
+        return html(200, signInPage(signInTemplate, auth.config(state), state));
       }
       if ((url.pathname === "/auth/complete" || url.pathname === "/auth/cancel") && req.method === "POST") {
         let body;

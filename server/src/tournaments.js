@@ -179,6 +179,24 @@ function withdraw(t, accountId, now) {
   t.audit.push({ at: now, action: "WITHDREW", account_id: accountId });
 }
 
+/**
+ * Takes a deleted account out of a cup and returns the cleaned cup. Before the start the player
+ * leaves the cup. Afterwards the bracket needs the place, so it stays under a random id and
+ * `name`; nobody can press READY for it, so its opponent wins by walkover.
+ */
+function removeAccount(t, accountId, ghostId, name) {
+  const mine = (row) => row.account_id === accountId;
+  t.requests = (t.requests || []).filter((r) => !mine(r));
+  t.messages = (t.messages || []).filter((m) => !mine(m));
+  if (t.status === "REGISTRATION") t.entrants = t.entrants.filter((e) => !mine(e));
+  for (const e of t.entrants) if (mine(e)) e.display_name = name;
+  for (const round of t.rounds || []) for (const m of round) {
+    if (m.status === "CHECKIN") m.checked_in = m.checked_in.filter((p) => p !== accountId);
+  }
+  // The id is also in the bracket, seeds, points, prizes and audit list.
+  return JSON.parse(JSON.stringify(t).replaceAll(accountId, ghostId));
+}
+
 function cancel(t, reason, by, now) {
   if (t.status === "COMPLETED" || t.status === "CANCELLED") throw Error("TOURNAMENT_CLOSED");
   t.status = "CANCELLED";
@@ -488,7 +506,7 @@ function detail(t, accountId, viewers = new Map()) {
 }
 
 module.exports = {
-  CAPACITIES, POINTS, PRIZE_PLACES, createTournament, upgrade, register, requestJoin, approve, decline, cancelRequest, requestStatus, withdraw, cancel, start, recordResult, pendingMatches,
+  CAPACITIES, POINTS, PRIZE_PLACES, createTournament, upgrade, register, requestJoin, approve, decline, cancelRequest, requestStatus, withdraw, removeAccount, cancel, start, recordResult, pendingMatches,
   roundTime, openDue, openMatchFor, checkIn, bothCheckedIn, expiredCheckins, resolveNoShow,
   isEntrant, isActiveFor, isBusyFor, nextMatchFor, computePoints, computePrizes, summary, detail, nameOf,
 };

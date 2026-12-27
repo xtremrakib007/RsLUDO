@@ -48,6 +48,10 @@ The installed app keeps the game files, so offline matches start without a conne
 
 A game drawn on a canvas is blank to search engines, so `tools/add_site_pages.py` runs after the web export and adds a title, description, share picture and structured data to the game's page, plus the plain pages in `web/` (Ludo rules, Snakes & Ladders) and `sitemap.xml`. Edit the words in `web/index_extra.json` and `web/*/index.html`; keep them true to the rules in the game.
 
+## Accounts, deletion and privacy
+
+Players delete their account under **Profile > Delete account** (`DELETE_ACCOUNT` in `server/README.md`). The privacy policy and the "delete your account" page Google Play asks for are in `web/privacy/` and `web/delete-account/`. To publish them, fill in `web/contact.json` (developer name, public contact email, date) and set `rsludo/online/privacy_url` in `project.godot`, which shows the links in the app. Keep the policy true: update it when the game starts to collect, keep or share something new.
+
 ## Invite links
 
 In a private room or a Team Up party that is waiting for a friend, **SHARE INVITE** sends a link like `https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34` (code in `scripts/net/invite_link.gd`):

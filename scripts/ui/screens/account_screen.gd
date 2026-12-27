@@ -22,6 +22,11 @@ var _providers_label: Label
 var _link_social_button: Button
 var _password_title: Label
 var _password_card: Control
+var _delete_open: Button
+var _delete_card: Control
+var _delete_note: Label
+var _delete_password: LineEdit
+var _delete_confirm: Button
 var _busy := false
 
 
@@ -85,6 +90,10 @@ func _build_signed_out() -> Control:
 	card.add_child(box)
 	_signed_out_box.add_child(card)
 	_signed_out_box.add_child(UIKit.label("An account keeps your wins, match history and tournament results across devices, and is needed to enter tournaments. Your guest games so far are added to a new account.", 15, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	if not UIKit.privacy_url().is_empty():
+		var privacy := UIKit.button("Privacy policy", UIKit.ButtonKind.GHOST, 48)
+		privacy.pressed.connect(func() -> void: OS.shell_open(UIKit.privacy_url()))
+		_signed_out_box.add_child(privacy)
 	var guest := UIKit.button("Keep playing as guest", UIKit.ButtonKind.GHOST, 52)
 	guest.pressed.connect(_play_as_guest)
 	_signed_out_box.add_child(guest)
@@ -161,7 +170,64 @@ func _build_signed_in() -> Control:
 	var sign_out := UIKit.button("SIGN OUT", UIKit.ButtonKind.GHOST, 56)
 	sign_out.pressed.connect(_sign_out)
 	_signed_in_box.add_child(sign_out)
+	_signed_in_box.add_child(_build_delete())
 	return _signed_in_box
+
+
+## Deleting the account: a quiet button that opens a card explaining what goes, then confirms.
+func _build_delete() -> Control:
+	var box := VBoxContainer.new()
+	_delete_open = UIKit.button("DELETE ACCOUNT", UIKit.ButtonKind.GHOST, 52)
+	_delete_open.name = "DeleteAccount"
+	_delete_open.pressed.connect(_show_delete.bind(true))
+	box.add_child(_delete_open)
+	_delete_card = UIKit.card(Color("4a1f33"), 18, 14)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 10)
+	inner.add_child(UIKit.title("Delete your account?", 22))
+	inner.add_child(UIKit.label("This cannot be undone. Your email, sign-in, online stats, coins won online, cup entries and messages, and your saved game on our server are deleted. Other players keep their matches with you, shown as \"Deleted player\". Progress saved on this device stays on it.", 16, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true))
+	_delete_note = UIKit.label("", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
+	inner.add_child(_delete_note)
+	_delete_password = _edit("Your password", true)
+	inner.add_child(_delete_password)
+	_delete_confirm = UIKit.button("DELETE FOREVER", UIKit.ButtonKind.SECONDARY, 56)
+	UIKit.style_button(_delete_confirm, Color("c8323f"), Color.WHITE, 2, 22, Color("ff9b9b"))
+	_delete_confirm.pressed.connect(_delete_account)
+	inner.add_child(_delete_confirm)
+	var keep := UIKit.button("KEEP MY ACCOUNT", UIKit.ButtonKind.GHOST, 52)
+	keep.pressed.connect(_show_delete.bind(false))
+	inner.add_child(keep)
+	_delete_card.add_child(inner)
+	_delete_card.visible = false
+	box.add_child(_delete_card)
+	return box
+
+
+func _show_delete(open: bool) -> void:
+	_delete_password.text = ""
+	_delete_open.visible = not open
+	_delete_card.visible = open
+	var providers: Dictionary = OnlineService.account.get("providers", {})
+	var linked := bool(providers.get("linked", false)) and OnlineService.has_social_sign_in()
+	var social: Array = providers.get("social", []) if providers.get("social") is Array else []
+	_delete_password.visible = not linked
+	_delete_note.text = ("To confirm, sign in with %s once more on the next page." % providers_phrase(social)) if linked else "To confirm, enter your password."
+	_delete_confirm.text = "CONTINUE TO DELETE" if linked else "DELETE FOREVER"
+	_delete_confirm.set_meta("social", linked)
+
+
+func _delete_account() -> void:
+	if not _require_connection():
+		return
+	if bool(_delete_confirm.get_meta("social", false)):
+		_status.text = "Opening sign-in..."
+		OnlineService.delete_account_with_social()
+		return
+	if _delete_password.text.is_empty():
+		show_toast("Enter your password to delete the account.")
+		return
+	_status.text = "Deleting your account..."
+	OnlineService.delete_account(_delete_password.text)
 
 
 func _build_social_pending() -> Control:
@@ -333,6 +399,9 @@ func _on_message(message: Dictionary) -> void:
 		"ERROR":
 			_busy = false
 			_status.text = OnlineService.error_text(message)
+			# The delete button is at the bottom of the page, far from the status line.
+			if _delete_card.visible:
+				show_toast(_status.text)
 		"AUTH_OK":
 			_busy = false
 			_password.text = ""
@@ -343,6 +412,12 @@ func _on_message(message: Dictionary) -> void:
 			_refresh()
 		"LOGGED_OUT":
 			_status.text = "Signed out. You can keep playing as a guest."
+		"ACCOUNT_DELETED":
+			_show_delete(false)
+			_new_name.text = ""
+			_refresh()
+			_status.text = "Your account was deleted. You can keep playing as a guest."
+			show_toast(_status.text)
 		"PROFILE_UPDATED":
 			_status.text = "Display name saved."
 		"SOCIAL_LINKED":

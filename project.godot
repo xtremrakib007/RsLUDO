@@ -59,6 +59,7 @@ environment/defaults/default_clear_color=Color(0.051, 0.075, 0.2, 1)
 
 online/server_url="wss://rsludo-online.xtremrakib.workers.dev"
 online/invite_url="https://xtremrakib007.github.io/RsLUDO/"
+online/privacy_url=""
 
 ; Test APK self-update (Android test APK only, see docs/TEST_APK_UPDATES.md). The
 ; Android workflow sets the build number, its signing key and the version file's

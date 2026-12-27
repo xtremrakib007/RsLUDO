@@ -44,6 +44,10 @@ func build() -> void:
 		_add_updates_section()
 	var note := UIKit.label("RsLUDO automatically scales its interface to your screen. Use your device's system display settings to change overall brightness.", 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true)
 	content.add_child(_setting_card(note))
+	if not UIKit.privacy_url().is_empty():
+		var privacy := UIKit.button("PRIVACY POLICY", UIKit.ButtonKind.GHOST, 56)
+		privacy.pressed.connect(func() -> void: OS.shell_open(UIKit.privacy_url()))
+		content.add_child(privacy)
 	var reset := UIKit.button("RESET AUDIO SETTINGS", UIKit.ButtonKind.GHOST)
 	reset.pressed.connect(_reset_audio)
 	content.add_child(reset)
