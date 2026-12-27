@@ -282,7 +282,10 @@ func show_toast(message: String) -> void:
 	var tween := panel.create_tween()
 	tween.tween_property(panel, "modulate:a", 1.0, 0.18)
 	# Rises into place with a little overshoot.
-	tween.parallel().tween_property(panel, "position:y", panel.position.y, 0.32).from(panel.position.y + 40.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# Offsets, not the position: a long text has not wrapped yet, so its height is not known.
+	for side in ["offset_top", "offset_bottom"]:
+		var rest: float = panel.get(side)
+		tween.parallel().tween_property(panel, side, rest, 0.32).from(rest + 40.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_interval(2.0)
 	tween.tween_property(panel, "modulate:a", 0.0, 0.25)
 	tween.tween_callback(panel.queue_free)

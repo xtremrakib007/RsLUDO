@@ -151,3 +151,15 @@ func test_admin_sees_reports_and_can_end_a_mute() -> void:
 		assert_true(text.contains(part), part)
 	panel.queue_free()
 	await tree.process_frame
+
+
+## Long notes wrap over several lines; they must still rest near the bottom of the screen.
+func test_long_notes_stay_on_the_screen() -> void:
+	var screen := await _open_screen("friends")
+	for text in ["Short.", "Thanks. Your report about somebody with a long name was sent to the admin. ".repeat(3)]:
+		screen.show_toast(text)
+		await tree.create_timer(0.7).timeout
+		var note := (screen.get("_toast") as Control).get_global_rect()
+		var view := (screen as Control).get_global_rect()
+		assert_true(note.position.y > view.size.y * 0.5 and note.end.y <= view.end.y, "the note is at %s on a screen of %s" % [note, view.size])
+	await _close_screen(screen)
