@@ -33,7 +33,7 @@ See `docs/PLAY_STORE_SETUP.md`: every change merged into `main` is uploaded to G
 
 ## Android test APK
 
-Every push builds a debug APK (`.github/workflows/android.yml`). Open the run under **Actions**, download `RsLUDO-debug-apk`, unzip and install it on the phone. Debug builds use a throwaway key; signing keys and passwords must **never** be committed (`.gitignore` excludes `*.keystore`, `*.jks` and `export_credentials.cfg`). A signed release build is part of Phase 5.
+Every push builds a debug APK (`.github/workflows/android.yml`). The newest build from `main` is on the [android-test release](https://github.com/xtremrakib007/RsLUDO/releases/tag/android-test): download `RsLUDO-test-<build>.apk` on the phone and open it. After that, the app tells you on its Home screen when a newer test build is out and installs it in a tap or two ([docs/TEST_APK_UPDATES.md](docs/TEST_APK_UPDATES.md)). Builds of other branches are under **Actions** as `RsLUDO-debug-apk`. Debug builds use a throwaway key; signing keys and passwords must **never** be committed (`.gitignore` excludes `*.keystore`, `*.jks` and `export_credentials.cfg`). A signed release build is part of Phase 5.
 
 ## iPhone, iPad and browsers (web app)
 

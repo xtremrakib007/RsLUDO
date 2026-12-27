@@ -2,6 +2,9 @@ name: Android debug APK
 
 # Test APK for phones: a Gradle build, so it includes the invite links and the
 # AdMob plugin (always Google's test ads here, never the real ad units).
+# Each build gets a higher build number. On main, the APK is also published on the
+# "android-test" GitHub release with latest.json, which the installed test APK checks
+# to offer the new version (docs/TEST_APK_UPDATES.md).
 
 on:
   push:
@@ -26,6 +29,7 @@ jobs:
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug-keystore/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+      UPDATE_TAG: android-test
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -73,6 +77,15 @@ jobs:
             -storepass android -keypass android -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Number this build and build in its signing key
+        run: |
+          SIGNER=$(keytool -list -v -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" -storepass android -alias androiddebugkey \
+            | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1 | tr -d ': ' | tr 'A-F' 'a-f')
+          BUILD=$((100 + GITHUB_RUN_NUMBER))
+          echo "SIGNER_SHA256=${SIGNER}" >> "$GITHUB_ENV"
+          echo "TEST_BUILD=${BUILD}" >> "$GITHUB_ENV"
+          tools/set_update_info.sh "$BUILD" "$SIGNER" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${UPDATE_TAG}/latest.json"
+
       - name: Point Godot at the Android SDK and Java
         run: |
           mkdir -p ~/.config/godot
@@ -113,9 +126,91 @@ jobs:
           "$AAPT" dump xmltree build/RsLUDO-debug.apk AndroidManifest.xml | grep -A1 -E 'scheme|host' | grep -oE '"(rsludo|join|signin)"' | sort -u | tee links.txt
           for want in rsludo join signin; do grep -q "\"$want\"" links.txt || { echo "::error::The APK cannot open rsludo://$want links"; exit 1; }; done
 
+      - name: Check the APK can update itself and is signed with the built-in key
+        run: |
+          AAPT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1)
+          APKSIGNER=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+          "$AAPT" dump permissions build/RsLUDO-debug.apk | tee permissions.txt
+          grep -q "android.permission.REQUEST_INSTALL_PACKAGES" permissions.txt || { echo "::error::The test APK cannot open Android's installer"; exit 1; }
+          "$AAPT" dump badging build/RsLUDO-debug.apk | grep -o "versionCode='[0-9]*'" | tee code.txt
+          grep -q "versionCode='${TEST_BUILD}'" code.txt || { echo "::error::The APK does not carry build ${TEST_BUILD}"; exit 1; }
+          SIGNED=$("$APKSIGNER" verify --print-certs build/RsLUDO-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          echo "Signed with ${SIGNED}"
+          [ "$SIGNED" = "$SIGNER_SHA256" ] || { echo "::error::The APK is signed with another key than the one built into it"; exit 1; }
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RsLUDO-debug-apk
           path: build/RsLUDO-debug.apk
           retention-days: 14
+
+      - name: Prepare the update files
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p update
+          APK="RsLUDO-test-${TEST_BUILD}.apk"
+          cp build/RsLUDO-debug.apk "update/${APK}"
+          VERSION=$(sed -n '/^\[preset.0.options\]/,/^\[preset.1\]/ s/^version\/name="\(.*\)"/\1/p' export_presets.cfg | head -n 1)
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases"
+          jq -n --argjson build "$TEST_BUILD" --arg version "$VERSION" \
+            --arg apk_url "${BASE}/download/${UPDATE_TAG}/${APK}" \
+            --argjson size "$(stat -c %s "update/${APK}")" \
+            --arg sha256 "$(sha256sum "update/${APK}" | cut -d' ' -f1)" \
+            --arg signer_sha256 "$SIGNER_SHA256" \
+            --arg page_url "${BASE}/tag/${UPDATE_TAG}" \
+            --arg commit "${GITHUB_SHA::7}" \
+            '{build: $build, version: $version, apk_url: $apk_url, size: $size, sha256: $sha256, signer_sha256: $signer_sha256, page_url: $page_url, commit: $commit}' \
+            > update/latest.json
+          cat update/latest.json
+
+      - name: Keep the update files for publishing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RsLUDO-test-update
+          path: update/
+          retention-days: 3
+
+  publish:
+    name: Publish the test APK for in-app updates
+    needs: apk
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Only this job may write: it updates the android-test release.
+    permissions:
+      contents: write
+    concurrency:
+      group: android-test-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPDATE_TAG: android-test
+    steps:
+      - name: Get the update files
+        uses: actions/download-artifact@v4
+        with:
+          name: RsLUDO-test-update
+          path: update
+
+      - name: Publish on the android-test release
+        run: |
+          set -euo pipefail
+          APK=$(cd update && ls RsLUDO-test-*.apk)
+          BUILD=$(jq -r .build update/latest.json)
+          NOTES="Test APK for phones, build ${BUILD} from commit ${GITHUB_SHA::7}. Download ${APK} and open it to install. Once installed, RS Ludo tells you on its Home screen when a newer build is out. The Play Store version updates through Google Play instead."
+          if ! gh release view "$UPDATE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$UPDATE_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "RS Ludo test APK" --notes "$NOTES"
+          fi
+          # The APK goes up before the version file, so the app never sees an APK that isn't there yet.
+          gh release upload "$UPDATE_TAG" -R "$GITHUB_REPOSITORY" "update/${APK}" --clobber
+          gh release upload "$UPDATE_TAG" -R "$GITHUB_REPOSITORY" update/latest.json --clobber
+          gh release edit "$UPDATE_TAG" -R "$GITHUB_REPOSITORY" --prerelease --latest=false --title "RS Ludo test APK (build ${BUILD})" --notes "$NOTES"
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${UPDATE_TAG}" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          # Keep the newest three APKs, so a phone that is mid-download still finds its file.
+          gh release view "$UPDATE_TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+            | { grep -E '^RsLUDO-test-[0-9]+\.apk$' || true; } | sort -t- -k3 -n | head -n -3 \
+            | while read -r old; do gh release delete-asset "$UPDATE_TAG" "$old" -R "$GITHUB_REPOSITORY" -y; done
+          echo "Published build ${BUILD}: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${UPDATE_TAG}"
