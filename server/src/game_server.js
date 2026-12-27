@@ -17,7 +17,7 @@ const OPEN = 1;
 // LOGIN count per address, plus a high per-address ceiling against floods.
 const RATE_WINDOWS = {
   HELLO: [60, 60_000], CREATE_ROOM: [10, 10 * 60_000], JOIN_ROOM: [20, 60_000], QUICK_MATCH: [20, 60_000],
-  REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000],
+  REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000], DELETE_ACCOUNT: [5, 10 * 60_000],
   PING: [20, 60_000], EMAIL_CONTINUE: [30, 10 * 60_000],
   CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
   INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000], SPECTATE: [30, 60_000], TOURNAMENT_READY: [20, 60_000], CUP_MESSAGE_SEND: [12, 60_000],
@@ -83,6 +83,10 @@ const ERROR_TEXT = {
   SET_PASSWORD_FIRST: "Set an email and password before unlinking, so you can still sign in.",
   SOCIAL_SIGN_IN_EXPIRED: "That sign-in expired. Please try again.",
   SOCIAL_SIGN_IN_CANCELLED: "Sign-in was cancelled.",
+  DELETE_IN_MATCH: "Finish or leave your match first, then delete your account.",
+  DELETE_WITH_SOCIAL: "Confirm with Google to delete this account.",
+  SOCIAL_WRONG_ACCOUNT: "That is a different Google account. Your RS Ludo account was not deleted. Try again with the one you sign in with.",
+  WRONG_PASSWORD: "That password is not right. Your account was not deleted.",
   SIGN_IN_TOKEN_INVALID: "Sign-in could not be verified. Please try again.",
   SIGN_IN_TOKEN_EXPIRED: "Sign-in could not be verified. Please try again.",
   SIGN_IN_UNAVAILABLE: "Sign-in is not reachable right now. Please try again.",
@@ -109,6 +113,9 @@ const CLOUD_SAVE_MAX = 12 * 1024;
 const CLOUD_SLOTS = ["profile", "match"];
 /** Names for the bots that fill empty quick-match seats. Each shows as "Name (Bot)". */
 const BOT_NAMES = ["Mina", "Rafi", "Tara", "Zayn", "Lina", "Omar", "Nora", "Sami", "Rina", "Adib"];
+
+/** Shown in other players' match lists and cups in place of someone who deleted their account. */
+const DELETED_NAME = "Deleted player";
 
 const id = () => crypto.randomUUID();
 const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -905,6 +912,58 @@ function createGameServer(options = {}) {
     }
     if (changed) { store.save("history", history); accounts.saveAccounts(); }
   }
+  /** Throws when the account cannot be deleted right now. */
+  function checkDeletable(accountId) {
+    if (!accounts.get(accountId)) throw Error("NOT_SIGNED_IN");
+    const session = sessionForAccount(accountId);
+    const room = session && rooms.get(session.room_id);
+    if (room && room.status === "PLAYING") throw Error("DELETE_IN_MATCH");
+  }
+  /**
+   * Deletes an account for good: sign-in details, sessions, stats, cloud save and cup messages.
+   * Matches and cups it shared with other players stay for them, without its name or id.
+   * The app that was signed in carries on as a guest.
+   */
+  function deleteAccount(accountId) {
+    checkDeletable(accountId);
+    const session = sessionForAccount(accountId);
+    if (session) {
+      const room = rooms.get(session.room_id);
+      if (room) { removeFromRoom(session, room); sendTo(session, { type: "LEFT_ROOM" }); }
+    }
+    // Guest games played on the same connection (before signing up or after signing out) are theirs too.
+    const playerIds = new Set(session ? [session.id] : []);
+    for (const row of history) for (const p of row.players) if (p.account_id === accountId) playerIds.add(p.player_id);
+    for (const row of history) for (const p of row.players) {
+      if (p.account_id !== accountId && (p.account_id || !playerIds.has(p.player_id))) continue;
+      p.account_id = null;
+      p.player_id = "deleted-" + id();
+      p.display_name = DELETED_NAME;
+    }
+    store.save("history", history);
+    // A match they left that others still play must not record them when it ends.
+    for (const room of rooms.values()) for (const m of room.seats) if (m && m.account_id === accountId) m.account_id = null;
+    const ghostId = "deleted-" + id();
+    const touched = [];
+    for (const [key, t] of tournaments) {
+      if (!JSON.stringify(t).includes(accountId)) continue;
+      const cleaned = T.removeAccount(t, accountId, ghostId, DELETED_NAME);
+      tournaments.set(key, cleaned);
+      touched.push(cleaned);
+    }
+    if (touched.length) persistTournaments();
+    if (cloud.delete(accountId)) persistCloud();
+    for (const [key, p] of socialPending) if (p.link_account_id === accountId || (p.result && p.result.account_id === accountId)) socialPending.delete(key);
+    accounts.remove(accountId);
+    if (session) {
+      session.account_id = null;
+      session.name = safeDisplayName("");
+      sendTo(session, { type: "ACCOUNT_DELETED", player_id: session.id });
+    }
+    persistLive(true);
+    for (const t of touched) notifyTournament(t);
+    schedulePresence();
+  }
   function sendAuth(ws, session, token, extra = {}) {
     ensureToken(session);
     const account = accounts.get(session.account_id);
@@ -1015,14 +1074,20 @@ function createGameServer(options = {}) {
     },
     SOCIAL_SIGN_IN_START(ws, session, msg) {
       if (!social) throw Error("SOCIAL_NOT_CONFIGURED");
-      const link = !!msg.link;
-      if (link && !session.account_id) throw Error("NOT_SIGNED_IN");
+      // Signing in again with the linked Google account is how its owner confirms deleting it.
+      const forDelete = !!msg.delete;
+      const link = !!msg.link && !forDelete;
+      if ((link || forDelete) && !session.account_id) throw Error("NOT_SIGNED_IN");
+      if (forDelete) {
+        if (!accounts.get(session.account_id).firebase_uid) throw Error("SOCIAL_NOT_LINKED");
+        checkDeletable(session.account_id);
+      }
       for (const [key, p] of socialPending) if (p.session_id === session.id) socialPending.delete(key);
       const state = crypto.randomBytes(24).toString("hex");
       // The poll secret goes only to this app over its socket, never into the browser URL,
       // so only this app can collect the result, even after reconnecting as a new session.
       const pollSecret = crypto.randomBytes(24).toString("hex");
-      socialPending.set(state, { session_id: session.id, poll_hash: sha256(pollSecret), link_account_id: link ? session.account_id : null, created_at: clock(), result: null });
+      socialPending.set(state, { session_id: session.id, poll_hash: sha256(pollSecret), link_account_id: link ? session.account_id : null, delete_account_id: forDelete ? session.account_id : null, created_at: clock(), result: null });
       send(ws, { type: "SOCIAL_SIGN_IN_URL", url: social.startUrl(state), state, poll_secret: pollSecret, link, providers: social.providers });
     },
     SOCIAL_SIGN_IN_POLL(ws, session, msg) {
@@ -1047,6 +1112,16 @@ function createGameServer(options = {}) {
       session.account_id = null;
       send(ws, { type: "LOGGED_OUT", player_id: session.id });
       schedulePresence();
+    },
+    /** Deletes a password account. Accounts with Google linked use SOCIAL_SIGN_IN_START { delete: true }. */
+    async DELETE_ACCOUNT(ws, session, msg) {
+      const accountId = session.account_id;
+      if (!accountId) throw Error("NOT_SIGNED_IN");
+      const account = accounts.get(accountId);
+      if (account.firebase_uid && (social || !account.password_hash)) throw Error("DELETE_WITH_SOCIAL");
+      checkDeletable(accountId);
+      if (!(await accounts.checkPassword(accountId, msg.password))) throw Error("WRONG_PASSWORD");
+      deleteAccount(accountId);
     },
     async CHANGE_PASSWORD(ws, session, msg) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");
@@ -1481,6 +1556,7 @@ function createGameServer(options = {}) {
 
   function finishSocialSignIn(ws, session, result) {
     if (result.error) { fail(ws, result.error, { request: "SOCIAL_SIGN_IN" }); return; }
+    if (result.deleted) { send(ws, { type: "ACCOUNT_DELETED", player_id: session.id }); return; }
     const account = accounts.get(result.account_id);
     if (!account) { fail(ws, "ACCOUNT_NOT_FOUND"); return; }
     if (result.linked) {
@@ -1501,7 +1577,11 @@ function createGameServer(options = {}) {
   const socialAuth = {
     /** Whether the sign-in page may be shown for this state. */
     pageAllowed(state) { return !!livePending(state); },
-    config() { return social ? { firebase: social.webConfig, providers: social.providers } : null; },
+    config(state) {
+      if (!social) return null;
+      const pending = livePending(state);
+      return { firebase: social.webConfig, providers: social.providers, purpose: pending && pending.delete_account_id ? "delete" : "sign_in" };
+    },
     /** Player closed or cancelled the sign-in page. */
     cancel(state) {
       const pending = livePending(state);
@@ -1518,6 +1598,14 @@ function createGameServer(options = {}) {
       let result;
       try {
         const claims = await social.verify(idToken);
+        if (pending.delete_account_id) {
+          const account = accounts.get(pending.delete_account_id);
+          // The wrong Google account can be corrected from the same page.
+          if (account && account.firebase_uid !== String(claims.sub)) return { ok: false, retry: true, message: ERROR_TEXT.SOCIAL_WRONG_ACCOUNT };
+          deleteAccount(pending.delete_account_id);
+          pending.result = { deleted: true };
+          return { ok: true, deleted: true, message: "Your RS Ludo account was deleted." };
+        }
         const outcome = accounts.signInWithFirebase(claims, providerName(claims), pending.link_account_id);
         result = { account_id: outcome.account.id, created: outcome.created, linked: outcome.linked };
       } catch (e) {

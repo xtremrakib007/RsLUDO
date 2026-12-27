@@ -181,6 +181,21 @@ class AccountService {
     this.saveSessions();
   }
 
+  /** True when `password` is this account's password. */
+  async checkPassword(accountId, password) {
+    const account = this.get(accountId);
+    return !!account && !!account.password_hash && verifyPassword(String(password || ""), account.password_hash);
+  }
+
+  /** Removes the account and signs it out everywhere. The game server removes what it keeps elsewhere. */
+  remove(accountId) {
+    this.accounts = this.accounts.filter((a) => a.id !== accountId);
+    this.byId.delete(accountId);
+    for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
+    this.saveAccounts();
+    this.saveSessions();
+  }
+
   createSession(accountId) {
     const token = crypto.randomBytes(32).toString("hex");
     const now = this.clock();

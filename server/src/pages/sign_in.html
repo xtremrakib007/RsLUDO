@@ -26,7 +26,7 @@
 </head>
 <body>
 <main>
-  <h1>RS LUDO</h1>
+  <h1 id="title">RS LUDO</h1>
   <p id="intro">Choose how to sign in. This closes by itself and takes you back to the game.</p>
   <div id="buttons">
     <button class="google" data-provider="google" hidden>Continue with Google</button>
@@ -50,12 +50,19 @@
 <script type="application/json" id="cfg">__CONFIG__</script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/__SDK__/firebase-app.js";
-import { getAuth, setPersistence, inMemoryPersistence, GoogleAuthProvider, FacebookAuthProvider, OAuthProvider, signInWithPopup, RecaptchaVerifier, signInWithPhoneNumber, signOut } from "https://www.gstatic.com/firebasejs/__SDK__/firebase-auth.js";
+import { getAuth, setPersistence, inMemoryPersistence, GoogleAuthProvider, FacebookAuthProvider, OAuthProvider, signInWithPopup, RecaptchaVerifier, signInWithPhoneNumber, signOut, deleteUser } from "https://www.gstatic.com/firebasejs/__SDK__/firebase-auth.js";
 
 const cfg = JSON.parse(document.getElementById("cfg").textContent);
 const status = document.getElementById("status");
 const buttons = [...document.querySelectorAll("[data-provider]")];
 let done = false;
+// The page also confirms deleting an account: the owner signs in once more.
+const deleting = cfg.purpose === "delete";
+if (deleting) {
+  document.title = "Delete your RS Ludo account";
+  document.getElementById("title").textContent = "DELETE ACCOUNT";
+  document.getElementById("intro").textContent = "To confirm, sign in with the account you use for RS Ludo. Your RS Ludo account is then deleted for good.";
+}
 
 function say(text, kind = "") { status.textContent = text; status.className = kind; }
 function busy(on) { for (const b of document.querySelectorAll("button")) b.disabled = on; }
@@ -70,7 +77,7 @@ function backToGame() {
 function finish(message, ok) {
   done = true;
   for (const el of [document.getElementById("buttons"), document.getElementById("phone-form"), document.getElementById("code-form"), document.getElementById("cancel")]) el.hidden = true;
-  document.getElementById("intro").textContent = ok ? "All done." : "Sign-in not completed.";
+  document.getElementById("intro").textContent = ok ? "All done." : deleting ? "Your account was not deleted." : "Sign-in not completed.";
   say(message, ok ? "ok" : "err");
   if (asPopup || fromApp) {
     const back = document.getElementById("back");
@@ -108,11 +115,19 @@ try {
 for (const b of buttons) b.hidden = !cfg.providers.includes(b.dataset.provider);
 
 async function complete(user) {
-  say("Signing you in…");
+  say(deleting ? "Deleting your account…" : "Signing you in…");
   const idToken = await user.getIdToken();
   const res = await fetch("/auth/complete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: cfg.state, id_token: idToken }) });
   const body = await res.json().catch(() => ({ ok: false, message: "Sign-in failed. Return to RsLUDO and try again." }));
+  if (body.deleted) {
+    // Also remove the record Firebase made for this sign-in. Only the signed-in user can do this.
+    try { await deleteUser(user); }
+    catch (_) { finish("Your RS Ludo account was deleted, but the sign-in record was not. Please ask us to remove it (see the privacy policy).", true); return; }
+  }
+  // A different Google account picked by mistake: do not keep a record made just now for it.
+  if (body.retry && user.metadata.creationTime === user.metadata.lastSignInTime) await deleteUser(user).catch(() => {});
   await signOut(auth).catch(() => {});
+  if (body.retry) { say(body.message, "err"); return; }
   finish(body.message, !!body.ok);
 }
 async function run(task) {
@@ -157,7 +172,7 @@ document.getElementById("code-form").addEventListener("submit", (event) => {
 });
 document.getElementById("cancel").addEventListener("click", async () => {
   await fetch("/auth/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: cfg.state }) }).catch(() => {});
-  finish("Sign-in cancelled. You can return to RsLUDO.", false);
+  finish(deleting ? "You can return to RS Ludo." : "Sign-in cancelled. You can return to RsLUDO.", false);
 });
 </script>
 </body>

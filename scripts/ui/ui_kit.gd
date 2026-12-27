@@ -288,6 +288,11 @@ static func color_dot(color: Color, diameter: float = 32.0) -> Control:
 	return dot
 
 
+## Address of the privacy policy, or "" until it is published (then no links to it are shown).
+static func privacy_url() -> String:
+	return str(ProjectSettings.get_setting("rsludo/online/privacy_url", ""))
+
+
 static func spacer(expand_vertical: bool = true) -> Control:
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE

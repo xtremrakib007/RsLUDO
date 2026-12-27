@@ -17,6 +17,9 @@ import sys
 DEFAULT_SITE = "https://xtremrakib007.github.io/RsLUDO/"
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 PAGES = ["ludo-rules", "snakes-and-ladders"]
+# Published only once web/contact.json says who is responsible and how to reach them.
+LEGAL_PAGES = ["privacy", "delete-account"]
+CONTACT_FIELDS = ("developer", "email", "policy_date")
 
 
 def head_tags(info: dict, site: str) -> str:
@@ -69,26 +72,45 @@ def replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
+def load_contact() -> dict:
+    """The filled-in contact details, or {} while any is missing."""
+    raw = json.loads((WEB / "contact.json").read_text(encoding="utf-8"))
+    contact = {k: str(raw.get(k, "")).strip() for k in CONTACT_FIELDS}
+    if all(contact.values()):
+        return contact
+    if 'online/privacy_url="http' in (WEB.parent / "project.godot").read_text(encoding="utf-8"):
+        sys.exit("add_site_pages: the app links to the privacy policy, but web/contact.json is not filled in")
+    print("Privacy and delete-account pages left out: fill in web/contact.json to publish them")
+    return {}
+
+
 def main() -> None:
     build = pathlib.Path(sys.argv[1])
     site = (sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else DEFAULT_SITE).rstrip("/") + "/"
+    contact = load_contact()
+    pages = PAGES + (LEGAL_PAGES if contact else [])
+    about = ABOUT.replace("</a></p>", '</a> <a href="privacy/">Privacy</a></p>') if contact else ABOUT
     index = build / "index.html"
     page = index.read_text(encoding="utf-8")
     page = re.sub(r"<meta property=['\"]og:[^>]*>\s*", "", page)
     page = replace_once(page, "<title>RS Ludo</title>", head_tags(json.loads((WEB / "index_extra.json").read_text()), site))
-    page = replace_once(page, '<progress id="status-progress">', ABOUT + '<progress id="status-progress">')
+    page = replace_once(page, '<progress id="status-progress">', about + '<progress id="status-progress">')
     index.write_text(page, encoding="utf-8")
 
     shutil.copytree(WEB / "img", build / "img", dirs_exist_ok=True)
     shutil.copy(WEB / "site.css", build / "site.css")
-    for name in PAGES:
+    for name in pages:
         (build / name).mkdir(exist_ok=True)
         text = (WEB / name / "index.html").read_text(encoding="utf-8").replace("{{SITE}}", site)
+        for key, value in contact.items():
+            text = text.replace("{{" + key.upper() + "}}", html.escape(value))
+        if "{{" in text:
+            sys.exit(f"add_site_pages: web/{name}/index.html has an unknown placeholder")
         (build / name / "index.html").write_text(text, encoding="utf-8")
-    urls = "".join(f"  <url><loc>{site}{p}</loc></url>\n" for p in [""] + [n + "/" for n in PAGES])
+    urls = "".join(f"  <url><loc>{site}{p}</loc></url>\n" for p in [""] + [n + "/" for n in pages])
     (build / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
-    print(f"Added search tags, {len(PAGES)} pages and a sitemap for {site}")
+    print(f"Added search tags, {len(pages)} pages and a sitemap for {site}")
 
 
 if __name__ == "__main__":

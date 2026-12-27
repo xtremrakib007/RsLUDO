@@ -284,6 +284,14 @@ func _handle(message: Dictionary) -> void:
 			cloud_ready = false
 			_set_account(null)
 			_save_profile()
+		"ACCOUNT_DELETED":
+			_session_token = ""
+			cloud_ready = false
+			_cloud_dirty.clear()
+			_display_name = AppState.guest_name
+			_set_account(null)
+			_save_profile()
+			_finish_social("done")
 		"CLOUD_DATA":
 			_merge_cloud(message.get("save"))
 		"ACCOUNT", "PROFILE_UPDATED":
@@ -501,6 +509,14 @@ func sign_out() -> void:
 	_send({"type": "LOGOUT", "session_token": _session_token})
 func change_password(old_password: String, new_password: String) -> void:
 	_send({"type": "CHANGE_PASSWORD", "old_password": old_password, "new_password": new_password})
+## Deletes the signed-in account for good; the server answers ACCOUNT_DELETED.
+func delete_account(password: String) -> void:
+	_send({"type": "DELETE_ACCOUNT", "password": password})
+## Accounts with Google linked: signing in once more on the server's page confirms it.
+func delete_account_with_social() -> void:
+	if OS.has_feature("web"):
+		SignInWindow.prepare_web()
+	_send({"type": "SOCIAL_SIGN_IN_START", "delete": true})
 func update_display_name(name: String) -> void:
 	_send({"type": "UPDATE_PROFILE", "display_name": name.strip_edges()})
 func request_account() -> void: _send({"type": "ACCOUNT"})
