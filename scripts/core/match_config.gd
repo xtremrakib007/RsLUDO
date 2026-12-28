@@ -4,6 +4,8 @@ extends RefCounted
 ## Built by the setup screens and read by the game screen (and later the rules engine).
 
 const SUPPORTED_PLAYER_COUNTS := [2, 3, 4]
+## Classic Ludo also seats five and six, on a board with six arms.
+const LUDO_PLAYER_COUNTS := [2, 3, 4, 5, 6]
 
 var mode_id: String = ""
 var players: Array[LudoPlayer] = []
@@ -24,7 +26,7 @@ var owner_seat: int = -1
 
 
 ## Seats used for a player count. Two players sit opposite each other;
-## three use Red, Green and Yellow.
+## three use Red, Green and Yellow; five and six add Orange and Purple.
 static func seats_for_count(count: int) -> Array[int]:
 	var seats: Array[int] = []
 	match count:
@@ -34,13 +36,22 @@ static func seats_for_count(count: int) -> Array[int]:
 			seats = [0, 1, 2]
 		4:
 			seats = [0, 1, 2, 3]
+		5:
+			seats = [0, 1, 2, 3, 4]
+		6:
+			seats = [0, 1, 2, 3, 4, 5]
 	return seats
+
+
+## How many players a game can have.
+static func counts_for(p_mode_id: String) -> Array:
+	return LUDO_PLAYER_COUNTS if p_mode_id == ClassicMode.ID else SUPPORTED_PLAYER_COUNTS
 
 
 ## Returns null when the mode is unknown or the player count is not supported.
 static func create(p_mode_id: String, count: int, bots: int = 0) -> MatchConfig:
 	var mode := ModeRegistry.get_mode(p_mode_id)
-	if mode == null or not (count in SUPPORTED_PLAYER_COUNTS):
+	if mode == null or not (count in counts_for(p_mode_id)):
 		return null
 	var config := MatchConfig.new()
 	config.mode_id = p_mode_id

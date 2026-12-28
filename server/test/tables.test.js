@@ -36,7 +36,7 @@ const settle = (c) => c.send({ type: "COIN_MOVES_DONE", ids: c.moves().map((m) =
 const quick = (c, entry, player_count = 2, more = {}) => c.send({ type: "QUICK_MATCH", player_count, entry, ...more });
 
 test("tables: prizes always add up to the pot", () => {
-  for (const count of [2, 3, 4]) {
+  for (const count of [2, 3, 4, 5, 6]) {
     const p = coins.entryPrizes(500, count);
     assert.equal(p.first + p.second, 500 * count);
     const rows = Array.from({ length: count }, (_, i) => ({ place: i + 1, forfeited: false }));

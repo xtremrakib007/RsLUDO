@@ -77,14 +77,15 @@ jobs:
         if: steps.token.outputs.ready == 'true'
         run: |
           want="${GITHUB_SHA::7}"
-          for i in $(seq 1 20); do
+          # The old server keeps running for a few minutes while players are connected to it.
+          for i in $(seq 1 60); do
             body=$(curl -sf "$SERVER_URL/health" || true)
             echo "$body"
             if echo "$body" | grep -q "\"build\":\"$want\""; then
               echo "Live server is running $want."
               exit 0
             fi
-            sleep 3
+            sleep 5
           done
           echo "::error::The server did not report build $want after the deploy."
           exit 1

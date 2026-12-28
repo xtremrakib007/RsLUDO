@@ -2,10 +2,19 @@
 // Authoritative Classic Ludo rules. Pure functions over a plain state object so
 // they can be unit tested and persisted as JSON.
 
-const SAFE_TRACK = [0, 8, 13, 21, 26, 34, 39, 47];
+// The board has one arm per colour: four arms for 2 to 4 players, six for 5 and 6.
+// Every arm adds 13 track squares. Squares 0 and 8 of each arm are safe.
+const ARM = 13;
+const PLAYER_COUNTS = [2, 3, 4, 5, 6];
+/** The home square on the four-armed board. */
 const HOME = 56;
 
-const seatsFor = (n) => (n === 2 ? [0, 2] : n === 3 ? [0, 1, 2] : [0, 1, 2, 3]);
+const armsFor = (count) => (count > 4 ? 6 : 4);
+/** Steps from a pawn's start square to home: once round (less one square) and up the home column. */
+const homeFor = (arms) => arms * ARM + 4;
+const homeOf = (s) => homeFor(armsFor(s.seats.length));
+
+const seatsFor = (n) => (n === 2 ? [0, 2] : Array.from({ length: n }, (_, seat) => seat));
 const phaseName = (n) => ["AWAITING_ROLL", "AWAITING_MOVE", "GAME_OVER"][n] || "AWAITING_ROLL";
 
 /** Quick mode: how many pawns each player races (the others sit out, counted as home). */
@@ -27,7 +36,8 @@ function freshState(seats, options = {}) {
   const quick = !!options.quick && !(options.team && seats.length === 4);
   const kill = !!options.kill && !quick && !(options.team && seats.length === 4);
   const progress = {};
-  for (const seat of seats) progress[seat] = quick ? [0, 0, HOME, HOME] : kill ? [0, -1, -1, -1] : [-1, -1, -1, -1];
+  const home = homeFor(armsFor(seats.length));
+  for (const seat of seats) progress[seat] = quick ? [0, 0, home, home] : kill ? [0, -1, -1, -1] : [-1, -1, -1, -1];
   const state = {
     schema_version: 2, seats: [...seats], progress, turn_index: 0, phase: 0, last_roll: 0,
     consecutive_sixes: 0, finish_order: [], forfeited: [], sequence: 0,
@@ -57,13 +67,13 @@ function movingSeat(s, seat) {
   return seat;
 }
 function currentSeat(s) { return s.seats[s.turn_index]; }
-function trackIndex(seat, p) { return p < 0 || p > 50 ? -1 : (seat * 13 + p) % 52; }
-function isSafe(i) { return SAFE_TRACK.includes(i); }
-function target(from, roll) {
+function trackIndex(seat, p, arms = 4) { return p < 0 || p > arms * ARM - 2 ? -1 : (seat * ARM + p) % (arms * ARM); }
+function isSafe(i) { return i % ARM === 0 || i % ARM === 8; }
+function target(from, roll, home = HOME) {
   if (from === -1) return roll === 6 ? 0 : -2;
-  if (from >= HOME) return -2;
+  if (from >= home) return -2;
   const to = from + roll;
-  return to > HOME ? -2 : to;
+  return to > home ? -2 : to;
 }
 /** True once a seat takes no more turns: forfeited, or finished with no partner left to help. */
 function isOut(s, seat) {
@@ -73,9 +83,9 @@ function isOut(s, seat) {
 }
 function activeSeats(s) { return s.seats.filter((seat) => !isOut(s, seat)); }
 function legalMoves(s, roll) {
-  const seat = movingSeat(s, currentSeat(s)), out = [];
+  const seat = movingSeat(s, currentSeat(s)), home = homeOf(s), out = [];
   for (let pawn = 0; pawn < 4; pawn++) {
-    const from = s.progress[seat][pawn], to = target(from, roll);
+    const from = s.progress[seat][pawn], to = target(from, roll, home);
     if (to >= 0) out.push({ seat, pawn, from, to });
   }
   return out;
@@ -88,7 +98,7 @@ function nextTurn(s) {
     if (!isOut(s, currentSeat(s))) break;
   }
 }
-function finished(s, seat) { return s.progress[seat].filter((p) => p === HOME).length === 4; }
+function finished(s, seat) { return s.progress[seat].filter((p) => p === homeOf(s)).length === 4; }
 function score(s, seat) { return s.progress[seat].reduce((x, p) => x + p + 1, 0); }
 /**
  * Team Up: the team whose partners both brought all pawns home; or, when a partner who
@@ -152,7 +162,8 @@ function applyRoll(s, roll) {
 function pawnsAt(s, seat, track) {
   const out = [];
   if (track < 0) return out;
-  for (let p = 0; p < 4; p++) if (trackIndex(seat, s.progress[seat][p]) === track) out.push(p);
+  const arms = armsFor(s.seats.length);
+  for (let p = 0; p < 4; p++) if (trackIndex(seat, s.progress[seat][p], arms) === track) out.push(p);
   return out;
 }
 /**
@@ -178,7 +189,8 @@ function applyMove(s, pawn) {
   if (!move) throw Error("ILLEGAL_MOVE");
   const events = [{ type: "PAWN_MOVED", ...move }];
   s.progress[move.seat][pawn] = move.to;
-  const track = trackIndex(move.seat, move.to);
+  const home = homeOf(s);
+  const track = trackIndex(move.seat, move.to, armsFor(s.seats.length));
   let captured = false;
   for (const victim of captureVictims(s, move.seat, track, pawnsAt(s, move.seat, track))) {
     const from = s.progress[victim.seat][victim.pawn]; s.progress[victim.seat][victim.pawn] = -1;
@@ -192,8 +204,8 @@ function applyMove(s, pawn) {
     return events;
   }
   let extra = s.last_roll === 6 || captured;
-  if (move.to === HOME) { events.push({ type: "PAWN_FINISHED", seat: move.seat, pawn }); extra = true; }
-  if (move.to === HOME && finished(s, move.seat)) {
+  if (move.to === home) { events.push({ type: "PAWN_FINISHED", seat: move.seat, pawn }); extra = true; }
+  if (move.to === home && finished(s, move.seat)) {
     s.finish_order.push(move.seat);
     events.push({ type: "PLAYER_FINISHED", seat: move.seat, place: s.finish_order.length });
     if (gameOverIfDecided(s, events)) return events;
@@ -231,10 +243,10 @@ function autoMovePawn(s) {
   const scored = legalMoves(s, s.last_roll).map((m) => {
     const trial = structuredClone(s);
     const events = applyMove(trial, m.pawn);
-    const track = trackIndex(m.seat, m.to);
+    const track = trackIndex(m.seat, m.to, armsFor(s.seats.length));
     let rank = 0;
     if (events.some((e) => e.type === "PAWN_CAPTURED")) rank = 5;
-    else if (m.to === HOME) rank = 4;
+    else if (m.to === homeOf(s)) rank = 4;
     else if (m.from === -1) rank = 3;
     else if (track < 0 || isSafe(track)) rank = 2;
     return { pawn: m.pawn, rank, to: m.to };
@@ -252,5 +264,5 @@ function autoAction(s, rollDie) {
 module.exports = {
   seatsFor, phaseName, freshState, currentSeat, legalMoves, applyRoll, applyMove, forfeit,
   autoAction, autoMovePawn, ranking, activeSeats, trackIndex, isSafe, captureVictims, pawnsAt,
-  isOut, movingSeat, partnerOf, sameTeam, winningTeam, QUICK_PAWNS, HOME,
+  isOut, movingSeat, partnerOf, sameTeam, winningTeam, homeOf, PLAYER_COUNTS, QUICK_PAWNS, HOME,
 };

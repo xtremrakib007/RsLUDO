@@ -88,7 +88,7 @@ func _exit_tree() -> void:
 		_marked_open = false
 
 
-## "1st", "2nd", "3rd", "4th".
+## "1st", "2nd", "3rd", "4th"...
 static func place_name(place: int) -> String:
 	match place:
 		1:
@@ -202,6 +202,32 @@ func _corner_row_for(left_corner: int, right_corner: int) -> Control:
 	return _corner_row(_seat_at_corner(left_corner), _seat_at_corner(right_corner))
 
 
+## The players above (`top`) or below the board, each next to their own yard.
+func _players_row(top: bool) -> Control:
+	if not _six_arms():
+		return _corner_row_for(0, 1) if top else _corner_row_for(3, 2)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	# The yards of the six-armed board clockwise from the top left.
+	for place in ([0, 1, 2] if top else [5, 4, 3]):
+		var seat := posmod(place - _view_turns, BoardLayout.SIX_ARMS)
+		var spot := HBoxContainer.new()
+		spot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spot.add_theme_constant_override("separation", 2)
+		var panel := _player_panel(seat)
+		var slot := _dice_slot(seat)
+		# The dice sits on the inner side, so the outer cards reach the screen's edges.
+		for part in ([slot, panel] if place in [2, 3] else [panel, slot]):
+			spot.add_child(part)
+		row.add_child(spot)
+	return row
+
+
+## Five and six players share two rows of three, so their cards are smaller.
+func _six_arms() -> bool:
+	return BoardLayout.arms_for(_config.player_count()) == BoardLayout.SIX_ARMS
+
+
 func _corner_row(left_seat: int, right_seat: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
@@ -219,7 +245,7 @@ func _dice_slot(seat: int) -> Control:
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _config.player_at_seat(seat) == null:
 		return slot
-	slot.custom_minimum_size = Vector2(108, 108)
+	slot.custom_minimum_size = Vector2(84, 84) if _six_arms() else Vector2(108, 108)
 	slot.item_rect_changed.connect(_snap_dice)
 	# A tap on the spot counts as a tap on the dice when the dice belongs there,
 	# so a tap still lands while the dice is flying in.
@@ -236,16 +262,17 @@ func _player_panel(seat: int) -> Control:
 	var player := _config.player_at_seat(seat)
 	if player == null:
 		var empty := Control.new()
-		empty.custom_minimum_size = Vector2(0, 108)
+		empty.custom_minimum_size = Vector2(0, 84 if _six_arms() else 108)
 		empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		return empty
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	var small := _six_arms()
+	row.add_theme_constant_override("separation", 4 if small else 8)
 	# The player's own pawn as their picture, standing on a ring of their colour.
 	var avatar := PawnPreview.new(seat, player.look)
-	avatar.custom_minimum_size = Vector2(40, 50)
+	avatar.custom_minimum_size = Vector2(32, 42) if small else Vector2(40, 50)
 	avatar.draw.connect(func() -> void:
 		var c := avatar.size * Vector2(0.5, 0.66)
 		avatar.draw_set_transform(c, 0.0, Vector2(1.0, 0.38))
@@ -256,12 +283,15 @@ func _player_panel(seat: int) -> Control:
 	var texts := VBoxContainer.new()
 	texts.add_theme_constant_override("separation", 0)
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var name_label := UIKit.title(player.display_name, 18)
+	var name_label := UIKit.title(player.display_name, 16 if small else 18)
 	name_label.custom_minimum_size = Vector2(0, 0)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	texts.add_child(name_label)
-	var status := UIKit.label("", 14, Palette.TEXT_MUTED)
+	var status := UIKit.label("", 13 if small else 14, Palette.TEXT_MUTED)
+	if small:
+		# A long line must not push the neighbours' cards off the screen.
+		status.clip_text = true
 	texts.add_child(status)
 	row.add_child(texts)
 	panel.add_child(row)
@@ -281,7 +311,7 @@ func _refresh_panels(current_seat: int, game_over: bool) -> void:
 		_move_dice_to(current_seat)
 	for seat in _panels:
 		var panel: PanelContainer = _panels[seat]
-		panel.add_theme_stylebox_override("panel", UIKit.glass_style(20, 8))
+		panel.add_theme_stylebox_override("panel", UIKit.glass_style(16, 5) if _six_arms() else UIKit.glass_style(20, 8))
 		var place := _finish_place(seat)
 		(_status_labels[seat] as Label).text = ("%s place" % place_name(place)) if place > 0 else _panel_status(seat)
 

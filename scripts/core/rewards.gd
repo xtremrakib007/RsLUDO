@@ -117,7 +117,7 @@ static func token(token_id: String) -> Dictionary:
 
 
 ## What the places win at a coin table where everyone pays `entry` (server/src/coins.js
-## entryPrizes). With 3 or 4 players second place gets its entry back.
+## entryPrizes). With 3 or more players second place gets its entry back.
 static func entry_prizes(entry: int, player_count: int) -> Dictionary:
 	var second := entry if player_count >= 3 else 0
 	return {"first": entry * player_count - second, "second": second}

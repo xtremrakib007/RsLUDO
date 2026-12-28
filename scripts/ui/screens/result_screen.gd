@@ -1,7 +1,7 @@
 extends BaseScreen
 ## Match result: winner, finishing places, play again or go home.
 
-const PLACES := ["1st", "2nd", "3rd", "4th"]
+const PLACES := ["1st", "2nd", "3rd", "4th", "5th", "6th"]
 ## Gold, silver and bronze for the first three places.
 const MEDAL_COLORS := [Color("ffd65a"), Color("d7dee8"), Color("e09a5c")]
 

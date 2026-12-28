@@ -108,7 +108,7 @@ func summary() -> PackedStringArray:
 	if first_capture_wins:
 		lines.append("Bringing all four pawns home also wins")
 	elif play_until_one_left:
-		lines.append("With 3 or 4 players, play goes on for 2nd and 3rd")
+		lines.append("With 3 or more players, play goes on for the next places")
 	else:
 		lines.append("First player with all four pawns home wins")
 	return lines

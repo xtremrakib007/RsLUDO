@@ -34,15 +34,17 @@ static func choose_move(state: MatchState, rules: LudoRulesConfig, moves: Array[
 static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove) -> float:
 	var score := 0.0
 	var fear := KILL_DANGER_FACTOR if rules.first_capture_wins else 1.0
-	var from_index := BoardLayout.progress_to_track_index(move.seat, move.from)
-	var to_index := BoardLayout.progress_to_track_index(move.seat, move.to)
+	var arms := state.arms()
+	var last_track := BoardLayout.last_track_progress(arms)
+	var from_index := BoardLayout.progress_to_track_index(move.seat, move.from, arms)
+	var to_index := BoardLayout.progress_to_track_index(move.seat, move.to, arms)
 	if move.from == MatchState.IN_BASE:
 		score += START_SCORE
 		if _pawns_out(state, move.seat) == 0:
 			score += 24.0
-	if move.to == BoardLayout.FINISH_PROGRESS:
+	if move.to == state.finish_progress():
 		score += FINISH_SCORE
-	elif move.to > BoardLayout.LAST_TRACK_PROGRESS and move.from <= BoardLayout.LAST_TRACK_PROGRESS:
+	elif move.to > last_track and move.from <= last_track:
 		score += HOME_COLUMN_SCORE
 	# Own pawns on the target square once this pawn lands there.
 	var own_after := 0
@@ -66,8 +68,8 @@ static func score_move(state: MatchState, rules: LudoRulesConfig, move: LudoMove
 		else:
 			score -= fear * DANGER_PENALTY * danger(state, rules, move.seat, to_index) * (0.6 + float(move.to) / 80.0)
 	score += float(move.to - maxi(move.from, 0)) * PROGRESS_WEIGHT
-	if move.to > BoardLayout.LAST_TRACK_PROGRESS and move.to < BoardLayout.FINISH_PROGRESS:
-		score += float(move.to - BoardLayout.LAST_TRACK_PROGRESS) * 3.0
+	if move.to > last_track and move.to < state.finish_progress():
+		score += float(move.to - last_track) * 3.0
 	return score
 
 
@@ -75,6 +77,8 @@ static func danger(state: MatchState, rules: LudoRulesConfig, seat: int, track_i
 	if rules.safe_squares_enabled and BoardLayout.is_safe_index(track_index):
 		return 0.0
 	var survival := 1.0
+	var arms := state.arms()
+	var last_track := BoardLayout.last_track_progress(arms)
 	for other in state.seats:
 		# Partners never capture each other in Team Up, so they are no threat.
 		if other == seat or state.finish_order.has(other) or (state.same_team(seat, other) and not state.friendly_capture):
@@ -85,11 +89,11 @@ static func danger(state: MatchState, rules: LudoRulesConfig, seat: int, track_i
 				if track_index == BoardLayout.start_index(other):
 					survival *= 1.0 - float(rules.start_rolls.size()) / 6.0
 				continue
-			if progress > BoardLayout.LAST_TRACK_PROGRESS:
+			if progress > last_track:
 				continue
-			var other_index := BoardLayout.progress_to_track_index(other, progress)
-			var distance := posmod(track_index - other_index, BoardLayout.TRACK_LENGTH)
-			if distance >= 1 and distance <= 6 and progress + distance <= BoardLayout.LAST_TRACK_PROGRESS:
+			var other_index := BoardLayout.progress_to_track_index(other, progress, arms)
+			var distance := posmod(track_index - other_index, BoardLayout.track_length(arms))
+			if distance >= 1 and distance <= 6 and progress + distance <= last_track:
 				survival *= 5.0 / 6.0
 	return 1.0 - survival
 
@@ -98,6 +102,6 @@ static func _pawns_out(state: MatchState, seat: int) -> int:
 	var count := 0
 	for pawn in BoardLayout.PAWNS_PER_PLAYER:
 		var progress := state.pawn_progress(seat, pawn)
-		if progress != MatchState.IN_BASE and progress != BoardLayout.FINISH_PROGRESS:
+		if progress != MatchState.IN_BASE and progress != state.finish_progress():
 			count += 1
 	return count

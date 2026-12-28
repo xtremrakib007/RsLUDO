@@ -167,7 +167,7 @@ func _process(_delta: float) -> void:
 			_hello_sent = true
 			_last_rx_ms = now
 			_next_ping_ms = now + HEARTBEAT_MS
-			_send({"type": "HELLO", "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
+			_send({"type": "HELLO", "six_arms": true, "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
 		while _socket.get_available_packet_count() > 0:
 			_last_rx_ms = Time.get_ticks_msec()
 			var parsed: Variant = JSON.parse_string(_socket.get_packet().get_string_from_utf8())

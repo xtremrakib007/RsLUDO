@@ -68,6 +68,8 @@ const ERROR_TEXT = {
   INVALID_ENTRY: "That entry is not available.",
   ENTRY_SIGN_IN: "Sign in to play for coins.",
   COINS_NOT_READY: "Your coins from the last match are still on their way. Try again in a moment.",
+  UPDATE_NEEDED: "This match has 5 or 6 players. Update RS Ludo to join it.",
+  PLAYER_NEEDS_UPDATE: "That player needs to update RS Ludo before joining 5 or 6 players.",
   INVALID_LOOK: "That token is not available.",
   INVALID_PRIZE: "Prizes must be whole numbers of coins.",
   ALREADY_STARTED: "This cup has already started.",
@@ -466,6 +468,8 @@ function createGameServer(options = {}) {
     return room.seats.find((m) => m && m.seat === seat) || null;
   }
 
+  /** Apps from before the six-armed board cannot show it, so they never get into such a match. */
+  function canShow(session, room) { return room.player_count <= 4 || !!(session.ws && session.ws.six_arms); }
   /** The room flag of the game a player asked for; none means Classic. */
   function gameFlags(msg, count) {
     if (msg.team && count === 4) return { team: true };
@@ -497,7 +501,7 @@ function createGameServer(options = {}) {
     if (account) sendTo(sessionForAccount(accountId), { type: "ACCOUNT", account: accountView(account) });
   }
   function makeRoom(count, extra = {}) {
-    if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
+    if (!rules.PLAYER_COUNTS.includes(count)) throw Error("INVALID_PLAYER_COUNT");
     let joinCode = roomCode();
     while ([...rooms.values()].some((r) => r.code === joinCode)) joinCode = roomCode();
     const room = { id: id(), code: joinCode, status: "LOBBY", player_count: count, host_id: null, seats: Array(count).fill(null), match_id: null, state: null, action_results: new Map(), created_at: clock(), turn_deadline: null, ...extra };
@@ -1118,6 +1122,7 @@ function createGameServer(options = {}) {
     session.ws = ws;
     session.connected = true;
     ws.player = session;
+    ws.six_arms = msg.six_arms === true;
     send(ws, {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: accountView(accounts.get(session.account_id)), auth_error: authError,
@@ -1293,6 +1298,7 @@ function createGameServer(options = {}) {
       if (!/^[A-F0-9]{8}$/.test(joinCode)) throw Error("INVALID_ROOM_CODE");
       const room = [...rooms.values()].find((r) => r.code === joinCode);
       if (!room || room.status !== "LOBBY" || room.tournament_id || room.entry || room.seats.every(Boolean)) throw Error("ROOM_UNAVAILABLE");
+      if (!canShow(session, room)) throw Error("UPDATE_NEEDED");
       if (room.party_lobby) {
         // A Team Up party takes one partner, who sits opposite on the same team.
         const host = occupants(room);
@@ -1306,7 +1312,7 @@ function createGameServer(options = {}) {
     QUICK_MATCH(ws, session, msg) {
       requireCasualFree(session);
       const count = Number(msg.player_count || 2);
-      if (![2, 3, 4].includes(count)) throw Error("INVALID_PLAYER_COUNT");
+      if (!rules.PLAYER_COUNTS.includes(count)) throw Error("INVALID_PLAYER_COUNT");
       // Only join a search whose players are all still connected, so nobody is matched with someone who left.
       // Each game (Classic, Team Up, Quick mode, 1 Kill Win) only matches with players of the same game.
       const flags = gameFlags(msg, count);
@@ -1387,6 +1393,7 @@ function createGameServer(options = {}) {
       if (friends.hasBlocked(target, session)) { send(ws, { type: "INVITE_SENT", player_id: target.id, display_name: target.name }); return; }
       const targetRoom = rooms.get(target.room_id);
       if (targetRoom && targetRoom.status !== "COMPLETED") throw Error("PLAYER_BUSY");
+      if (!canShow(target, room)) throw Error("PLAYER_NEEDS_UPDATE");
       sendTo(target, { type: "INVITE", from_player_id: session.id, from_name: session.name, room_code: room.code, player_count: room.player_count, party: !!room.party_lobby });
       send(ws, { type: "INVITE_SENT", player_id: target.id, display_name: target.name });
     },

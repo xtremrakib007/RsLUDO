@@ -12,9 +12,14 @@ extends RefCounted
 ##   56     finish (centre)
 ## The board is four identical quarters, so every seat's geometry is seat 0's
 ## geometry rotated by `seat` quarter turns.
+##
+## Five and six players use a board with six arms (see SixBoardLayout). It has the same
+## 13 squares per arm, so only the lengths differ: functions about steps and track
+## numbers take the number of `arms`, 4 unless told otherwise.
 
 const GRID_SIZE := 15
 const SEAT_COUNT := 4
+const SIX_ARMS := 6
 const TRACK_LENGTH := 52
 const SEGMENT_LENGTH := 13
 const HOME_COLUMN_LENGTH := 5
@@ -81,6 +86,25 @@ static func track_cell(index: int) -> Vector2i:
 	return rotate_cell(base_cell, quarter)
 
 
+## Arms on the board for this many players.
+static func arms_for(player_count: int) -> int:
+	return SIX_ARMS if player_count > SEAT_COUNT else SEAT_COUNT
+
+
+static func track_length(arms: int) -> int:
+	return arms * SEGMENT_LENGTH
+
+
+## The last step on the main track; the home column begins after it.
+static func last_track_progress(arms: int) -> int:
+	return track_length(arms) - 2
+
+
+## The step that brings a pawn home.
+static func finish_progress(arms: int) -> int:
+	return last_track_progress(arms) + HOME_COLUMN_LENGTH + 1
+
+
 static func start_index(seat: int) -> int:
 	return seat * SEGMENT_LENGTH
 
@@ -94,8 +118,8 @@ static func seat_of_start_index(index: int) -> int:
 
 
 ## The last track square a seat walks on before turning into its home column.
-static func home_entry_index(seat: int) -> int:
-	return posmod(start_index(seat) + LAST_TRACK_PROGRESS, TRACK_LENGTH)
+static func home_entry_index(seat: int, arms: int = SEAT_COUNT) -> int:
+	return posmod(start_index(seat) + last_track_progress(arms), track_length(arms))
 
 
 ## Safe squares: every start square and the star square 8 steps after it.
@@ -109,7 +133,8 @@ static func safe_track_indices() -> Array[int]:
 
 
 static func is_safe_index(index: int) -> bool:
-	return safe_track_indices().has(posmod(index, TRACK_LENGTH))
+	# The same two squares on every arm, whatever the number of arms.
+	return posmod(index, SEGMENT_LENGTH) in [0, STAR_OFFSET]
 
 
 static func home_column_cells(seat: int) -> Array[Vector2i]:
@@ -152,12 +177,12 @@ static func is_valid_progress(progress: int) -> bool:
 	return progress >= 0 and progress <= FINISH_PROGRESS
 
 
-## Converts a seat-relative progress (0..56) to a track index, or -1 when the pawn
+## Converts a seat-relative progress to a track index, or -1 when the pawn
 ## is in its home column or finished.
-static func progress_to_track_index(seat: int, progress: int) -> int:
-	if progress < 0 or progress > LAST_TRACK_PROGRESS:
+static func progress_to_track_index(seat: int, progress: int, arms: int = SEAT_COUNT) -> int:
+	if progress < 0 or progress > last_track_progress(arms):
 		return -1
-	return posmod(start_index(seat) + progress, TRACK_LENGTH)
+	return posmod(start_index(seat) + progress, track_length(arms))
 
 
 ## Grid point (centre of the square) for a seat's pawn at the given progress.

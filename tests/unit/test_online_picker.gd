@@ -24,6 +24,7 @@ func test_each_tile_finds_its_match() -> void:
 	assert_eq(OnlineScreenScript.next_action("2", "classic"), {"kind": "quick", "count": 2, "team": false})
 	assert_eq(OnlineScreenScript.next_action("4", "quick"), {"kind": "quick", "count": 4, "team": false, "quick_game": true})
 	assert_eq(OnlineScreenScript.next_action("team_up", "quick"), {"kind": "quick", "count": 4, "team": true}, "Team Up is always Classic with 4")
+	assert_eq(OnlineScreenScript.next_action("6", "kill", 100), {"kind": "quick", "count": 6, "team": false, "kill_game": true, "entry": 100})
 	assert_eq(OnlineScreenScript.next_action("friends", "classic"), {"kind": "party"})
 
 
@@ -46,7 +47,7 @@ func test_picking_a_game_names_it_on_the_tiles() -> void:
 	var screen := _open()
 	await tree.process_frame
 	var tiles: Dictionary = screen.get("_player_tiles")
-	assert_eq(tiles.keys(), ["2", "4", "3", "team_up", "friends"])
+	assert_eq(tiles.keys(), ["2", "4", "3", "5", "6", "team_up", "friends"])
 	(screen.get("_game_buttons")["quick"] as Button).pressed.emit()
 	assert_eq(OnlineService.picked_game, "quick")
 	assert_eq((tiles["2"].find_child("Subtitle", true, false) as Label).text, "Quick")

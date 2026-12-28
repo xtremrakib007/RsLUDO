@@ -3,10 +3,13 @@ extends Control
 ## Small illustration for a game mode, drawn in code (replaceable by artwork later).
 
 var mode_id: String = ClassicMode.ID
+## Five and six players get the six-armed board.
+var players: int = 4
 
 
-func _init(p_mode_id: String = ClassicMode.ID) -> void:
+func _init(p_mode_id: String = ClassicMode.ID, p_players: int = 4) -> void:
 	mode_id = p_mode_id
+	players = p_players
 	custom_minimum_size = Vector2(150, 150)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -18,6 +21,9 @@ func _ready() -> void:
 func _draw() -> void:
 	var side := minf(size.x, size.y)
 	var origin := (size - Vector2(side, side)) * 0.5
+	if BoardLayout.arms_for(players) == BoardLayout.SIX_ARMS:
+		_draw_six(size * 0.5, side * 0.5)
+		return
 	draw_style_box(UIKit.flat_style(Palette.BOARD_BG, int(side * 0.18)), Rect2(origin, Vector2(side, side)))
 	if mode_id == SnakesLaddersMode.ID:
 		_draw_snakes_ladders(origin, side)
@@ -39,6 +45,26 @@ func _draw_mini_board(origin: Vector2, side: float) -> void:
 	draw_colored_polygon(PackedVector2Array([c, c + Vector2(-h, -h), c + Vector2(h, -h)]), Palette.seat_color(1))
 	draw_colored_polygon(PackedVector2Array([c, c + Vector2(h, -h), c + Vector2(h, h)]), Palette.seat_color(2))
 	draw_colored_polygon(PackedVector2Array([c, c + Vector2(-h, h), c + Vector2(h, h)]), Palette.seat_color(3))
+
+
+func _draw_six(centre: Vector2, r: float) -> void:
+	var scale_by := r / (SixBoardLayout.SIZE.y * 0.5)
+	var place := func(points: PackedVector2Array) -> PackedVector2Array:
+		var result := PackedVector2Array()
+		for p in points:
+			result.append(centre + (p - SixBoardLayout.CENTRE) * scale_by)
+		return result
+	draw_colored_polygon(place.call(SixBoardLayout.outline()), Palette.BOARD_BG)
+	for seat in SixBoardLayout.ARMS:
+		var color := Palette.seat_color(seat)
+		var yard := centre + (SixBoardLayout.yard_centre(seat) - SixBoardLayout.CENTRE) * scale_by
+		draw_colored_polygon(place.call(SixBoardLayout.yard_shape(seat)), color)
+		draw_circle(yard, r * 0.16, Color.WHITE)
+		draw_circle(yard, r * 0.08, color)
+		# The home lane up the middle of the arm.
+		var lane := PackedVector2Array([SixBoardLayout.arm_point(seat, 0, 0), SixBoardLayout.arm_point(seat, 4, 0)])
+		draw_polyline(place.call(lane), color, scale_by * 0.8, true)
+		draw_colored_polygon(place.call(SixBoardLayout.centre_triangle(seat)), color)
 
 
 func _draw_snakes_ladders(origin: Vector2, side: float) -> void:

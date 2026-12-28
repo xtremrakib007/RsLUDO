@@ -21,8 +21,13 @@ signal failed(reason: String)
 const BUS := "RsVoiceMic"
 const NODE_NAME := "RsVoiceMicInput"
 const CHECK_MS := 150
-## The stream may stop this often after opening before the microphone counts as broken.
+## The stream may stop this often without any sound in between before the microphone
+## counts as broken. Once sound arrives the count starts again: short stops are normal.
 const MAX_RESTARTS := 20
+## Speech lies between these (Hz). Rumble and handling noise below and hiss above are
+## taken out by the engine before the sound is made smaller.
+const LOW_CUT_HZ := 100.0
+const HIGH_CUT_HZ := 6800.0
 ## Only exact silence for this long means the microphone is blocked or switched off.
 const SILENT_MS := 4000
 
@@ -58,6 +63,7 @@ var _capture: AudioEffectCapture
 ## Streams used since the microphone was opened. The engine closes the microphone
 ## when one of them is freed, so they are kept until it should really close.
 var _held: Array[AudioStreamPlayback] = []
+var _restarts := 0
 var _next_check_ms := 0
 var _silent_since_ms := 0
 var _heard := false
@@ -88,9 +94,11 @@ func open() -> void:
 		return
 	is_open = true
 	_heard = false
+	_restarts = 0
 	_silent_since_ms = Time.get_ticks_msec()
 	_next_check_ms = Time.get_ticks_msec() + CHECK_MS
-	_capture = AudioServer.get_bus_effect(ensure_bus(), 0) as AudioEffectCapture
+	var bus := ensure_bus()
+	_capture = AudioServer.get_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1) as AudioEffectCapture
 	_capture.clear_buffer()
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval(_WEB_HOOK, true)
@@ -126,10 +134,11 @@ func read() -> PackedVector2Array:
 	if _capture == null:
 		return PackedVector2Array()
 	var frames := _capture.get_buffer(_capture.get_frames_available())
-	if not _heard:
+	if not _heard or _restarts > 0:
 		for f in frames:
 			if f != Vector2.ZERO:
 				_heard = true
+				_restarts = 0
 				break
 	return frames
 
@@ -147,9 +156,17 @@ static func ensure_bus() -> int:
 		AudioServer.add_bus()
 		bus = AudioServer.bus_count - 1
 		AudioServer.set_bus_name(bus, BUS)
+		var low_cut := AudioEffectHighPassFilter.new()
+		low_cut.cutoff_hz = LOW_CUT_HZ
+		low_cut.db = AudioEffectFilter.FILTER_12DB
+		AudioServer.add_bus_effect(bus, low_cut)
+		var high_cut := AudioEffectLowPassFilter.new()
+		high_cut.cutoff_hz = HIGH_CUT_HZ
+		high_cut.db = AudioEffectFilter.FILTER_24DB
+		AudioServer.add_bus_effect(bus, high_cut)
 		var capture := AudioEffectCapture.new()
 		capture.buffer_length = 0.5
-		AudioServer.add_bus_effect(bus, capture, 0)
+		AudioServer.add_bus_effect(bus, capture)
 	AudioServer.set_bus_mute(bus, true)
 	return bus
 
@@ -179,7 +196,13 @@ func _start_stream() -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
-	if not is_open or now < _next_check_ms:
+	if not is_open:
+		return
+	# Start a stopped stream at once: every moment without it is missing from the voice.
+	if _heard and not _player.playing and _restarts < MAX_RESTARTS:
+		_restarts += 1
+		_start_stream()
+	if now < _next_check_ms:
 		return
 	_next_check_ms = now + CHECK_MS
 	var problem := ""
@@ -189,9 +212,10 @@ func _process(_delta: float) -> void:
 		if state != "on":
 			_silent_since_ms = now # Still waiting for the player's answer.
 	if problem.is_empty() and not _player.playing:
-		if _held.size() >= MAX_RESTARTS:
+		if _restarts >= MAX_RESTARTS:
 			problem = "The microphone could not be started."
 		else:
+			_restarts += 1
 			_start_stream()
 	if problem.is_empty() and not _heard and now - _silent_since_ms > SILENT_MS:
 		problem = "No sound from the microphone. Check that it is not blocked or in use by another app."

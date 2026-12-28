@@ -60,23 +60,23 @@ func build() -> void:
 	_rng.randomize()
 
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board = BoardView.for_count(_config.player_count())
 	if _online and OnlineService.local_seat >= 0:
 		# Like other Ludo apps: your colour at the bottom left, so your dice and
 		# card are on your side of the screen. The board turns; colours stay.
-		_view_turns = BoardView.turns_to_bottom_left(OnlineService.local_seat)
-	content.add_child(_corner_row_for(0, 1))
+		_view_turns = board.turns_to_you(OnlineService.local_seat)
+	content.add_child(_players_row(true))
 	board_holder = CenterContainer.new()
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board_holder.clip_contents = false
-	board = BoardView.new()
 	board.looks = _config.looks()
 	board.setup(_config.seats())
 	board.set_view_turns(_view_turns)
 	board.pawn_tapped.connect(_on_pawn_tapped)
 	board_holder.add_child(board)
 	content.add_child(board_holder)
-	content.add_child(_corner_row_for(3, 2))
+	content.add_child(_players_row(false))
 	content.add_child(_dice_panel())
 	if _online:
 		_timer_label = UIKit.label("", 17, Palette.ACCENT, HORIZONTAL_ALIGNMENT_LEFT, true)
@@ -84,10 +84,11 @@ func build() -> void:
 		_timer_ring = TurnTimerRing.new()
 		_timer_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		# A little outside the dice, so the ring frames it.
-		_timer_ring.offset_left = -10
-		_timer_ring.offset_top = -10
-		_timer_ring.offset_right = 10
-		_timer_ring.offset_bottom = 10
+		var reach := 2 if _six_arms() else 10
+		_timer_ring.offset_left = -reach
+		_timer_ring.offset_top = -reach
+		_timer_ring.offset_right = reach
+		_timer_ring.offset_bottom = reach
 		_dice_button.add_child(_timer_ring)
 		if not _watching:
 			chat = MatchChat.new()
@@ -114,12 +115,14 @@ func build() -> void:
 func _fit_board() -> void:
 	if board == null or board_holder == null or size.x <= 0.0 or size.y <= 0.0:
 		return
-	# The largest square that fits next to the title, player rows and dice panel.
+	# The largest board that fits next to the title, player rows and dice panel.
 	var space := _board_space(board_holder)
-	var side := maxf(220.0, floorf(minf(space.x, space.y)))
-	board.custom_minimum_size = Vector2(side, side)
+	var units := board.board_units()
+	var tall := units.y / units.x
+	var side := maxf(220.0, floorf(minf(space.x, space.y / tall)))
+	board.custom_minimum_size = Vector2(side, floorf(side * tall))
 	_fit_content_to_board(side)
-	board_holder.custom_minimum_size = Vector2(0.0, side)
+	board_holder.custom_minimum_size = Vector2(0.0, board.custom_minimum_size.y)
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_holder.queue_sort()
 
