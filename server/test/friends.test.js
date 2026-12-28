@@ -133,7 +133,7 @@ test("people you played with can be added later, even when offline", async () =>
 });
 
 test("blocking stops chat, reactions, voice, invites, requests and random matches, without telling", async () => {
-  const { signedIn } = setup();
+  const { game, signedIn } = setup();
   const [ann, bob, cat] = [await signedIn("Ann"), await signedIn("Bob"), await signedIn("Cat")];
   await befriend(ann, bob);
   await startMatch(ann, bob);
@@ -158,6 +158,7 @@ test("blocking stops chat, reactions, voice, invites, requests and random matche
   await bob.send({ type: "LEAVE_ROOM" });
   ann.ws.inbox = [];
   await bob.send({ type: "CREATE_ROOM", player_count: 2 });
+  game._internals.history().push({ match_id: "m0", completed_at: "2027-01-01T00:00:00Z", status: "COMPLETED", players: [ann, bob].map((c, i) => ({ player_id: c.player_id, account_id: null, display_name: "", place: i + 1 })) });
   assert.equal(await bob.error({ type: "INVITE_PLAYER", player_id: ann.player_id }), null);
   assert.equal(await bob.error({ type: "FRIEND_REQUEST", player_id: ann.player_id }), null);
   assert.ok(bob.ws.last("INVITE_SENT") && bob.ws.last("FRIEND_REQUEST_SENT"));
@@ -283,4 +284,57 @@ test("a deleted account leaves every friends list, block list and report", async
   assert.ok(!JSON.stringify(store.data.reports).includes(zelda.player_id));
   assert.deepEqual((await bob.friends()).friends, []);
   assert.deepEqual((await cat.friends()).requests, []);
+});
+
+test("online list: names only of friends and recent players; strangers are just a number", async () => {
+  const { game, client, signedIn } = setup();
+  const ann = await signedIn("Ann"), bob = await signedIn("Bob"), cat = await client("Cat"), dan = await client("Dan");
+  const seen = async (c) => { await c.send({ type: "ONLINE_PLAYERS" }); return c.ws.last("PRESENCE").players.map((p) => p.display_name + " " + p.relation).sort(); };
+  for (const c of [ann, bob, cat, dan]) assert.deepEqual(await seen(c), [], "strangers see no names");
+  assert.equal(ann.ws.last("PRESENCE").online_count, 4, "but everyone is counted");
+  await ann.send({ type: "CREATE_ROOM", player_count: 2 });
+  assert.equal(await ann.error({ type: "INVITE_PLAYER", player_id: dan.player_id }), "INVITE_FRIENDS_ONLY");
+  assert.equal(dan.ws.last("INVITE"), null);
+  // Friends, without ever playing together.
+  await ann.send({ type: "FRIEND_REQUEST", player_id: bob.player_id });
+  await bob.send({ type: "FRIEND_ACCEPT", account_id: ann.account_id });
+  assert.deepEqual(await seen(ann), ["Bob friend"]);
+  assert.deepEqual(await seen(bob), ["Ann friend"]);
+  assert.equal(await ann.error({ type: "INVITE_PLAYER", player_id: bob.player_id }), null);
+  assert.equal(bob.ws.last("INVITE").from_name, "Ann");
+  // A finished match makes an account and a guest known to each other.
+  await ann.send({ type: "LEAVE_ROOM" });
+  await ann.send({ type: "CREATE_ROOM", player_count: 2 });
+  await cat.send({ type: "JOIN_ROOM", code: ann.ws.last("ROOM_CREATED").room.code });
+  await cat.send({ type: "SET_READY", ready: true });
+  await ann.send({ type: "START_MATCH" });
+  assert.deepEqual(await seen(cat), [], "not before the match is over");
+  await cat.send({ type: "LEAVE_ROOM" });
+  assert.ok(ann.ws.last("MATCH_COMPLETED"));
+  assert.deepEqual(await seen(cat), ["Ann recent"]);
+  assert.deepEqual(await seen(ann), ["Bob friend", "Cat recent"]);
+  // The automatic updates follow the same rule.
+  for (const c of [ann, cat, dan]) c.ws.inbox = [];
+  game.broadcastPresence();
+  assert.deepEqual([ann, cat, dan].map((c) => c.ws.last("PRESENCE").players.length), [2, 1, 0]);
+  // Blocking hides both from each other.
+  await cat.send({ type: "BLOCK_PLAYER", player_id: ann.player_id });
+  assert.deepEqual(await seen(cat), []);
+  assert.deepEqual(await seen(ann), ["Bob friend"]);
+});
+
+test("online list: 1,000 players with 5,000 matches is quick to send", async () => {
+  const { game } = setup();
+  const people = [];
+  for (let i = 0; i < 1000; i++) {
+    const ws = new FakeSocket();
+    await game.connect(ws, "127.0.0.1").message(JSON.stringify({ type: "HELLO", display_name: "P" + i }));
+    people.push(ws.last("WELCOME").player_id);
+  }
+  for (let i = 0; i < 5000; i++) game._internals.history().push({ match_id: "m" + i, players: [0, 1, 2, 3].map((k) => ({ player_id: people[(i * 7 + k * 13) % 1000], account_id: null })) });
+  const start = Date.now();
+  game.broadcastPresence();
+  const took = Date.now() - start;
+  console.log("broadcast ms:", took);
+  assert.ok(took < 1500, "took " + took + " ms");
 });

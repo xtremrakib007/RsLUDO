@@ -1,7 +1,7 @@
 extends HubScreen
 ## Online hub, laid out like Home. It shows one of three views:
 ## - the hub: pick Classic, Quick or 1 Kill Win, then one tap on a tile finds a match; below it
-##   private rooms, joining by code, and who is online;
+##   private rooms, joining by code, and which friends and recent players are online;
 ## - searching: the seats filling up, a countdown and CANCEL;
 ## - your room or team: the seats, the code to share and what you can do next.
 ## New visitors see a sign-in popup first (Google, email or guest).
@@ -573,12 +573,13 @@ func _room_section() -> Control:
 	return card
 
 
-## Who is online right now, each with a one-tap INVITE. Hidden when nobody else is.
+## Friends and people you played with lately who are online, each with a one-tap INVITE.
+## The server names nobody else. Hidden when none of them is online.
 func _players_section() -> Control:
 	var card := UIKit.card(Palette.PANEL, 24, 16)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
-	box.add_child(UIKit.section_label("PLAYERS ONLINE"))
+	box.add_child(UIKit.section_label("FRIENDS AND RECENT PLAYERS"))
 	_players_box = VBoxContainer.new()
 	_players_box.add_theme_constant_override("separation", 8)
 	box.add_child(_players_box)
@@ -722,8 +723,9 @@ func _render_players(players: Array) -> void:
 	var others := players.filter(func(p: Variant) -> bool: return p is Dictionary and str(p.get("player_id", "")) != OnlineService.player_id and not OnlineService.is_blocked(p))
 	# Shown while an invite makes sense: not during a search, nor in a full room.
 	_players_card.visible = not others.is_empty() and (_view == "hub" or (_view == "room" and _room_has_space))
-	# Players who can join now come first.
-	others.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.get("status", "")) == "online" and str(b.get("status", "")) != "online")
+	# Players who can join now come first, friends before recent players.
+	var rank := func(p: Dictionary) -> int: return (0 if str(p.get("status", "")) == "online" else 2) + (0 if str(p.get("relation", "")) == "friend" else 1)
+	others.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return rank.call(a) < rank.call(b))
 	others = others.slice(0, SHOWN_PLAYERS)
 	# Without a room, INVITE makes one for the two of you first.
 	var can_invite := _view == "hub" or _room_has_space
@@ -738,7 +740,8 @@ func _render_players(players: Array) -> void:
 		name_label.clip_text = true
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		texts.add_child(name_label)
-		texts.add_child(UIKit.label(STATUS_TEXT.get(status, "Online"), 13, Palette.TEXT_MUTED))
+		var relation := str({"friend": "Friend  •  ", "recent": "Played with lately  •  "}.get(str(p.get("relation", "")), ""))
+		texts.add_child(UIKit.label(relation + str(STATUS_TEXT.get(status, "Online")), 13, Palette.TEXT_MUTED))
 		row.add_child(texts)
 		var invite := UIKit.button("INVITE", UIKit.ButtonKind.SECONDARY, 44)
 		invite.custom_minimum_size.x = 104

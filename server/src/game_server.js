@@ -100,6 +100,7 @@ const ERROR_TEXT = {
   THAT_IS_YOU: "That's you.",
   PLAYER_IS_GUEST: "That player is a guest. Guests can't be added as friends.",
   ALREADY_FRIENDS: "You are already friends.",
+  INVITE_FRIENDS_ONLY: "You can only invite friends and players you played with lately. Send your room code to anyone else.",
   UNBLOCK_FIRST: "You blocked this player. Unblock them first.",
   FRIENDS_FULL: "One of you has no room for more friends.",
   REQUEST_GONE: "That friend request is no longer waiting.",
@@ -359,13 +360,18 @@ function createGameServer(options = {}) {
     }
     return counts;
   }
-  function presenceList() {
+  /**
+   * What each player is told about who is online: the counts for everybody, but names only
+   * of their friends and the people they played with lately. Returns session -> message.
+   */
+  function presenceFor() {
     const online = [...players.values()].filter((p) => p.connected && !p.bot);
-    return {
-      online_count: online.length,
-      modes: modeCounts(online),
-      players: online.slice(0, 100).map((p) => ({ player_id: p.id, display_name: p.name, signed_in: !!p.account_id, status: playerStatus(p) })),
-    };
+    const everyone = { type: "PRESENCE", online_count: online.length, modes: modeCounts(online) };
+    const visible = friends.visibleTo(online);
+    return (session) => ({
+      ...everyone,
+      players: visible(session).slice(0, 100).map(({ player: p, relation }) => ({ player_id: p.id, display_name: p.name, signed_in: !!p.account_id, status: playerStatus(p), relation })),
+    });
   }
   function schedulePresence() {
     if (presenceTimer) return;
@@ -373,8 +379,8 @@ function createGameServer(options = {}) {
     if (presenceTimer.unref) presenceTimer.unref();
   }
   function broadcastPresence() {
-    const payload = { type: "PRESENCE", ...presenceList() };
-    for (const p of players.values()) sendTo(p, payload);
+    const messageFor = presenceFor();
+    for (const p of players.values()) if (p.connected && !p.bot) sendTo(p, messageFor(p));
   }
 
   // --- rooms -------------------------------------------------------------
@@ -1258,7 +1264,7 @@ function createGameServer(options = {}) {
     ACCOUNT(ws, session) {
       send(ws, { type: "ACCOUNT", account: accountView(accounts.get(session.account_id)) });
     },
-    ONLINE_PLAYERS(ws) { send(ws, { type: "PRESENCE", ...presenceList() }); },
+    ONLINE_PLAYERS(ws, session) { send(ws, presenceFor()(session)); },
     /**
      * Ranked by coins won online. scope "friends": you and everyone you have finished an
      * online match with. `me` is your own entry and rank (signed-in players on the board).
@@ -1389,6 +1395,7 @@ function createGameServer(options = {}) {
       const target = players.get(String(msg.player_id || ""));
       if (!target || !target.connected || target.bot || target === session) throw Error("PLAYER_OFFLINE");
       if (friends.hasBlocked(session, target)) throw Error("UNBLOCK_FIRST");
+      if (!friends.relation(session, target)) throw Error("INVITE_FRIENDS_ONLY");
       // They blocked this player: the invite goes nowhere, and the sender is not told.
       if (friends.hasBlocked(target, session)) { send(ws, { type: "INVITE_SENT", player_id: target.id, display_name: target.name }); return; }
       const targetRoom = rooms.get(target.room_id);

@@ -32,7 +32,7 @@ func _ready() -> void:
 	await _run("Quick mode, 3 players: two pawns each, the first home wins", _quick_mode.bind(3))
 	await _run("friends' room by code, with a dropped connection mid-match", _friends_room)
 	await _run("Team Up: a partner joins by code, then the pair plays random players", _team_party)
-	await _run("invite a player who is online", _invite)
+	await _run("invite someone you played with", _invite)
 	await _run("keep-alive gets an answer", _keep_alive)
 	await _run("a lone random search gets a bot after 20 seconds and plays it to the end", _bot_fill)
 	print("\n%s" % ("ALL PASSED" if _failures.is_empty() else "FAILED:\n  " + "\n  ".join(_failures)))
@@ -361,6 +361,18 @@ func _invite() -> void:
 	var guest := _client("Invitee")
 	if not await _connected([host, guest]):
 		return
+	# Strangers are not listed: a first match, which one of them leaves at once, makes them known.
+	host.quick_match(2)
+	guest.quick_match(2)
+	if not await _all_received([host, guest], "MATCH_STARTED"):
+		return
+	guest.leave_room()
+	if not await _wait(func() -> bool: return not _last(host, "MATCH_COMPLETED").is_empty(), "the first match to end"):
+		return
+	host.leave_room()
+	_inbox[host].clear()
+	_inbox[guest].clear()
+	await _wait(func() -> bool: return host.room_snapshot.is_empty() and guest.room_snapshot.is_empty(), "both to be out of the first room")
 	host.create_room(2)
 	if not await _wait(func() -> bool: return not _last(host, "ROOM_CREATED").is_empty(), "the room to be created"):
 		return
