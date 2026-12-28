@@ -191,6 +191,13 @@ jobs:
         if: steps.secrets.outputs.has_key == 'true'
         run: tools/check_ads_manifest.sh any
 
+      - name: Check the AAB is signed with the upload key
+        if: steps.secrets.outputs.has_key == 'true'
+        env:
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+        run: KEYSTORE_PASSWORD="${CHECK_KEY_PASSWORD:-$KEY_PASSWORD}" tools/check_aab_signature.sh build/RSLudo-release.aab "$RUNNER_TEMP/upload.keystore" "${CHECK_KEY_ALIAS:-$KEY_ALIAS}"
+
       - name: Remove the upload key from the runner
         if: always()
         run: rm -f "$RUNNER_TEMP/upload.keystore"
