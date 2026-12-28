@@ -47,6 +47,14 @@ func cell_size() -> float:
 	return minf(size.x / SnlBoard.SIZE, size.y / (SnlBoard.SIZE + START_ROWS))
 
 
+## As tall as the board's width allows, up to the room the rest of the screen leaves.
+## Returns the width the squares take.
+func fit_into(space: Vector2) -> float:
+	var height := minf(space.x / SnlBoard.SIZE * (SnlBoard.SIZE + START_ROWS), space.y)
+	custom_minimum_size = Vector2(0, maxf(220.0, floorf(height)))
+	return floorf(height / (SnlBoard.SIZE + START_ROWS) * SnlBoard.SIZE)
+
+
 func board_origin() -> Vector2:
 	var cs := cell_size()
 	var total := Vector2(SnlBoard.SIZE, SnlBoard.SIZE + START_ROWS) * cs

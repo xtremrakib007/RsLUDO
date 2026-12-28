@@ -25,10 +25,9 @@ const VARIATION_NOTES := {
 }
 
 
-## The variations a way of playing offers. Quick is played online only and
-## Snake Ludo on this device only.
+## The variations a way of playing offers. Quick is played online only.
 static func variations(kind: String) -> Array:
-	return [CLASSIC, KILL, SNAKE] if kind == OFFLINE else [CLASSIC, QUICK, KILL]
+	return [CLASSIC, KILL, SNAKE] if kind == OFFLINE else [CLASSIC, QUICK, KILL, SNAKE]
 
 
 ## How many players a game can have: Snake Ludo stops at four.
@@ -88,7 +87,7 @@ static func start_label(kind: String) -> String:
 
 ## What START does. Online kinds return the action the online screen runs:
 ## {"kind": "quick" | "room", "count", "team", "quick_game"}; offline returns
-## {"kind": "offline", "mode", "count", "team"}. 1 Kill Win adds "kill_game": true to either,
+## {"kind": "offline", "mode", "count", "team"}. 1 Kill Win adds "kill_game": true to either, online Snake Ludo adds "snakes_game": true,
 ## and a coin table adds "entry".
 static func start_action(kind: String, variation: String, count: int, team: bool, entry: int = 0) -> Dictionary:
 	if not variation in variations(kind):
@@ -104,6 +103,8 @@ static func start_action(kind: String, variation: String, count: int, team: bool
 	var action := {"kind": "room" if kind == FRIENDS else "quick", "count": count, "team": team, "quick_game": variation == QUICK}
 	if variation == KILL:
 		action["kill_game"] = true
+	elif variation == SNAKE:
+		action["snakes_game"] = true
 	if entry > 0 and entry_allowed(kind, team):
 		action["entry"] = entry
 	return action

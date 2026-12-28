@@ -24,7 +24,7 @@ const TEST_APP_ID := "ca-app-pub-3940256099942544~3347511713"
 const TEST_REWARDED_ID := "ca-app-pub-3940256099942544/5224354917"
 const TEST_INTERSTITIAL_ID := "ca-app-pub-3940256099942544/1033173712"
 ## Screens with a match on them: ads are neither loaded nor shown there.
-const MATCH_SCENES := ["res://scenes/screens/game.tscn", "res://scenes/screens/snl_game.tscn"]
+const MATCH_SCENES := ["res://scenes/screens/game.tscn", "res://scenes/screens/snl_game.tscn", "res://scenes/screens/snl_online_game.tscn"]
 ## Seconds after the app opens before the consent check and SDK start, so
 ## the splash and home screen draw smoothly first.
 const START_DELAY_S := 2.0

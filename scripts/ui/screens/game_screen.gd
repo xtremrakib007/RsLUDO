@@ -60,23 +60,7 @@ func build() -> void:
 	_rng.randomize()
 
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board = BoardView.for_count(_config.player_count())
-	if _online and OnlineService.local_seat >= 0:
-		# Like other Ludo apps: your colour at the bottom left, so your dice and
-		# card are on your side of the screen. The board turns; colours stay.
-		_view_turns = board.turns_to_you(OnlineService.local_seat)
-	content.add_child(_players_row(true))
-	board_holder = CenterContainer.new()
-	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board_holder.clip_contents = false
-	board.looks = _config.looks()
-	board.setup(_config.seats())
-	board.set_view_turns(_view_turns)
-	board.pawn_tapped.connect(_on_pawn_tapped)
-	board_holder.add_child(board)
-	content.add_child(board_holder)
-	content.add_child(_players_row(false))
+	_build_board()
 	content.add_child(_dice_panel())
 	if _online:
 		_timer_label = UIKit.label("", 17, Palette.ACCENT, HORIZONTAL_ALIGNMENT_LEFT, true)
@@ -107,9 +91,40 @@ func build() -> void:
 	if _config.rules.first_capture_wins:
 		show_toast(KILL_INTRO)
 	call_deferred("_restore_board_size")
-	board.sync(local_match.state)
+	_sync_board()
 	_bot_rng.randomize()
 	_after_events()
+
+
+## The board with the players around it.
+func _build_board() -> void:
+	board = BoardView.for_count(_config.player_count())
+	if _online and OnlineService.local_seat >= 0:
+		# Like other Ludo apps: your colour at the bottom left, so your dice and
+		# card are on your side of the screen. The board turns; colours stay.
+		_view_turns = board.turns_to_you(OnlineService.local_seat)
+	content.add_child(_players_row(true))
+	board_holder = CenterContainer.new()
+	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_holder.clip_contents = false
+	board.looks = _config.looks()
+	board.setup(_config.seats())
+	board.set_view_turns(_view_turns)
+	board.pawn_tapped.connect(_on_pawn_tapped)
+	board_holder.add_child(board)
+	content.add_child(board_holder)
+	content.add_child(_players_row(false))
+
+
+## Puts the pawns where the match has them.
+func _sync_board() -> void:
+	board.sync(local_match.state)
+
+
+## The pawns you can tap now.
+func _set_selectable(ids: Array[Vector2i]) -> void:
+	board.set_selectable(ids)
 
 
 func _fit_board() -> void:
@@ -192,7 +207,7 @@ func _on_pawn_tapped(seat: int, pawn: int) -> void:
 
 func _perform_move(chosen: LudoMove) -> void:
 	_busy = true
-	board.set_selectable([] as Array[Vector2i])
+	_set_selectable([] as Array[Vector2i])
 	if _online:
 		OnlineService.move_pawn(chosen.pawn)
 		return
@@ -241,7 +256,7 @@ func _after_events() -> void:
 	var ids: Array[Vector2i] = []
 	for candidate in moves:
 		ids.append(Vector2i(candidate.seat, candidate.pawn))
-	board.set_selectable(ids)
+	_set_selectable(ids)
 
 
 ## Keeps the offline match saved after every turn, so it can be continued later
@@ -276,7 +291,7 @@ func _bot_move(moves: Array[LudoMove]) -> void:
 	_refresh_ui()
 	await _wait(_bot_pause(_bot_rng.randf_range(0.65, 1.15)))
 	if not _all_same_move(moves):
-		board.set_selectable([Vector2i(choice.seat, choice.pawn)] as Array[Vector2i])
+		_set_selectable([Vector2i(choice.seat, choice.pawn)] as Array[Vector2i])
 		await _wait(0.25)
 	_perform_move(choice)
 
@@ -326,7 +341,7 @@ func _play_events(events: Array[GameEvent]) -> void:
 			GameEvent.Type.THREE_SIXES:
 				_show_banner("Three sixes - turn over", Palette.TEXT_MUTED)
 				await _wait(0.9)
-	board.sync(local_match.state)
+	_sync_board()
 
 
 ## Gold stars and a ring of the pawn's colour where it reaches home.
@@ -461,7 +476,7 @@ func _on_online_message(message: Dictionary) -> void:
 func _drain_online_queue() -> void:
 	_draining = true
 	_busy = true
-	board.set_selectable([] as Array[Vector2i])
+	_set_selectable([] as Array[Vector2i])
 	_stop_dice_pulse()
 	while not _online_queue.is_empty() and is_inside_tree():
 		var message: Dictionary = _online_queue.pop_front()
@@ -469,7 +484,7 @@ func _drain_online_queue() -> void:
 		var received := int(message.get("_received_ms", -1))
 		if str(message.get("type", "")) == "RESYNC":
 			_apply_room(room, received)
-			board.sync(local_match.state)
+			_sync_board()
 			continue
 		var sequence := int(message.get("sequence", -1))
 		if sequence <= _last_sequence:
@@ -494,6 +509,8 @@ func _play_online_events(items: Array) -> void:
 		"PAWN_MOVED": GameEvent.Type.PAWN_MOVED,
 		"PAWN_CAPTURED": GameEvent.Type.PAWN_CAPTURED,
 		"PAWN_FINISHED": GameEvent.Type.PAWN_FINISHED,
+		"LADDER_CLIMB": GameEvent.Type.LADDER_CLIMB,
+		"SNAKE_SLIDE": GameEvent.Type.SNAKE_SLIDE,
 		"PLAYER_FINISHED": GameEvent.Type.PLAYER_FINISHED,
 		"GAME_OVER": GameEvent.Type.GAME_OVER,
 	}

@@ -1,6 +1,8 @@
 "use strict";
 // Authoritative Classic Ludo rules. Pure functions over a plain state object so
-// they can be unit tested and persisted as JSON.
+// they can be unit tested and persisted as JSON. Snakes & Ladders shares the turns,
+// places and forfeits here; its board and moves are in snakes.js.
+const snakes = require("./snakes");
 
 // The board has one arm per colour: four arms for 2 to 4 players, six for 5 and 6.
 // Every arm adds 13 track squares. Squares 0 and 8 of each arm are safe.
@@ -31,6 +33,8 @@ const QUICK_PAWNS = 2;
  * `options.kill` (not with Team Up or Quick) plays 1 Kill Win: four pawns each, one already
  * on its start square, and the first capture wins the match on the spot. A player who
  * brings all four home without a capture wins too.
+ * `options.snakes` (up to 4 players, not with the others) plays Snakes & Ladders on that board
+ * (one of snakes.BOARDS): one pawn each, a roll moves it at once.
  */
 function freshState(seats, options = {}) {
   const quick = !!options.quick && !(options.team && seats.length === 4);
@@ -49,6 +53,7 @@ function freshState(seats, options = {}) {
   }
   if (quick) { state.quick_game = true; state.pawns_in_play = QUICK_PAWNS; }
   if (kill) state.kill_game = true;
+  if (options.snakes) snakes.setUp(state, options.snakes);
   return state;
 }
 function teamOf(s, seat) { return s.team ? s.teams[seat] : -1 - seat; }
@@ -99,7 +104,7 @@ function nextTurn(s) {
   }
 }
 function finished(s, seat) { return s.progress[seat].filter((p) => p === homeOf(s)).length === 4; }
-function score(s, seat) { return s.progress[seat].reduce((x, p) => x + p + 1, 0); }
+function score(s, seat) { return s.snakes_game ? s.positions[seat] : s.progress[seat].reduce((x, p) => x + p + 1, 0); }
 /**
  * Team Up: the team whose partners both brought all pawns home; or, when a partner who
  * had not finished left the match, the other team. -9 while undecided (or not Team Up).
@@ -154,9 +159,21 @@ function applyRoll(s, roll) {
   if (roll === 6) s.consecutive_sixes++; else s.consecutive_sixes = 0;
   const rolled = { type: "ROLLED", seat, value: roll };
   if (roll === 6 && s.consecutive_sixes >= 3) { nextTurn(s); return [rolled, { type: "THREE_SIXES", seat }]; }
+  if (s.snakes_game) return [rolled, ...snakesMove(s, seat, roll)];
   if (legalMoves(s, roll).length === 0) { nextTurn(s); return [rolled, { type: "NO_MOVES", seat }]; }
   s.phase = 1;
   return [rolled];
+}
+/** Snakes & Ladders: the pawn walks at once. A six rolls again, except after reaching 100. */
+function snakesMove(s, seat, roll) {
+  const { events, finished: done } = snakes.move(s, seat, roll);
+  if (done) {
+    s.finish_order.push(seat);
+    events.push({ type: "PLAYER_FINISHED", seat, place: s.finish_order.length });
+    if (gameOverIfDecided(s, events)) return events;
+  }
+  if (done || roll !== 6) nextTurn(s);
+  return events;
 }
 /** Pawns (indexes) of `seat` standing on main-track square `track`. */
 function pawnsAt(s, seat, track) {
@@ -226,7 +243,8 @@ function forfeit(s, seat) {
   const wasCurrent = currentSeat(s) === seat;
   const helper = s.finish_order.includes(seat);
   s.forfeited.push(seat);
-  if (!helper) s.progress[seat] = [-1, -1, -1, -1];
+  if (s.snakes_game) s.positions[seat] = 0;
+  else if (!helper) s.progress[seat] = [-1, -1, -1, -1];
   const events = [{ type: "PLAYER_FORFEITED", seat }];
   if (gameOverIfDecided(s, events)) return events;
   if (wasCurrent) nextTurn(s);

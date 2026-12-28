@@ -68,7 +68,7 @@ test("bots: a lone quick-match search gets a bot after 20 seconds and the match 
   const presence = a.ws.last("PRESENCE");
   assert.equal(presence.online_count, 1, "bots are not counted as online players");
   assert.deepEqual(presence.players, [], "nor listed");
-  assert.deepEqual(presence.modes, { classic: 1, team_up: 0, quick: 0, kill: 0 });
+  assert.deepEqual(presence.modes, { classic: 1, team_up: 0, quick: 0, kill: 0, snakes_ladders: 0 });
 });
 
 test("bots: a second player joining in time plays without bots", async () => {

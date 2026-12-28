@@ -80,7 +80,7 @@ var online_players: Array = []
 ## Live player counts per game mode from the server, e.g. {"classic": 12, "team_up": 4}.
 ## Empty until the server sends them (older servers never do).
 var mode_counts: Dictionary = {}
-## The game picked on the online screen ("classic", "quick" or "kill").
+## The game picked on the online screen ("classic", "quick", "kill" or "snakes_ladders").
 var picked_game := "classic"
 ## The entries coin tables offer, from the server (empty: only free matches), and the one picked.
 var coin_entries: Array = []
@@ -167,7 +167,7 @@ func _process(_delta: float) -> void:
 			_hello_sent = true
 			_last_rx_ms = now
 			_next_ping_ms = now + HEARTBEAT_MS
-			_send({"type": "HELLO", "six_arms": true, "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
+			_send({"type": "HELLO", "six_arms": true, "snakes_ladders": true, "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
 		while _socket.get_available_packet_count() > 0:
 			_last_rx_ms = Time.get_ticks_msec()
 			var parsed: Variant = JSON.parse_string(_socket.get_packet().get_string_from_utf8())
@@ -672,10 +672,10 @@ func decline_invite() -> void:
 	_send({"type": "DECLINE_INVITE", "player_id": str(pending_invite.get("from_player_id", ""))})
 	pending_invite = {}
 
-func create_room(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false) -> void: _send(_room_request("CREATE_ROOM", player_count, team, quick_game, kill_game))
+func create_room(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false, snakes_game: bool = false) -> void: _send(_room_request("CREATE_ROOM", player_count, team, quick_game, kill_game, snakes_game))
 func join_room(room_code: String) -> void: _send({"type": "JOIN_ROOM", "code": room_code.strip_edges().to_upper()})
-func quick_match(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false, entry: int = 0) -> void:
-	var message := _room_request("QUICK_MATCH", player_count, team, quick_game, kill_game)
+func quick_match(player_count: int, team: bool = false, quick_game: bool = false, kill_game: bool = false, entry: int = 0, snakes_game: bool = false) -> void:
+	var message := _room_request("QUICK_MATCH", player_count, team, quick_game, kill_game, snakes_game)
 	if entry > 0 and not message.team:
 		message["entry"] = entry
 	_send(message)
@@ -716,10 +716,12 @@ func table_result() -> Dictionary:
 
 
 ## A CREATE_ROOM or QUICK_MATCH message. Team Up needs 4 players; Quick mode (2 pawns,
-## first home wins) is everyone for themselves, so it is never sent with Team Up.
-static func _room_request(kind: String, player_count: int, team: bool, quick_game: bool, kill_game: bool = false) -> Dictionary:
-	var message := {"type": kind, "player_count": player_count, "team": team and player_count == 4}
-	if quick_game and not message.team:
+## first home wins), 1 Kill Win and Snakes & Ladders are never sent with Team Up.
+static func _room_request(kind: String, player_count: int, team: bool, quick_game: bool, kill_game: bool = false, snakes_game: bool = false) -> Dictionary:
+	var message := {"type": kind, "player_count": player_count, "team": team and player_count == 4 and not snakes_game}
+	if snakes_game:
+		message["snakes_game"] = true
+	elif quick_game and not message.team:
 		message["quick_game"] = true
 	elif kill_game and not message.team:
 		message["kill_game"] = true
@@ -906,7 +908,8 @@ func enter_match(room: Dictionary, watch: bool = false) -> bool:
 	last_result = {}
 	var players: Array = room.get("players", [])
 	var count := int(room.get("player_count", players.size()))
-	var config := MatchConfig.create(ClassicMode.ID, count)
+	var snakes := bool(room.get("snakes_game", false))
+	var config := MatchConfig.create(SnakesLaddersMode.ID if snakes else ClassicMode.ID, count)
 	if config == null:
 		return false
 	local_seat = -1
@@ -939,7 +942,7 @@ func enter_match(room: Dictionary, watch: bool = false) -> bool:
 	if not watch:
 		_set_in_room(true)
 	match_tournament_id = str(room.get("tournament_id", "")) if room.get("tournament_id") != null else ""
-	SceneRouter.goto("game")
+	SceneRouter.goto("snl_online_game" if snakes else "game")
 	return true
 
 

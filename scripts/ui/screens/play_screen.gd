@@ -136,8 +136,9 @@ func _variation_section() -> Control:
 	box.add_child(_heading("SELECT VARIATION"))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 28)
-	for id in PlayChoices.variations(kind):
+	var games := PlayChoices.variations(kind)
+	row.add_theme_constant_override("separation", 28 if games.size() <= 3 else 6)
+	for id in games:
 		var button := Button.new()
 		button.name = "Variation" + str(id).capitalize().replace(" ", "")
 		button.focus_mode = Control.FOCUS_NONE

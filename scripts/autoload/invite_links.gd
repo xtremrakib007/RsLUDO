@@ -62,7 +62,7 @@ func _open_online_screen() -> void:
 	if scene == null:
 		return
 	var path := scene.scene_file_path
-	if path.ends_with("online.tscn") or path.ends_with("splash.tscn") or path.ends_with("game.tscn") or path.ends_with("snl_game.tscn"):
+	if path.ends_with("online.tscn") or path.ends_with("splash.tscn") or path.ends_with("game.tscn") or path.ends_with("snl_game.tscn") or path.ends_with("snl_online_game.tscn"):
 		return
 	if not AppState.has_profile():
 		AppState.create_guest_profile()
