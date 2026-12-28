@@ -180,7 +180,7 @@ jobs:
         if: steps.secrets.outputs.has_key == 'true'
         run: |
           # The merged manifest is what goes into the bundle.
-          names=$(find android/build/build/intermediates -path '*merged_manifest*' -name AndroidManifest.xml -exec grep -ho '[[:space:]]package="[^"]*"' {} + | tr -d '[:space:]' | sort -u)
+          names=$(find android/build/build/intermediates -path '*merged_manifest*' -name AndroidManifest.xml -exec grep -ho '[[:space:]]package="[^"]*"' {} + | tr -d ' \t' | sort -u)
           echo "::notice::Built $names"
           [ "$names" = "package=\"$PACKAGE_NAME\"" ] || { echo "::error::Expected $PACKAGE_NAME"; exit 1; }
 
