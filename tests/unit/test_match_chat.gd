@@ -420,3 +420,10 @@ func test_the_microphone_takes_out_rumble_and_hiss() -> void:
 	assert_true(AudioServer.get_bus_effect(bus, 0) is AudioEffectHighPassFilter)
 	assert_true(AudioServer.get_bus_effect(bus, 1) is AudioEffectLowPassFilter)
 	assert_true(AudioServer.get_bus_effect(bus, last) is AudioEffectCapture, "the sound is taken after the filters")
+
+
+## In the browser the sound is made between two frames of the game. With Godot's own
+## 50 ms in reserve, one slow frame already cut holes in voices and in the microphone.
+func test_the_web_version_keeps_enough_sound_in_reserve() -> void:
+	assert_true(int(ProjectSettings.get_setting("audio/driver/output_latency.web", 0)) >= 100, "at least 100 ms for browsers")
+	assert_true(int(ProjectSettings.get_setting("audio/driver/output_latency", 15)) <= 20, "phones keep the short delay")
