@@ -212,6 +212,7 @@ func _slides() -> Array:
 		{"title": str(info.title).to_upper(), "text": event_text, "icon": GameIcon.Kind.STAR, "tint": Color("2a5fb0"), "action": SceneRouter.goto.bind("events")},
 		{"title": "CUPS", "text": "Join a cup for coin prizes, or watch cup matches live.", "icon": GameIcon.Kind.TROPHY, "tint": Color("9a6516"), "action": SceneRouter.goto.bind("tournaments")},
 		{"title": "TEAM UP WITH A FRIEND", "text": "Send your friend a team link, then play 2 vs 2 online together.", "icon": GameIcon.Kind.PEOPLE, "tint": Color("14857c"), "action": _open_party},
+		{"title": "DAILY MISSIONS", "text": "Three new goals every day, and extra coins for doing them all.", "icon": GameIcon.Kind.STAR, "tint": Color("2a7fb0"), "action": SceneRouter.goto.bind("rewards")},
 		{"title": "NEW DICE", "text": "Spend your coins on new dice designs in Rewards.", "icon": GameIcon.Kind.DICE, "tint": Color("7a3fa0"), "action": SceneRouter.goto.bind("rewards")},
 	]
 
@@ -423,3 +424,26 @@ func _claim_daily_bonus() -> void:
 	if is_instance_valid(_nav):
 		var rewards_count := AppState.claimable_count()
 		LobbyKit.set_badge(_nav.find_child("NavRewards", true, false).get_node("Badge") as Label, LobbyKit.count_text(rewards_count))
+	if Reminders.should_offer():
+		_offer_reminders()
+
+
+## Asks once whether the phone may remind the player, right after a bonus was claimed.
+func _offer_reminders() -> void:
+	var popup := PopupCard.new()
+	popup.name = "ReminderOffer"
+	popup.box.add_child(UIKit.title("Keep your streak?", 30, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER))
+	popup.box.add_child(UIKit.label("We can remind you in the evening when your daily bonus is waiting. One reminder a day at most, and you can turn it off in Settings.", 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var yes := UIKit.button("REMIND ME", UIKit.ButtonKind.PRIMARY, 60)
+	yes.name = "RemindMe"
+	yes.pressed.connect(func() -> void:
+		Reminders.turn_on()
+		popup.close())
+	popup.box.add_child(yes)
+	var no := UIKit.button("NO THANKS", UIKit.ButtonKind.GHOST, 50)
+	no.name = "NoThanks"
+	no.pressed.connect(func() -> void:
+		Reminders.not_now()
+		popup.close())
+	popup.box.add_child(no)
+	add_child(popup)

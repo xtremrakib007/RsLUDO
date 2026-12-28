@@ -1,9 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Reminders (com.rsludo.reminders): showing them, and planning them again after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
         <!-- Registers the plugin with Godot: Engine.get_singleton("RsLudoAds"). -->
         <meta-data
             android:name="org.godotengine.plugin.v2.RsLudoAds"
             android:value="com.rsludo.ads.RsLudoAds" />
+        <meta-data
+            android:name="org.godotengine.plugin.v2.RsLudoReminders"
+            android:value="com.rsludo.reminders.RsLudoReminders" />
+        <receiver
+            android:name="com.rsludo.reminders.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

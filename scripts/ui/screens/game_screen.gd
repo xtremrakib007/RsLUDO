@@ -295,6 +295,8 @@ func _play_events(events: Array[GameEvent]) -> void:
 			GameEvent.Type.PAWN_MOVED:
 				await board.animate_move(d["seat"], d["pawn"], d["from"], d["to"])
 			GameEvent.Type.PAWN_CAPTURED:
+				if d["seat"] == _config.owner_seat:
+					AppState.count_in_match("captures")
 				await _play_capture(d["seat"], d["pawn"], d["victim_seat"], d["victim_pawn"])
 				if _config.rules.first_capture_wins:
 					AudioManager.play_win()
@@ -302,6 +304,8 @@ func _play_events(events: Array[GameEvent]) -> void:
 					Fx.confetti(self, 2.2, 50)
 					await _wait(1.0)
 			GameEvent.Type.PAWN_FINISHED:
+				if d["seat"] == _config.owner_seat:
+					AppState.count_in_match("pawns_home")
 				AudioManager.play_pawn_home()
 				_pawn_home_sparkle(d["seat"], d["pawn"])
 				_show_banner("Pawn home!", Palette.seat_color(d["seat"]))

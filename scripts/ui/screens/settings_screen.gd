@@ -38,6 +38,8 @@ func build() -> void:
 	effects_box.add_child(effects)
 	effects_box.add_child(UIKit.label("Moving lights, shining buttons and more sparkles and confetti. Phones start with this off for the smoothest play.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	content.add_child(_setting_card(effects_box))
+	if Reminders.available():
+		_add_reminders_section()
 	if Ads.available():
 		_add_ads_section()
 	if AppUpdates.supported():
@@ -51,6 +53,31 @@ func build() -> void:
 	var reset := UIKit.button("RESET AUDIO SETTINGS", UIKit.ButtonKind.GHOST)
 	reset.pressed.connect(_reset_audio)
 	content.add_child(reset)
+
+## Android app only: one switch for the daily-bonus reminders.
+func _add_reminders_section() -> void:
+	content.add_child(UIKit.section_label("REMINDERS"))
+	var box := VBoxContainer.new()
+	var toggle := CheckBox.new()
+	toggle.name = "Reminders"
+	toggle.text = "Daily bonus reminders"
+	toggle.button_pressed = Reminders.active()
+	toggle.add_theme_font_size_override("font_size", 22)
+	toggle.toggled.connect(func(on: bool) -> void:
+		if on:
+			Reminders.turn_on()
+		else:
+			Reminders.turn_off())
+	Reminders.changed.connect(func() -> void:
+		if not is_instance_valid(toggle):
+			return
+		if toggle.button_pressed and not Reminders.active():
+			show_toast("Allow notifications for RS Ludo in your phone's settings.")
+		toggle.set_pressed_no_signal(Reminders.active()))
+	box.add_child(toggle)
+	box.add_child(UIKit.label("One a day at most, in the evening, when your bonus is waiting.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	content.add_child(_setting_card(box))
+
 
 ## Ad privacy choices: Google's consent form, where the law asks for it (e.g. EEA, UK).
 func _add_ads_section() -> void:
