@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _run("random match, 2 players, played to the end", _quick_match.bind(2))
 	await _run("random match, 4 players, played to the end", _quick_match.bind(4))
 	await _run("Quick mode, 3 players: two pawns each, the first home wins", _quick_mode.bind(3))
+	await _run("Snakes & Ladders, 3 players: rolling only, played to the end", _snakes)
 	await _run("friends' room by code, with a dropped connection mid-match", _friends_room)
 	await _run("Team Up: a partner joins by code, then the pair plays random players", _team_party)
 	await _run("invite someone you played with", _invite)
@@ -354,6 +355,25 @@ func _team_party() -> void:
 		return false
 	_check(bool(result.get("team", false)), "the result is a team result")
 	_check(won.call(leader) == won.call(friend) and won.call(leader) != won.call(solos[0]), "the friends win or lose together")
+
+
+func _snakes() -> void:
+	var clients: Array = []
+	for i in 3:
+		clients.append(_client("Climber %d" % i))
+	if not await _connected(clients):
+		return
+	for c in clients:
+		c.quick_match(3, false, false, false, 0, true)
+		await get_tree().process_frame
+	if not await _all_received(clients, "MATCH_STARTED"):
+		return
+	var room: Dictionary = _last(clients[0], "MATCH_STARTED").get("room", {})
+	_check(bool(room.get("snakes_game", false)), "the room plays Snakes & Ladders")
+	_check(not str(room.state.board.title).is_empty() and not (room.state.board.snakes as Dictionary).is_empty(), "the state brings its board")
+	_check(await _play(clients), "the Snakes & Ladders match finishes")
+	await _all_received(clients, "MATCH_COMPLETED")
+	_check(_last(clients[0], "MATCH_COMPLETED").get("result", {}).get("mode", "") == "snakes_ladders", "the result says which game it was")
 
 
 func _invite() -> void:

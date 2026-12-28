@@ -1,6 +1,6 @@
 extends HubScreen
 ## Online hub, laid out like Home. It shows one of three views:
-## - the hub: pick Classic, Quick or 1 Kill Win, then one tap on a tile finds a match; below it
+## - the hub: pick Classic, Quick, 1 Kill Win or Snake Ludo, then one tap on a tile finds a match; below it
 ##   private rooms, joining by code, and which friends and recent players are online;
 ## - searching: the seats filling up, a countdown and CANCEL;
 ## - your room or team: the seats, the code to share and what you can do next.
@@ -9,8 +9,9 @@ extends HubScreen
 const AccountScreenScript := preload("res://scripts/ui/screens/account_screen.gd")
 const STATUS_TEXT := {"online": "Online", "in_room": "In a room", "playing": "Playing", "in_tournament": "In a tournament"}
 ## The games you can pick for the player-count tiles.
-const GAMES := {"classic": "4 pawns each. First to bring them all home wins.", "quick": "2 pawns each. First to bring both home wins.", "kill": "The first player to capture a pawn wins. Stars are safe!"}
-const GAME_TITLES := {"classic": "Classic", "quick": "Quick", "kill": "1 Kill Win"}
+const GAMES := {"classic": "4 pawns each. First to bring them all home wins.", "quick": "2 pawns each. First to bring both home wins.", "kill": "The first player to capture a pawn wins. Stars are safe!", "snakes_ladders": "Climb the ladders, dodge the snakes, first to 100 wins."}
+const GAME_TITLES := {"classic": "Classic", "quick": "Quick", "kill": "1 Kill Win", "snakes_ladders": "Snake Ludo"}
+const SNAKES_ROOM_TEXT := "Snakes & Ladders on a surprise board, first to 100 wins"
 const KILL_ROOM_TEXT := "The first player to capture a pawn wins"
 ## The room card line for a Quick mode room.
 const QUICK_ROOM_TEXT := "Quick: 2 pawns each, first to bring both home wins"
@@ -126,7 +127,7 @@ func build() -> void:
 
 
 ## What a tile does: {"kind": "quick", "count": n, "team": bool} for a random match (with
-## "quick_game" or "kill_game": true for those games), or {"kind": "party"} to get a team code for a friend.
+## "quick_game", "kill_game" or "snakes_game": true for those games), or {"kind": "party"} to get a team code for a friend.
 static func next_action(tile_id: String, game_id: String, entry: int = 0) -> Dictionary:
 	match tile_id:
 		"friends":
@@ -138,6 +139,8 @@ static func next_action(tile_id: String, game_id: String, entry: int = 0) -> Dic
 		action["quick_game"] = true
 	elif game_id == "kill":
 		action["kill_game"] = true
+	elif game_id == "snakes_ladders":
+		action["snakes_game"] = true
 	if entry > 0:
 		action["entry"] = entry
 	return action
@@ -301,14 +304,14 @@ func _invite_banner() -> Control:
 	return card
 
 
-## Classic, Quick or 1 Kill Win on top, then tiles like Home's: one tap finds a match.
+## Classic, Quick, 1 Kill Win or Snake Ludo on top, then tiles like Home's: one tap finds a match.
 func _picker_section() -> Control:
 	_picker = VBoxContainer.new()
 	_picker.name = "Picker"
 	_picker.add_theme_constant_override("separation", 14)
 	_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var games := HBoxContainer.new()
-	games.add_theme_constant_override("separation", 12)
+	games.add_theme_constant_override("separation", 8)
 	for id in GAMES:
 		games.add_child(_game_button(id))
 	_picker.add_child(games)
@@ -362,7 +365,7 @@ func _play_tile(id: String) -> void:
 		_status.text = "Not connected. Enter your server's address below, then tap CONNECT."
 
 
-## CLASSIC, QUICK or 1 KILL WIN, with how many are playing it right now.
+## CLASSIC, QUICK, 1 KILL WIN or SNAKE LUDO, with how many are playing it right now.
 func _game_button(id: String) -> Button:
 	var pill := Button.new()
 	pill.name = "Game" + id.capitalize()
@@ -373,7 +376,7 @@ func _game_button(id: String) -> Button:
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_theme_constant_override("separation", 0)
-	stack.add_child(UIKit.title(str(GAME_TITLES[id]).to_upper(), 22, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	stack.add_child(UIKit.title(str(GAME_TITLES[id]).to_upper(), 19, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var count := UIKit.label("", 14, Color("7ff0bd"), HORIZONTAL_ALIGNMENT_CENTER)
 	stack.add_child(count)
 	UIKit.ignore_mouse_recursive(stack)
@@ -484,6 +487,8 @@ func _show_search(room: Dictionary) -> void:
 static func game_of(flags: Dictionary) -> String:
 	if bool(flags.get("quick_game", false)):
 		return "quick"
+	if bool(flags.get("snakes_game", false)):
+		return "snakes_ladders"
 	return "kill" if bool(flags.get("kill_game", false)) else "classic"
 
 
@@ -612,11 +617,15 @@ func _select_game(game_id: String) -> void:
 ## Team Up is always free.
 func _refresh_tiles() -> void:
 	var entry := OnlineService.picked_entry
+	var counts := PlayChoices.counts(OnlineService.picked_game)
 	for id in ["2", "3", "4", "5", "6"]:
+		_player_tiles[id].visible = int(id) in counts
 		var game := str(GAME_TITLES[OnlineService.picked_game])
 		if PlayChoices.is_long(OnlineService.picked_game, int(id)):
 			game += ", long match"
 		(_player_tiles[id].find_child("Subtitle", true, false) as Label).text = game if entry <= 0 else "Win %s coins" % group_digits(int(Rewards.entry_prizes(entry, int(id)).first))
+	# Team Up is Ludo only.
+	(_player_tiles["team_up"].get_parent() as Control).visible = OnlineService.picked_game != PlayChoices.SNAKE
 	(_player_tiles["team_up"].find_child("Subtitle", true, false) as Label).text = "2 vs 2" if entry <= 0 else "2 vs 2, free"
 	(_player_tiles["friends"].find_child("Subtitle", true, false) as Label).text = "with a friend" if entry <= 0 else "friend, free"
 
@@ -832,6 +841,8 @@ func _show_room(room: Dictionary) -> void:
 		_room_info.text += "\n" + QUICK_ROOM_TEXT
 	elif bool(room.get("kill_game", false)):
 		_room_info.text += "\n" + KILL_ROOM_TEXT
+	elif bool(room.get("snakes_game", false)):
+		_room_info.text += "\n" + SNAKES_ROOM_TEXT
 	# Only what you can do now: say you are ready, or (as the host, with everyone ready) start.
 	_ready_button.visible = lobby and not _my_ready
 	_ready_button.text = "I'M READY"
@@ -1100,11 +1111,11 @@ func _run_queued_action() -> void:
 		"party":
 			OnlineService.create_party()
 		"room":
-			OnlineService.create_room(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)))
+			OnlineService.create_room(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)), bool(action.get("snakes_game", false)))
 		"join":
 			OnlineService.join_room(str(action.get("code", "")))
 		"quick":
-			OnlineService.quick_match(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)), int(action.get("entry", 0)))
+			OnlineService.quick_match(int(action.get("count", 4)), bool(action.get("team", false)), bool(action.get("quick_game", false)), bool(action.get("kill_game", false)), int(action.get("entry", 0)), bool(action.get("snakes_game", false)))
 		_:
 			return
 	_status.text = queued_status_text(action, true)

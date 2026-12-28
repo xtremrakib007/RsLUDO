@@ -47,11 +47,7 @@ func snl_match_board_title() -> String:
 func _fit_board() -> void:
 	if board == null or size.x <= 0.0 or size.y <= 0.0:
 		return
-	# As tall as the board's width allows, up to the room the rest of the HUD leaves.
-	var space := _board_space(board)
-	var height := minf(space.x / SnlBoard.SIZE * (SnlBoard.SIZE + SnlBoardView.START_ROWS), space.y)
-	board.custom_minimum_size = Vector2(0, maxf(220.0, floorf(height)))
-	_fit_content_to_board(floorf(height / (SnlBoard.SIZE + SnlBoardView.START_ROWS) * SnlBoard.SIZE))
+	_fit_content_to_board(board.fit_into(_board_space(board)))
 
 
 func _pausable() -> Node:
@@ -95,36 +91,7 @@ func _maybe_bot_roll() -> void:
 
 
 func _play_events(events: Array[GameEvent]) -> void:
-	for event in events:
-		var d := event.data
-		match event.type:
-			GameEvent.Type.PAWN_MOVED:
-				await board.animate_walk(d["seat"], d["from"], d["to"])
-			GameEvent.Type.LADDER_CLIMB:
-				AudioManager.play_ladder()
-				_show_banner("Ladder! Up to %d" % d["to"], Palette.ACCENT)
-				await _wait(0.25)
-				await board.animate_climb(d["seat"], d["to"])
-			GameEvent.Type.SNAKE_SLIDE:
-				AudioManager.play_snake()
-				_show_banner("GULP! Down to %d" % d["to"], Palette.SNAKE_BODY)
-				await board.animate_slide(d["seat"], d["from"], d["to"])
-			GameEvent.Type.PLAYER_FINISHED:
-				AudioManager.play_win()
-				_show_banner("%s reached 100 - %s place!" % [_name(d["seat"]), place_name(int(d.get("place", 1)))], Palette.seat_color(d["seat"]))
-				Fx.confetti(self, 2.2, 50)
-				await CaptureAnimator.celebrate(board, board.pawn_node(d["seat"]), board.cell_size())
-				await _wait(0.4)
-			GameEvent.Type.EXTRA_TURN:
-				_show_banner("Roll again!", Palette.ACCENT)
-				await _wait(0.35)
-			GameEvent.Type.NO_MOVES:
-				_show_banner("Need exactly %d to reach 100" % (SnlBoard.LAST_SQUARE - snl_match.state.position_of(d["seat"])), Palette.TEXT_MUTED)
-				await _wait(0.8)
-			GameEvent.Type.THREE_SIXES:
-				_show_banner("Three sixes - turn over", Palette.TEXT_MUTED)
-				await _wait(0.9)
-	board.sync(snl_match.state)
+	await SnlPlayback.play(self, board, snl_match.state, events)
 
 
 func _refresh_ui() -> void:
@@ -143,5 +110,4 @@ func _finish_place(seat: int) -> int:
 
 
 func _panel_status(seat: int) -> String:
-	var square := snl_match.state.position_of(seat)
-	return "Square %d" % square if square > SnlState.OFF_BOARD else "At start"
+	return SnlPlayback.status_text(snl_match.state, seat)

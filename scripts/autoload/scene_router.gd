@@ -26,6 +26,7 @@ const SCREENS := {
 	"result": "res://scenes/screens/result.tscn",
 	"board_select": "res://scenes/screens/board_select.tscn",
 	"snl_game": "res://scenes/screens/snl_game.tscn",
+	"snl_online_game": "res://scenes/screens/snl_online_game.tscn",
 }
 const FADE_TIME := 0.16
 

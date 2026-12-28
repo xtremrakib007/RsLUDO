@@ -80,5 +80,5 @@ test("kill: searches only match each other, are counted, and rooms keep the game
   await e.send({ type: "CREATE_ROOM", player_count: 3, kill_game: true });
   assert.equal(e.ws.last("ROOM_CREATED").room.kill_game, true);
   await e.send({ type: "ONLINE_PLAYERS" });
-  assert.deepEqual(e.ws.last("PRESENCE").modes, { classic: 1, team_up: 0, quick: 1, kill: 3 });
+  assert.deepEqual(e.ws.last("PRESENCE").modes, { classic: 1, team_up: 0, quick: 1, kill: 3, snakes_ladders: 0 });
 });

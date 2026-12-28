@@ -208,6 +208,7 @@ func _slides() -> Array:
 	if bool(event.claimed):
 		event_text = "Done this week! A new event starts in %d day%s." % [int(event.days_left), "" if int(event.days_left) == 1 else "s"]
 	return [
+		{"title": "NEW: SNAKES ONLINE", "text": "Snakes & Ladders with friends or random players, with chat and voice.", "icon": GameIcon.Kind.SNAKE, "tint": Color("2f9e5a"), "action": _open_snakes},
 		{"title": "NEW: 5 AND 6 PLAYERS", "text": "A six-sided board with two new colours. Online, with friends or on this phone.", "icon": GameIcon.Kind.DICE, "tint": Color("8a3fc4"), "action": _open_six},
 		{"title": str(info.title).to_upper(), "text": event_text, "icon": GameIcon.Kind.STAR, "tint": Color("2a5fb0"), "action": SceneRouter.goto.bind("events")},
 		{"title": "CUPS", "text": "Join a cup for coin prizes, or watch cup matches live.", "icon": GameIcon.Kind.TROPHY, "tint": Color("9a6516"), "action": SceneRouter.goto.bind("tournaments")},
@@ -300,6 +301,11 @@ func _links_row() -> Control:
 
 
 ## Quick, because Classic with six is a very long match.
+func _open_snakes() -> void:
+	AppState.pending_play = {"kind": PlayChoices.ONLINE, "count": 2, "variation": PlayChoices.SNAKE}
+	SceneRouter.goto("play")
+
+
 func _open_six() -> void:
 	AppState.pending_play = {"kind": PlayChoices.ONLINE, "count": 6, "variation": PlayChoices.QUICK}
 	SceneRouter.goto("play")

@@ -9,6 +9,7 @@ const { AccountService } = require("./accounts");
 const { providerName } = require("./firebase");
 const { createMatchChat, cleanText } = require("./chat");
 const { createFriends } = require("./friends");
+const snakes = require("./snakes");
 const coins = require("./coins");
 
 const PROTOCOL_VERSION = 2;
@@ -115,7 +116,7 @@ const SOCIAL_PENDING_TTL_MS = 10 * 60_000;
 const DEFAULT_ROLL_MS = 10_000;
 const DEFAULT_MOVE_MS = 15_000;
 /** Rough time (ms) the apps spend animating each event before the next player can act. */
-const ANIMATION_MS = { ROLLED: 1400, NO_MOVES: 700, THREE_SIXES: 900, PAWN_CAPTURED: 4000, PAWN_FINISHED: 400, PLAYER_FINISHED: 1000, PLAYER_FORFEITED: 900 };
+const ANIMATION_MS = { ROLLED: 1400, NO_MOVES: 700, THREE_SIXES: 900, PAWN_CAPTURED: 4000, PAWN_FINISHED: 400, PLAYER_FINISHED: 1000, PLAYER_FORFEITED: 900, LADDER_CLIMB: 1100, SNAKE_SLIDE: 2400 };
 /** Names of pawn looks (scripts/core/rewards.gd TOKENS), and the ones bots wear. */
 const LOOK = /^[a-z_]{1,20}$/;
 const BOT_LOOKS = ["classic", "king", "ninja", "wizard", "hero", "astronaut", "panda", "robot"];
@@ -165,6 +166,7 @@ function safeDisplayName(value) {
 function createGameServer(options = {}) {
   const store = options.store;
   const clock = options.clock || Date.now;
+  const pickBoard = options.pickBoard || ((count) => crypto.randomInt(count));
   const rollDie = options.rollDie || (() => crypto.randomInt(1, 7));
   const randomInt = options.randomInt || ((n) => crypto.randomInt(n));
   // Turn timers: time to roll, and time to pick a pawn after rolling. When one runs
@@ -352,11 +354,11 @@ function createGameServer(options = {}) {
    * rooms are left out. Real numbers only; apps show a "be the first" line at zero.
    */
   function modeCounts(online) {
-    const counts = { classic: 0, team_up: 0, quick: 0, kill: 0 };
+    const counts = { classic: 0, team_up: 0, quick: 0, kill: 0, snakes_ladders: 0 };
     for (const p of online) {
       const room = rooms.get(p.room_id);
       if (!room || room.tournament_id || !["LOBBY", "PLAYING"].includes(room.status) || !findMember(room, p.id)) continue;
-      counts[room.team ? "team_up" : room.quick_game ? "quick" : room.kill_game ? "kill" : "classic"] += 1;
+      counts[room.snakes_game ? "snakes_ladders" : room.team ? "team_up" : room.quick_game ? "quick" : room.kill_game ? "kill" : "classic"] += 1;
     }
     return counts;
   }
@@ -408,6 +410,8 @@ function createGameServer(options = {}) {
       quick_game: !!room.quick_game,
       // 1 Kill Win: the first capture wins the match.
       kill_game: !!room.kill_game,
+      // Snakes & Ladders: the board and the pawns' squares are in the state.
+      snakes_game: !!room.snakes_game,
       // Team Up with a friend: two partners waiting together before they search for opponents.
       party_lobby: !!room.party_lobby,
       // Coin table: what everyone puts in when the match starts, and what the places win (0: free).
@@ -474,10 +478,17 @@ function createGameServer(options = {}) {
     return room.seats.find((m) => m && m.seat === seat) || null;
   }
 
-  /** Apps from before the six-armed board cannot show it, so they never get into such a match. */
-  function canShow(session, room) { return room.player_count <= 4 || !!(session.ws && session.ws.six_arms); }
+  /** Apps from before the six-armed board or online Snakes & Ladders cannot show them, so they never get into such a match. */
+  function canShow(session, room) {
+    const ws = session.ws || {};
+    return (room.player_count <= 4 || !!ws.six_arms) && (!room.snakes_game || !!ws.snakes_ladders);
+  }
   /** The room flag of the game a player asked for; none means Classic. */
   function gameFlags(msg, count) {
+    if (msg.snakes_game) {
+      if (count > 4) throw Error("INVALID_PLAYER_COUNT");
+      return { snakes_game: true };
+    }
     if (msg.team && count === 4) return { team: true };
     if (msg.quick_game) return { quick_game: true };
     return msg.kill_game ? { kill_game: true } : {};
@@ -709,7 +720,7 @@ function createGameServer(options = {}) {
     room.status = "PLAYING";
     room.match_id = id();
     room.started_at = clock();
-    room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team, quick: !!room.quick_game, kill: !!room.kill_game });
+    room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team, quick: !!room.quick_game, kill: !!room.kill_game, snakes: room.snakes_game ? snakes.BOARDS[pickBoard(snakes.BOARDS.length)] : null });
     // A little extra for the apps to open the board.
     setTurnDeadline(room, [{ type: "ROLLED" }]);
     planBot(room, [{ type: "ROLLED" }]);
@@ -749,7 +760,7 @@ function createGameServer(options = {}) {
     const order = rules.ranking(state);
     const bySeat = new Map(room.seats.filter(Boolean).map((m) => [m.seat, m]));
     const result = {
-      result_id: id(), match_id: room.match_id, room_id: room.id, mode: "classic",
+      result_id: id(), match_id: room.match_id, room_id: room.id, mode: room.snakes_game ? "snakes_ladders" : "classic",
       started_at: room.started_at ? new Date(room.started_at).toISOString() : null,
       completed_at: new Date(clock()).toISOString(),
       status: (state.forfeited || []).length > 0 ? "forfeit" : "completed",
@@ -1129,6 +1140,7 @@ function createGameServer(options = {}) {
     session.connected = true;
     ws.player = session;
     ws.six_arms = msg.six_arms === true;
+    ws.snakes_ladders = msg.snakes_ladders === true;
     send(ws, {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: accountView(accounts.get(session.account_id)), auth_error: authError,
@@ -1320,10 +1332,10 @@ function createGameServer(options = {}) {
       const count = Number(msg.player_count || 2);
       if (!rules.PLAYER_COUNTS.includes(count)) throw Error("INVALID_PLAYER_COUNT");
       // Only join a search whose players are all still connected, so nobody is matched with someone who left.
-      // Each game (Classic, Team Up, Quick mode, 1 Kill Win) only matches with players of the same game.
+      // Each game (Classic, Team Up, Quick mode, 1 Kill Win, Snakes & Ladders) only matches with players of the same game.
       const flags = gameFlags(msg, count);
       const entry = checkedEntry(session, msg);
-      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && (r.entry || 0) === entry && ["team", "quick_game", "kill_game"].every((flag) => !!r[flag] === !!flags[flag]) && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r) && !hasBlocks([session], r));
+      let room = [...rooms.values()].find((r) => r.status === "LOBBY" && r.quick && r.player_count === count && (r.entry || 0) === entry && ["team", "quick_game", "kill_game", "snakes_game"].every((flag) => !!r[flag] === !!flags[flag]) && r.seats.some(Boolean) && r.seats.some((m) => !m) && everyoneHere(r) && !hasBlocks([session], r));
       if (!room) { room = makeRoom(count, { quick: true, search_started_at: clock(), ...flags, ...(entry ? { entry } : {}) }); seatPlayer(room, session, true); }
       else seatPlayer(room, session, true);
       // Quick-match rooms start themselves as soon as every seat is taken.

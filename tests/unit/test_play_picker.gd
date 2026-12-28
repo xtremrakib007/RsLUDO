@@ -22,9 +22,9 @@ func _close(screen: Node) -> void:
 
 
 func test_variations_for_each_way_to_play() -> void:
-	assert_eq(PlayChoices.variations(PlayChoices.ONLINE), ["classic", "quick", "kill"])
-	assert_eq(PlayChoices.variations(PlayChoices.FRIENDS), ["classic", "quick", "kill"])
-	assert_eq(PlayChoices.variations(PlayChoices.OFFLINE), ["classic", "kill", "snakes_ladders"], "Quick is online only, Snake Ludo is on this phone only")
+	assert_eq(PlayChoices.variations(PlayChoices.ONLINE), ["classic", "quick", "kill", "snakes_ladders"])
+	assert_eq(PlayChoices.variations(PlayChoices.FRIENDS), ["classic", "quick", "kill", "snakes_ladders"])
+	assert_eq(PlayChoices.variations(PlayChoices.OFFLINE), ["classic", "kill", "snakes_ladders"], "Quick is online only")
 	assert_true(PlayChoices.team_allowed("classic", 4))
 	assert_false(PlayChoices.team_allowed("classic", 3), "Team Up needs 4 players")
 	assert_false(PlayChoices.team_allowed("quick", 4), "Quick is never Team Up")
