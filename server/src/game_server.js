@@ -4,6 +4,7 @@
 // accepts anything with `send(string)`, `close()` and `readyState`.
 const crypto = require("node:crypto");
 const rules = require("./rules");
+const bot = require("./bot");
 const T = require("./tournaments");
 const { AccountService } = require("./accounts");
 const { providerName } = require("./firebase");
@@ -556,9 +557,8 @@ function createGameServer(options = {}) {
   // --- bots ----------------------------------------------------------------
   // When a quick match has waited BOT_FILL_MS without filling, bots take the empty
   // seats. A bot is a server-side session that is always connected; it rolls and
-  // moves after a short pause, picking pawns like the turn timer does (capture, then
-  // home, out of base, safe squares, then the most advanced pawn). Bots never join
-  // friends' rooms, parties or tournaments.
+  // moves after a short pause, choosing pawns with bot.js. Bots never join friends'
+  // rooms, parties or tournaments.
   function isBot(m) { const p = m && players.get(m.id); return !!(p && p.bot); }
   function humans(room) { return room.seats.filter((m) => m && !isBot(m)); }
   function pause([min, max]) { return min + (max > min ? randomInt(max - min + 1) : 0); }
@@ -618,7 +618,7 @@ function createGameServer(options = {}) {
     if (!isBot(member)) { room.bot_due = null; return; }
     member.idle_turns = 0;
     const state = room.state;
-    applyEvents(room, state.phase === 0 ? rules.applyRoll(state, rollDie()) : rules.applyMove(state, rules.autoMovePawn(state)));
+    applyEvents(room, state.phase === 0 ? rules.applyRoll(state, rollDie()) : rules.applyMove(state, bot.chooseMove(state)));
   }
   /** True when every player still racing is a bot (the people finished or left). */
   function onlyBotsLeft(room) {
