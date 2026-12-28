@@ -10,6 +10,8 @@ signal pawn_tapped(seat: int, pawn: int)
 
 const HOP_TIME := 0.15
 const RETURN_TIME := 0.45
+## A pawn's radius, in squares.
+const PAWN_RADIUS := 0.52
 
 var active_seats: Array[int] = [0, 1, 2, 3]
 ## Vector2i(seat, pawn) -> PawnToken
@@ -23,6 +25,8 @@ var _selectable: Array[Vector2i] = []
 var view_turns: int = 0
 ## The board itself, drawn once and reused; only the pawns move.
 var _picture: StillPicture
+## Pictures of standing pawns, one per colour.
+var _pawn_pictures: PawnPictures
 ## Where _paint draws.
 var _canvas: CanvasItem
 
@@ -31,6 +35,9 @@ func _init() -> void:
 	_picture = StillPicture.new(_paint)
 	_picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_picture)
+	_pawn_pictures = PawnPictures.new()
+	_pawn_pictures.changed = _redraw_pawns
+	add_child(_pawn_pictures)
 
 
 func _ready() -> void:
@@ -239,6 +246,7 @@ func _on_resized() -> void:
 	# The frame and its shadow reach a little outside the board.
 	_picture.margin = ceilf(cell_size())
 	_picture.refresh()
+	_refresh_pawn_pictures()
 
 
 func _rebuild_pawns() -> void:
@@ -250,9 +258,23 @@ func _rebuild_pawns() -> void:
 			var pawn := PawnToken.new()
 			pawn.seat = seat
 			pawn.look = str(looks.get(seat, "classic"))
+			pawn.pictures = _pawn_pictures
 			add_child(pawn)
 			_pawns[Vector2i(seat, i)] = pawn
 	_layout_pawns()
+	_refresh_pawn_pictures()
+
+
+func _refresh_pawn_pictures() -> void:
+	var wanted := {}
+	for seat in active_seats:
+		wanted[seat] = str(looks.get(seat, "classic"))
+	_pawn_pictures.refresh(wanted, cell_size() * PAWN_RADIUS)
+
+
+func _redraw_pawns() -> void:
+	for id in _pawns:
+		(_pawns[id] as PawnToken).queue_redraw()
 
 
 func _pawn_offset() -> Vector2:
@@ -286,7 +308,7 @@ func _layout_pawns() -> void:
 			var id: Vector2i = members[j]
 			var node := pawn_node(id.x, id.y)
 			var offset := Vector2.ZERO
-			var radius := cs * 0.52
+			var radius := cs * PAWN_RADIUS
 			if count > 1:
 				var angle := TAU * j / count - PI / 2.0
 				offset = Vector2(cos(angle), sin(angle)) * cs * 0.26

@@ -65,6 +65,14 @@ var step_index: int = 0
 ## Ladder climbing: arms reach up alternately while > 0.
 var climb_t: float = 0.0
 var _time: float = 0.0
+## Ready-made pictures of standing pawns, shared by the whole board (optional).
+var pictures: PawnPictures
+## This pawn is only drawn into those pictures: no shadow, and the feet at its position.
+var model := false
+var _still: Node2D
+## What the picture was last drawn with: [texture, region, radius].
+var _still_shows := []
+static var _plain: CanvasItemMaterial
 ## Flight path used by set_fly() (knockback after a capture).
 var fly_start: Vector2 = Vector2.ZERO
 var fly_end: Vector2 = Vector2.ZERO
@@ -144,6 +152,44 @@ func kick_foot_position() -> Vector2:
 	return position + _body_transform() * (hip + Vector2.from_angle(PI * 0.5 - 1.45 * kick) * r * 0.62)
 
 
+## Standing normally, as in the pictures. Hopping, facing and leaning only move the picture.
+func is_resting() -> bool:
+	return not (_walking() or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or face != Face.NORMAL)
+
+
+func _blinking() -> bool:
+	return not model and fmod(_time + seat * 1.3, 3.7) < 0.12
+
+
+## Shows the ready-made picture instead of drawing the figure, if there is one.
+func _show_picture(body: Transform2D) -> bool:
+	var usable := pictures != null and pictures.has(seat, look) and is_resting() and not (highlighted and _blinking())
+	if _still != null:
+		_still.visible = usable
+	if not usable:
+		return false
+	if _still == null:
+		_still = Node2D.new()
+		if _plain == null:
+			# Colours in a see-through texture are already multiplied by their alpha.
+			_plain = CanvasItemMaterial.new()
+			_plain.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+		_still.material = _plain
+		_still.draw.connect(_draw_still)
+		add_child(_still)
+	_still.transform = body
+	var wanted := [pictures.texture(), pictures.region(seat), radius]
+	if _still_shows != wanted:
+		_still_shows = wanted
+		_still.queue_redraw()
+	return true
+
+
+func _draw_still() -> void:
+	if pictures != null and pictures.has(seat, look):
+		_still.draw_texture_rect_region(pictures.texture(), Rect2(PawnPictures.ROOM.position * radius, PawnPictures.ROOM.size * radius), pictures.region(seat))
+
+
 func _walking() -> bool:
 	return walk_t > 0.0 and walk_t < 1.0
 
@@ -207,12 +253,15 @@ func _draw() -> void:
 
 	# Ground shadow, smaller while in the air. A pawn tumbling or upside down
 	# (rolling, flying, landing head-first) casts none, since it would turn with it.
-	if absf(wrapf(rotation, -PI, PI)) < 0.6:
+	if not model and absf(wrapf(rotation, -PI, PI)) < 0.6:
 		var shadow_scale := 1.0 - clampf(lift / (r * 2.0), 0.0, 0.6)
 		draw_set_transform(Vector2(0, r * 0.95), 0.0, Vector2(shadow_scale, 0.3 * shadow_scale))
 		draw_circle(Vector2.ZERO, r * 0.6, Color(0, 0, 0, 0.3))
 
-	var body_xf := _body_transform()
+	var body_xf := Transform2D.IDENTITY if model else _body_transform()
+	if _show_picture(body_xf):
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	draw_set_transform_matrix(body_xf)
 	if look == "hero":
 		_draw_cape(r)
@@ -472,7 +521,7 @@ func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, o
 			draw_line(e + Vector2(-1, 1) * head_r * 0.12, e + Vector2(1, -1) * head_r * 0.12, Palette.TEXT_DARK, line_width, true)
 		draw_circle(centre + Vector2(head_r * 0.3, head_r * 0.5), head_r * 0.13, Color("7a2a2a"))
 		return
-	var blink := fmod(_time + seat * 1.3, 3.7) < 0.12
+	var blink := _blinking()
 	for ex in [head_r * 0.05, head_r * 0.5]:
 		var e := Vector2(centre.x + ex, eye_y)
 		if blink:
