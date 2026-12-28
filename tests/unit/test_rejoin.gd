@@ -66,9 +66,11 @@ func test_your_own_line_shows_how_long_the_seat_is_kept() -> void:
 	assert_eq(game_script.offline_text(0), "Connection lost. Still trying to reconnect...")
 	var screen := await _open(0)
 	OnlineService.rejoin_grace_ms = 90000
-	OnlineService.set("_offline_since_ms", Time.get_ticks_msec() - 30000)
+	# The clock counts from the start of this run, which can be only seconds ago.
+	var away := mini(30000, Time.get_ticks_msec())
+	OnlineService.set("_offline_since_ms", Time.get_ticks_msec() - away)
 	var left := OnlineService.seat_kept_ms_left()
-	assert_true(left > 59000 and left <= 60000, "about 60 seconds left after 30 seconds offline, got %d" % left)
+	assert_true(left > 89000 - away and left <= 90000 - away, "%d ms offline are taken off the 90 seconds, got %d" % [away, left])
 	await tree.process_frame
 	assert_true(str(screen.get("_timer_label").text).begins_with("Connection lost. Reconnecting"), "the turn line says the seat is kept")
 	await _close(screen)

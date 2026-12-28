@@ -215,9 +215,10 @@ test("party: a partner who drops out briefly while waiting in the party keeps th
 });
 
 test("party: invites go to one partner only, and say it is a Team Up party", async () => {
-  const { client } = setup();
+  const { game, client } = setup();
   const leader = await client("Ana");
   const friend = await client("Ben");
+  game._internals.history().push({ match_id: "m0", completed_at: "2027-01-01T00:00:00Z", status: "COMPLETED", players: [leader, friend].map((c, i) => ({ player_id: c.id, account_id: null, display_name: "", place: i + 1 })) });
   const other = await client("Cal");
   await leader.send({ type: "CREATE_PARTY" });
   await leader.send({ type: "INVITE_PLAYER", player_id: friend.id });

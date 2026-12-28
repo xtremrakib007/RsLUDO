@@ -1,7 +1,7 @@
 class_name PlayerSheet
 extends PopupCard
 ## What you can do about another player: add as a friend, mute (during a match),
-## block, or report. Opened from the match chat, the players online and the friends list.
+## block, or report. Opened from the match chat, the online list and the friends list.
 ## The answers from the server show as short notes on the screen below (BaseScreen).
 
 const REASONS := [

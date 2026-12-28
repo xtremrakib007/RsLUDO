@@ -70,7 +70,7 @@ func _render() -> void:
 		var friends := sorted_friends(data.get("friends", []))
 		_section("YOUR FRIENDS (%d)" % friends.size())
 		if friends.is_empty():
-			_note("No friends yet. Add people you played with below, tap MORE next to a player on the Online screen, or tap a name in the match chat.")
+			_note("No friends yet. Add people you played with below, or tap a name in the match chat.")
 		for f in friends:
 			_friend_row(f)
 		var recent: Array = data.get("recent", [])

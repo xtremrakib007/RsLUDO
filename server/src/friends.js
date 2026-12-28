@@ -12,6 +12,9 @@ const MAX_FRIENDS = 200;
 const MAX_REQUESTS = 50;
 const MAX_BLOCKED = 500;
 const MAX_RECENT = 15;
+/** Who counts as "played with lately" in the online list and for invites. */
+const RECENT_PEOPLE = 30;
+const RECENT_MATCHES = 5000;
 const MAX_REPORTS = 500;
 const DAY_MS = 24 * 60 * 60_000;
 const REPORT_KEEP_MS = 90 * DAY_MS;
@@ -74,6 +77,53 @@ function createFriends(hooks) {
     return { session: sessionForAccount(accountId), account, name: account.display_name };
   }
 
+  // --- who may see and invite whom -----------------------------------------------
+  let recentIndex = new Map();
+  let recentFor = null;
+  /** Person -> the people they finished their latest matches with. Rebuilt when a match is added. */
+  function recentPeople() {
+    const rows = hooks.history();
+    if (recentFor && recentFor.rows === rows && recentFor.length === rows.length) return recentIndex;
+    recentFor = { rows, length: rows.length };
+    recentIndex = new Map();
+    for (let i = rows.length - 1; i >= Math.max(0, rows.length - RECENT_MATCHES); i--) {
+      const keys = (rows[i].players || []).map((p) => (p.account_id ? "a:" + p.account_id : "p:" + p.player_id));
+      for (const mine of keys) {
+        if (!recentIndex.has(mine)) recentIndex.set(mine, new Set());
+        const seen = recentIndex.get(mine);
+        for (const other of keys) if (other !== mine && seen.size < RECENT_PEOPLE) seen.add(other);
+      }
+    }
+    return recentIndex;
+  }
+  const keysOf = (p) => (p.account_id ? ["a:" + p.account_id, "p:" + p.id] : ["p:" + p.id]);
+  /** "friend", "recent" (finished a match together lately) or null for a stranger. */
+  function relation(session, other) {
+    if (other.account_id && listOf(accountOf(session), "friends").includes(other.account_id)) return "friend";
+    const index = recentPeople();
+    const theirs = keysOf(other);
+    return keysOf(session).some((key) => index.has(key) && theirs.some((x) => index.get(key).has(x))) ? "recent" : null;
+  }
+  /**
+   * Returns session -> [{ player, relation }]: the connected friends and recent players that
+   * session may see. Never strangers, nor anyone when one of the two blocked the other.
+   */
+  function visibleTo(online) {
+    const byKey = new Map();
+    for (const p of online) for (const key of keysOf(p)) byKey.set(key, p);
+    return (session) => {
+      const found = new Map();
+      const add = (key, kind) => {
+        const p = byKey.get(key);
+        if (p && p !== session && !found.has(p) && !blockedBetween(session, p)) found.set(p, kind);
+      };
+      for (const accountId of listOf(accountOf(session), "friends")) add("a:" + accountId, "friend");
+      const index = recentPeople();
+      for (const mine of keysOf(session)) for (const key of index.get(mine) || []) add(key, "recent");
+      return [...found].map(([player, kind]) => ({ player, relation: kind }));
+    };
+  }
+
   // --- blocking ----------------------------------------------------------------
   function hasBlocked(a, b) {
     if (!a || !b) return false;
@@ -128,6 +178,7 @@ function createFriends(hooks) {
     if (theirs) sendTo(theirs, { type: "FRIEND_ADDED", display_name: me.display_name });
     push(me);
     push(other);
+    hooks.schedulePresence();
   }
 
   // --- reports -----------------------------------------------------------------
@@ -206,7 +257,7 @@ function createFriends(hooks) {
       const other = accounts.get(String(msg.account_id || ""));
       const mine = other && drop(me, "friends", other.id);
       const theirs = other && drop(other, "friends", me.id);
-      if (mine || theirs) { accounts.saveAccounts(); push(other); }
+      if (mine || theirs) { accounts.saveAccounts(); push(other); hooks.schedulePresence(); }
       send(ws, view(session));
     },
     /** No chat, voice, invites, friend requests or random matches between the two players. */
@@ -225,6 +276,7 @@ function createFriends(hooks) {
         session.blocked_players = [...(session.blocked_players || []), { player_id: who.session.id, display_name: who.name }].slice(-MAX_BLOCKED);
         hooks.persistLive();
       }
+      hooks.schedulePresence();
       send(ws, { type: "PLAYER_BLOCKED", display_name: who.name, player_id: who.session ? who.session.id : null });
       send(ws, view(session));
     },
@@ -236,6 +288,7 @@ function createFriends(hooks) {
       if (me && drop(me, "blocked", accountId)) accounts.saveAccounts();
       session.blocked_players = (session.blocked_players || []).filter((x) => x.player_id !== playerId);
       hooks.persistLive();
+      hooks.schedulePresence();
       send(ws, view(session));
     },
     REPORT_PLAYER(ws, session, msg) {
@@ -311,6 +364,7 @@ function createFriends(hooks) {
 
   /** Forgets a deleted account everywhere. `playerIds` are its sessions' ids. */
   function removeAccount(accountId, playerIds, ghostName) {
+    recentFor = null;
     for (const a of accounts.accounts) for (const key of ["friends", "friend_requests", "blocked"]) drop(a, key, accountId);
     for (const p of players.values()) for (const x of p.blocked_players || []) if (playerIds.has(x.player_id)) x.display_name = ghostName;
     const theirs = (person) => person.account_id === accountId || playerIds.has(person.player_id);
@@ -319,7 +373,7 @@ function createFriends(hooks) {
     saveReports();
   }
 
-  return { commands, blockedBetween, hasBlocked, chatMuted, removeAccount, tick: purgeReports };
+  return { commands, relation, visibleTo, blockedBetween, hasBlocked, chatMuted, removeAccount, tick: purgeReports };
 }
 
 module.exports = { createFriends, REASONS };

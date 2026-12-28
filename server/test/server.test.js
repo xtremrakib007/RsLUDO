@@ -89,10 +89,11 @@ test("accounts and sessions survive a server restart", async () => {
   assert.ok(!JSON.stringify(store.data.sessions).includes(token), "session tokens are stored hashed");
 });
 
-test("presence lists connected players with their status", async () => {
+test("presence lists players you played with, with their status", async () => {
   const { game, client } = setup();
   const a = await client("Alice");
   const b = await client("Bob");
+  game._internals.history().push({ match_id: "m0", completed_at: "2027-01-01T00:00:00Z", status: "COMPLETED", players: [a, b].map((c, i) => ({ player_id: c.id, account_id: null, display_name: "", place: i + 1 })) });
   await a.send({ type: "CREATE_ROOM", player_count: 2 });
   await b.send({ type: "ONLINE_PLAYERS" });
   const presence = b.ws.last("PRESENCE");
@@ -104,10 +105,11 @@ test("presence lists connected players with their status", async () => {
   assert.equal(b.ws.last("PRESENCE").online_count, 1);
 });
 
-test("players can invite an online player into their room", async () => {
-  const { client } = setup();
+test("players can invite someone they played with into their room", async () => {
+  const { game, client } = setup();
   const a = await client("Alice");
   const b = await client("Bob");
+  game._internals.history().push({ match_id: "m0", completed_at: "2027-01-01T00:00:00Z", status: "COMPLETED", players: [a, b].map((c, i) => ({ player_id: c.id, account_id: null, display_name: "", place: i + 1 })) });
   await a.send({ type: "CREATE_ROOM", player_count: 2 });
   await a.send({ type: "INVITE_PLAYER", player_id: b.id });
   const invite = b.ws.last("INVITE");

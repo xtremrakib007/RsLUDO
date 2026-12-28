@@ -98,12 +98,13 @@ test("six: bots fill a search for five", async () => {
 });
 
 test("six: an app without the board is told to update", async () => {
-  const { client } = setup();
+  const { game, client } = setup();
   const host = await client("Ana"), old = await client("Old", {}), fresh = await client("New");
   await host.send({ type: "CREATE_ROOM", player_count: 6 });
   const code = host.ws.last("ROOM_CREATED").room.code;
   await old.send({ type: "JOIN_ROOM", code });
   assert.equal(old.ws.last("ERROR").reason, "UPDATE_NEEDED");
+  game._internals.history().push({ match_id: "m0", completed_at: "2027-01-01T00:00:00Z", status: "COMPLETED", players: [host, old].map((c, i) => ({ player_id: c.id, account_id: null, display_name: "", place: i + 1 })) });
   await host.send({ type: "INVITE_PLAYER", player_id: old.id });
   assert.equal(host.ws.last("ERROR").reason, "PLAYER_NEEDS_UPDATE");
   assert.equal(old.ws.last("INVITE"), null);
