@@ -66,5 +66,5 @@ static func skin_tone(seat: int) -> Color:
 
 
 ## Seat colour faded towards grey, for seats nobody plays in.
-static func inactive_seat_color(seat: int) -> Color:
-	return seat_color(seat).lerp(Color("d9d6cc"), 0.72)
+static func inactive_seat_color(seat: int, faded_to: Color = Color("d9d6cc")) -> Color:
+	return seat_color(seat).lerp(faded_to, 0.72)

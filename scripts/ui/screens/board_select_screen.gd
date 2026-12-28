@@ -37,6 +37,7 @@ func build() -> void:
 	board_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board_preview.custom_minimum_size = Vector2(0, 480)
 	board_preview.setup(_boards[_index], [] as Array[int])
+	board_preview.set_theme_look(AppState.board_theme)
 	board_preview.gui_input.connect(_on_preview_input)
 	row.add_child(board_preview)
 	var next := _arrow_button(false)

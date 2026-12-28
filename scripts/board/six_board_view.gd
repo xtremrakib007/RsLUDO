@@ -70,10 +70,10 @@ func _draw_frame(cs: float) -> void:
 		for k in shadow.size():
 			shadow[k] += Vector2(0.0, cs * 0.22)
 		_canvas.draw_colored_polygon(shadow, Color(0.0, 0.0, 0.0, 0.16))
-	_canvas.draw_colored_polygon(_shape_to_local(SixBoardLayout.outline(0.27)), Color("07101f"))
-	_canvas.draw_colored_polygon(_shape_to_local(SixBoardLayout.outline(0.22)), Color("b88a3b"))
-	_outline(SixBoardLayout.outline(0.24), Color("fff0bd"), maxf(1.0, cs * 0.05))
-	_canvas.draw_colored_polygon(_shape_to_local(SixBoardLayout.outline(0.02)), Color("101c30"))
+	_canvas.draw_colored_polygon(_shape_to_local(SixBoardLayout.outline(0.27)), _look.frame)
+	_canvas.draw_colored_polygon(_shape_to_local(SixBoardLayout.outline(0.22)), _look.rim)
+	_outline(SixBoardLayout.outline(0.24), _look.rim_light, maxf(1.0, cs * 0.05))
+	_canvas.draw_colored_polygon(_shape_to_local(SixBoardLayout.outline(0.02)), _look.floor)
 
 
 func _outline(points: PackedVector2Array, color: Color, width: float) -> void:
@@ -86,27 +86,27 @@ func _draw_yard(seat: int, cs: float) -> void:
 	var color := _seat_color(seat)
 	var shape := SixBoardLayout.yard_shape(seat)
 	_canvas.draw_colored_polygon(_shape_to_local(shape), color.darkened(0.2))
-	_outline(shape, Color("e4c47d"), maxf(1.0, cs * 0.05))
+	_outline(shape, _look.trim, maxf(1.0, cs * 0.05))
 	var middle := grid_to_local(SixBoardLayout.yard_centre(seat))
 	var r := cs * SixBoardLayout.YARD_RADIUS
 	_canvas.draw_circle(middle + Vector2(0, cs * 0.06), r, Color(0.015, 0.025, 0.05, 0.35))
-	_canvas.draw_circle(middle, r, Color("f5f0e4"))
-	_canvas.draw_arc(middle, r, 0.0, TAU, 64, Color("a98549"), maxf(1.0, cs * 0.05), true)
+	_canvas.draw_circle(middle, r, _look.well)
+	_canvas.draw_arc(middle, r, 0.0, TAU, 64, _look.well_line, maxf(1.0, cs * 0.05), true)
 	for pawn in BoardLayout.PAWNS_PER_PLAYER:
 		var centre := grid_to_local(_slot_point(seat, pawn))
 		_canvas.draw_circle(centre + Vector2(0, cs * 0.05), cs * 0.56, Color(0.015, 0.025, 0.05, 0.3))
-		_canvas.draw_circle(centre, cs * 0.53, Color("e5e0d5"))
-		_canvas.draw_arc(centre, cs * 0.53, PI, TAU, 32, Color("fff7df"), maxf(1.5, cs * 0.06), true)
-		_canvas.draw_arc(centre, cs * 0.53, 0.0, PI, 32, Color("927344"), maxf(1.5, cs * 0.05), true)
+		_canvas.draw_circle(centre, cs * 0.53, _look.slot)
+		_canvas.draw_arc(centre, cs * 0.53, PI, TAU, 32, _look.slot_light, maxf(1.5, cs * 0.06), true)
+		_canvas.draw_arc(centre, cs * 0.53, 0.0, PI, 32, _look.slot_shade, maxf(1.5, cs * 0.05), true)
 
 
 func _draw_track_square(index: int, cs: float) -> void:
 	var point := SixBoardLayout.track_point(index)
 	var owner_seat := index / BoardLayout.SEGMENT_LENGTH if index % BoardLayout.SEGMENT_LENGTH == 0 else -1
-	var fill := Color("f0eee7") if owner_seat < 0 else _seat_color(owner_seat).lightened(0.25)
+	var fill: Color = _look.tile if owner_seat < 0 else _seat_color(owner_seat).lightened(0.25)
 	_draw_square(point, SixBoardLayout.track_arm(index), fill, cs)
 	if BoardLayout.is_safe_index(index):
-		_draw_star(grid_to_local(point), cs * 0.34, Color("a9823f") if owner_seat < 0 else Color("fff4d5"))
+		_draw_star(grid_to_local(point), cs * 0.34, _look.star if owner_seat < 0 else Color("fff4d5"))
 
 
 ## One square, turned with its arm.
@@ -124,8 +124,8 @@ func _draw_middle(cs: float) -> void:
 	for seat in SixBoardLayout.ARMS:
 		var shape := SixBoardLayout.centre_triangle(seat)
 		_canvas.draw_colored_polygon(_shape_to_local(shape), _seat_color(seat).darkened(0.08))
-		_outline(shape, Color("f8e3b0"), maxf(1.0, cs * 0.04))
+		_outline(shape, _look.middle_line, maxf(1.0, cs * 0.04))
 	var middle := grid_to_local(SixBoardLayout.CENTRE)
-	_canvas.draw_arc(middle, cs * 0.8, 0.0, TAU, 48, Color("fff0c5"), maxf(1.0, cs * 0.035), true)
-	_canvas.draw_circle(middle, cs * 0.13, Color("e6c47b"))
-	_canvas.draw_circle(middle, cs * 0.065, Color("fff4d6"))
+	_canvas.draw_arc(middle, cs * 0.8, 0.0, TAU, 48, _look.ring, maxf(1.0, cs * 0.035), true)
+	_canvas.draw_circle(middle, cs * 0.13, _look.knob)
+	_canvas.draw_circle(middle, cs * 0.065, _look.knob_light)

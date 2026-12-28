@@ -53,6 +53,16 @@ const TOKENS := [
 	{"id": "robot", "title": "Robot", "price": 2000},
 ]
 
+## Board looks bought with coins. BoardTheme has each one's colours. Only you see yours.
+const BOARD_THEMES := [
+	{"id": "classic", "title": "Classic", "price": 0},
+	{"id": "wood", "title": "Wood", "price": 600},
+	{"id": "candy", "title": "Candy", "price": 1000},
+	{"id": "ice", "title": "Ice", "price": 1000},
+	{"id": "night", "title": "Night", "price": 1800},
+	{"id": "festival", "title": "Festival", "price": 2500},
+]
+
 ## One challenge runs each week (Monday to Sunday), in this order.
 const EVENTS := [
 	{"id": "classic_week", "title": "Classic Week", "text": "Win 3 Classic Ludo matches", "stat": "wins_classic", "target": 3, "coins": 300},
@@ -128,6 +138,13 @@ static func dice_style(style_id: String) -> Dictionary:
 		if style.id == style_id:
 			return style
 	return DICE_STYLES[0]
+
+
+static func board_theme(theme_id: String) -> Dictionary:
+	for entry in BOARD_THEMES:
+		if entry.id == theme_id:
+			return entry
+	return BOARD_THEMES[0]
 
 
 static func achievement(achievement_id: String) -> Dictionary:

@@ -59,6 +59,8 @@ var daily_streak: int = 0
 var claimed_achievements: Array = []
 var owned_dice: Array = ["classic"]
 var dice_style: String = "classic"
+var owned_boards: Array = ["classic"]
+var board_theme: String = "classic"
 ## Tokens you own and the one your pawns wear (see Rewards.TOKENS).
 var owned_tokens: Array = ["classic"]
 var token_look: String = "classic"
@@ -360,6 +362,21 @@ func buy_dice(style_id: String) -> bool:
 	return true
 
 
+## Plays on a board theme, buying it first when you do not own it yet. False when it cannot.
+func use_board_theme(theme_id: String) -> bool:
+	var entry := Rewards.board_theme(theme_id)
+	if entry.id != theme_id:
+		return false
+	if not (theme_id in owned_boards):
+		if coins < int(entry.price):
+			return false
+		coins -= int(entry.price)
+		owned_boards.append(theme_id)
+	board_theme = theme_id
+	_save_profile()
+	return true
+
+
 ## Wears a token, buying it first when you do not own it yet. False when it cannot.
 func use_token(token_id: String) -> bool:
 	var entry := Rewards.token(token_id)
@@ -509,6 +526,7 @@ func _rewards_data() -> Dictionary:
 		"coins": coins, "stats": stats.duplicate(), "daily_last_day": daily_last_day, "daily_streak": daily_streak,
 		"claimed_achievements": claimed_achievements.duplicate(), "owned_dice": owned_dice.duplicate(), "dice_style": dice_style,
 		"owned_tokens": owned_tokens.duplicate(), "token_look": token_look,
+		"owned_boards": owned_boards.duplicate(), "board_theme": board_theme,
 		"booked_moves": booked_moves.duplicate(),
 		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed,
 		"mission_day": mission_day, "mission_counts": mission_counts.duplicate(), "missions_claimed": missions_claimed.duplicate(),
@@ -530,7 +548,14 @@ func _apply_rewards_data(data: Dictionary) -> void:
 	dice_style = str(data.get("dice_style", "classic"))
 	if not (dice_style in owned_dice):
 		dice_style = "classic"
-	# Older versions of the app save no tokens: keep the ones on this device then.
+	# Older versions of the app save no board themes or tokens: keep the ones on this device then.
+	if data.has("owned_boards"):
+		owned_boards = _strings(data.owned_boards)
+		board_theme = str(data.get("board_theme", "classic"))
+	if not ("classic" in owned_boards):
+		owned_boards.push_front("classic")
+	if not (board_theme in owned_boards):
+		board_theme = "classic"
 	if data.has("owned_tokens"):
 		owned_tokens = _strings(data.owned_tokens)
 		token_look = str(data.get("token_look", "classic"))

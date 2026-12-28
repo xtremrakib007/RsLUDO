@@ -7,7 +7,6 @@ extends Control
 const HOP_TIME := 0.16
 ## Height of the START strip, in board squares.
 const START_ROWS := 0.9
-const CELL_COLORS := [Color("fde8b0"), Color("c8ecd9"), Color("cfe3fb"), Color("f8d2df"), Color("e4d8f7")]
 const LADDER_WOOD := Color("c98a45")
 const LADDER_EDGE := Color("7a4d1f")
 
@@ -15,6 +14,8 @@ var board: SnlBoard
 var seats: Array[int] = []
 var _pawns: Dictionary = {}
 var _state: SnlState = null
+## The colours the board is drawn with (see BoardTheme).
+var _look: Dictionary = BoardTheme.CLASSIC
 
 
 func _ready() -> void:
@@ -32,6 +33,12 @@ func setup(p_board: SnlBoard, p_seats: Array[int]) -> void:
 	seats = p_seats.duplicate()
 	if is_inside_tree():
 		_rebuild_pawns()
+	queue_redraw()
+
+
+## Draws the board in one of Rewards.BOARD_THEMES.
+func set_theme_look(theme_id: String) -> void:
+	_look = BoardTheme.colors(theme_id)
 	queue_redraw()
 
 
@@ -247,7 +254,8 @@ func _draw() -> void:
 	var side := cs * SnlBoard.SIZE
 	var frame := Rect2(origin, Vector2(side, side)).grow(cs * 0.18)
 	draw_style_box(UIKit.flat_style(Color(0, 0, 0, 0.3), int(cs * 0.4)), Rect2(frame.position + Vector2(0, cs * 0.15), frame.size))
-	draw_style_box(UIKit.flat_style(Palette.BOARD_FRAME, int(cs * 0.4)), frame)
+	var edge: Color = _look.squares_frame if _look.ornament == "" else _look.rim
+	draw_style_box(UIKit.flat_style(_look.squares_frame, int(cs * 0.4), edge, 0 if _look.ornament == "" else maxi(1, int(cs * 0.06))), frame)
 	_draw_squares(cs)
 	_draw_start_strip(cs)
 	for bottom in board.ladders:
@@ -268,11 +276,11 @@ func _draw_squares(cs: float) -> void:
 	for square in range(1, SnlBoard.LAST_SQUARE + 1):
 		var cell := SnlBoard.cell_of(square)
 		var rect := Rect2(board_origin() + Vector2(cell) * cs, Vector2(cs, cs))
-		var base: Color = CELL_COLORS[(9 - cell.y) % CELL_COLORS.size()]
+		var base: Color = _look.squares[(9 - cell.y) % _look.squares.size()]
 		var fill := base if (cell.x + cell.y) % 2 == 0 else base.darkened(0.07)
 		draw_rect(rect, fill)
-		draw_rect(rect, Color(Palette.BOARD_FRAME, 0.18), false, maxf(1.0, cs * 0.025))
-		draw_string(font, rect.position + Vector2(cs * 0.08, cs * 0.3), str(square), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Palette.TEXT_DARK)
+		draw_rect(rect, Color(_look.squares_frame, 0.18), false, maxf(1.0, cs * 0.025))
+		draw_string(font, rect.position + Vector2(cs * 0.08, cs * 0.3), str(square), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _look.number)
 		if square == SnlBoard.LAST_SQUARE:
 			_draw_trophy(rect.get_center() + Vector2(0, cs * 0.12), cs * 0.3)
 

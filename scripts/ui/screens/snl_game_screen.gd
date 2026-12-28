@@ -21,6 +21,7 @@ func build() -> void:
 	board = SnlBoardView.new()
 	board.looks = _config.looks()
 	board.setup(snl_match.board, _config.seats())
+	board.set_theme_look(AppState.board_theme)
 	content.add_child(board)
 	content.add_child(_corner_row(3, 2))
 	content.add_child(_dice_panel())
