@@ -39,7 +39,7 @@ jobs:
     env:
       GODOT_VERSION: 4.4.1-stable
       TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.4.1.stable
-      PACKAGE_NAME: com.rsludo.game
+      PACKAGE_NAME: com.rssmart.rsludo
     steps:
       - name: Check signing secrets
         id: secrets
@@ -175,6 +175,14 @@ jobs:
           timeout 1500 /tmp/godot/godot --headless --path . --export-release "Android Release" build/RSLudo-release.aab 2>&1 | tee export.log
           test -s build/RSLudo-release.aab || { echo "AAB was not created"; exit 1; }
           ls -la build/
+
+      - name: Check the package name
+        if: steps.secrets.outputs.has_key == 'true'
+        run: |
+          # The merged manifest is what goes into the bundle.
+          names=$(find android/build/build/intermediates -path '*merged_manifest*' -name AndroidManifest.xml -exec grep -ho '[[:space:]]package="[^"]*"' {} + | tr -d '[:space:]' | sort -u)
+          echo "::notice::Built $names"
+          [ "$names" = "package=\"$PACKAGE_NAME\"" ] || { echo "::error::Expected $PACKAGE_NAME"; exit 1; }
 
       - name: Check the app opens invite links
         if: steps.secrets.outputs.has_key == 'true'
