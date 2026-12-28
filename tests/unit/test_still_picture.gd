@@ -33,3 +33,39 @@ func test_without_a_screen_the_shapes_are_drawn_directly() -> void:
 	assert_true(painted.has(picture) or picture.is_still(), "the picture is never missing")
 	picture.queue_free()
 	await tree.process_frame
+
+
+func test_standing_pawns_share_one_picture_per_colour() -> void:
+	var board := BoardView.for_count(6)
+	board.size = Vector2(600, 700)
+	board.looks = {1: "robot"}
+	board.setup([0, 1, 2, 3, 4, 5] as Array[int])
+	tree.root.add_child(board)
+	await tree.process_frame
+	var pictures: PawnPictures = board.get("_pawn_pictures")
+	assert_eq((pictures.get("_looks") as Dictionary).size(), 6, "one picture for each colour")
+	assert_eq(str(pictures.get("_looks")[1]), "robot", "with the token that player chose")
+	assert_true(board.pawn_node(3, 2).pictures == pictures, "every pawn uses them")
+	if DisplayServer.get_name() == "headless":
+		assert_false(pictures.has(0, "classic"), "without a screen the shapes are drawn")
+	board.queue_free()
+	await tree.process_frame
+
+
+func test_only_a_pawn_standing_normally_is_shown_as_a_picture() -> void:
+	var pawn := PawnToken.new()
+	assert_true(pawn.is_resting(), "standing")
+	pawn.highlighted = true
+	pawn.lift = 5.0
+	pawn.facing = -1.0
+	assert_true(pawn.is_resting(), "bouncing on the spot only moves the picture")
+	pawn.set_hop(0.5)
+	assert_false(pawn.is_resting(), "walking moves arms and legs")
+	pawn.set_hop(1.0)
+	for change in [["arm_raise", 0.5], ["kick", 0.5], ["prop", PawnToken.Prop.SWORD], ["dizzy", true], ["knocked_out", true], ["climb_t", 0.3], ["face", PawnToken.Face.LAUGH]]:
+		var before: Variant = pawn.get(change[0])
+		pawn.set(change[0], change[1])
+		assert_false(pawn.is_resting(), "%s is drawn live" % change[0])
+		pawn.set(change[0], before)
+	assert_true(pawn.is_resting(), "standing again")
+	pawn.free()
