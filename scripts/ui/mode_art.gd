@@ -73,7 +73,7 @@ func _draw_snakes_ladders(origin: Vector2, side: float) -> void:
 	var cell := (side - pad * 2.0) / 5.0
 	for row in 5:
 		for col in 5:
-			var color: Color = SnlBoardView.CELL_COLORS[row % SnlBoardView.CELL_COLORS.size()]
+			var color: Color = BoardTheme.CLASSIC.squares[row % BoardTheme.CLASSIC.squares.size()]
 			if (row + col) % 2 == 1:
 				color = color.darkened(0.08)
 			draw_rect(Rect2(origin + Vector2(pad + col * cell, pad + row * cell), Vector2(cell, cell)), color)

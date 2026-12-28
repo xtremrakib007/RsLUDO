@@ -214,7 +214,7 @@ func _slides() -> Array:
 		{"title": "CUPS", "text": "Join a cup for coin prizes, or watch cup matches live.", "icon": GameIcon.Kind.TROPHY, "tint": Color("9a6516"), "action": SceneRouter.goto.bind("tournaments")},
 		{"title": "TEAM UP WITH A FRIEND", "text": "Send your friend a team link, then play 2 vs 2 online together.", "icon": GameIcon.Kind.PEOPLE, "tint": Color("14857c"), "action": _open_party},
 		{"title": "DAILY MISSIONS", "text": "Three new goals every day, and extra coins for doing them all.", "icon": GameIcon.Kind.STAR, "tint": Color("2a7fb0"), "action": SceneRouter.goto.bind("rewards")},
-		{"title": "NEW DICE", "text": "Spend your coins on new dice designs in Rewards.", "icon": GameIcon.Kind.DICE, "tint": Color("7a3fa0"), "action": SceneRouter.goto.bind("rewards")},
+		{"title": "NEW BOARDS", "text": "Spend your coins on board themes, dice and tokens in Rewards.", "icon": GameIcon.Kind.DICE, "tint": Color("7a3fa0"), "action": SceneRouter.goto.bind("rewards")},
 	]
 
 

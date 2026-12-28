@@ -19,6 +19,8 @@ var _pawns: Dictionary = {}
 var _state: MatchState = null
 ## seat -> how that player's pawns look (see Rewards.TOKENS).
 var looks: Dictionary = {}
+## The colours the board is drawn with (see BoardTheme).
+var _look: Dictionary = BoardTheme.CLASSIC
 var _selectable: Array[Vector2i] = []
 ## Quarter turns (clockwise) the board is shown with. Online, the board turns so
 ## your own colour sits at the bottom left; the rules never see this.
@@ -52,6 +54,12 @@ func setup(seats: Array[int]) -> void:
 	active_seats = seats.duplicate()
 	if is_inside_tree():
 		_rebuild_pawns()
+	_picture.refresh()
+
+
+## Draws the board in one of Rewards.BOARD_THEMES.
+func set_theme_look(theme_id: String) -> void:
+	_look = BoardTheme.colors(theme_id)
 	_picture.refresh()
 
 
@@ -322,7 +330,7 @@ func _layout_pawns() -> void:
 func _seat_color(seat: int) -> Color:
 	if active_seats.has(seat):
 		return Palette.seat_color(seat)
-	return Palette.inactive_seat_color(seat)
+	return Palette.inactive_seat_color(seat, _look.empty)
 
 
 ## Draws the board (not the pawns) on `canvas`. Called by _picture, which keeps the result.
@@ -338,17 +346,17 @@ func _paint(canvas: CanvasItem) -> void:
 
 	# Luxury presentation: midnight enamel foundation, brushed-gold trim,
 	# a second champagne bevel and a deep soft shadow.
-	var shadow := UIKit.flat_style(Color("07101f"), int(cs * 0.42), Color("d6b66c"), maxf(1.0, cs * 0.065), int(cs * 0.17))
+	var shadow := UIKit.flat_style(_look.frame, int(cs * 0.42), _look.frame_edge, maxf(1.0, cs * 0.065), int(cs * 0.17))
 	shadow.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
 	shadow.shadow_size = maxi(5, int(cs * 0.3))
 	shadow.shadow_offset = Vector2(0.0, cs * 0.2)
 	_canvas.draw_style_box(shadow, frame)
-	var gold_rim := UIKit.flat_style(Color("b88a3b"), int(cs * 0.32), Color("fff0bd"), maxf(1.0, cs * 0.05), int(cs * 0.1))
+	var gold_rim := UIKit.flat_style(_look.rim, int(cs * 0.32), _look.rim_light, maxf(1.0, cs * 0.05), int(cs * 0.1))
 	_canvas.draw_style_box(gold_rim, frame.grow(-cs * 0.045))
-	var dark_bevel := UIKit.flat_style(Color("111d32"), int(cs * 0.23), Color("6c5734"), maxf(1.0, cs * 0.025), int(cs * 0.055))
+	var dark_bevel := UIKit.flat_style(_look.bevel, int(cs * 0.23), _look.bevel_edge, maxf(1.0, cs * 0.025), int(cs * 0.055))
 	_canvas.draw_style_box(dark_bevel, board_rect.grow(-cs * 0.025))
 	var inner := board_rect.grow(-cs * 0.11)
-	_canvas.draw_rect(inner, Color("101c30"))
+	_canvas.draw_rect(inner, _look.floor)
 
 	for seat in BoardLayout.SEAT_COUNT:
 		_draw_base(seat, cs)
@@ -357,13 +365,13 @@ func _paint(canvas: CanvasItem) -> void:
 	_draw_centre(cs)
 
 	# Fine metallic pinstripes and restrained glass reflections.
-	_canvas.draw_rect(board_rect.grow(-cs * 0.075), Color("f6dfaa"), false, maxf(1.0, cs * 0.018), true)
+	_canvas.draw_rect(board_rect.grow(-cs * 0.075), _look.line, false, maxf(1.0, cs * 0.018), true)
 	_canvas.draw_line(origin + Vector2(cs * 0.35, cs * 0.16), origin + Vector2(side * 0.58, cs * 0.16), Color(1, 1, 1, 0.32), maxf(1.0, cs * 0.025), true)
 	_canvas.draw_line(origin + Vector2(cs * 0.16, cs * 0.35), origin + Vector2(cs * 0.16, side * 0.58), Color(1, 1, 1, 0.2), maxf(1.0, cs * 0.02), true)
 	# Small gold corner studs give the frame a crafted, premium finish.
 	for p in [origin + Vector2(cs * 0.16, cs * 0.16), origin + Vector2(side - cs * 0.16, cs * 0.16), origin + Vector2(cs * 0.16, side - cs * 0.16), origin + Vector2(side - cs * 0.16, side - cs * 0.16)]:
-		_canvas.draw_circle(p, cs * 0.055, Color("fff0bd"))
-		_canvas.draw_circle(p, cs * 0.027, Color("8d642d"))
+		_canvas.draw_circle(p, cs * 0.055, _look.rim_light)
+		_canvas.draw_circle(p, cs * 0.027, _look.stud)
 
 
 func _draw_luxury_cell(rect: Rect2, fill: Color, cs: float, radius_scale: float = 0.07) -> void:
@@ -371,7 +379,7 @@ func _draw_luxury_cell(rect: Rect2, fill: Color, cs: float, radius_scale: float 
 	var lower := rect.grow(-cs * 0.018)
 	lower.position += Vector2(0.0, cs * 0.035)
 	_canvas.draw_rect(lower, Color(0.015, 0.025, 0.05, 0.25))
-	var tile := UIKit.flat_style(fill, maxi(2, int(cs * radius_scale)), Color("b89a60"), maxf(1.0, cs * 0.018), 0)
+	var tile := UIKit.flat_style(fill, maxi(2, int(cs * radius_scale)), _look.tile_edge, maxf(1.0, cs * 0.018), 0)
 	_canvas.draw_style_box(tile, rect.grow(-cs * 0.035))
 	_canvas.draw_line(rect.position + Vector2(cs * 0.13, cs * 0.1), rect.position + Vector2(rect.size.x - cs * 0.13, cs * 0.1), Color(1.0, 0.96, 0.84, 0.46), maxf(1.0, cs * 0.022), true)
 	_canvas.draw_line(rect.position + Vector2(cs * 0.12, rect.size.y - cs * 0.1), rect.position + Vector2(rect.size.x - cs * 0.12, rect.size.y - cs * 0.1), Color(0.02, 0.035, 0.07, 0.24), maxf(1.0, cs * 0.02), true)
@@ -383,19 +391,22 @@ func _draw_base(seat: int, cs: float) -> void:
 	var color := _seat_color(seat)
 	var dark := color.darkened(0.34)
 	# Saturated jewel-tone enamel with a gold keyline.
-	var base_style := UIKit.flat_style(dark, int(cs * 0.22), Color("e4c47d"), maxf(1.0, cs * 0.035), int(cs * 0.045))
+	var base_style := UIKit.flat_style(dark, int(cs * 0.22), _look.trim, maxf(1.0, cs * 0.035), int(cs * 0.045))
 	_canvas.draw_style_box(base_style, rect.grow(-cs * 0.025))
 	var inset := rect.grow(-cs * 0.62)
-	var well := UIKit.flat_style(Color("f5f0e4"), int(cs * 0.18), Color("fff0c7"), maxf(1.0, cs * 0.035), 0)
+	var well := UIKit.flat_style(_look.well, int(cs * 0.18), _look.well_edge, maxf(1.0, cs * 0.035), 0)
 	_canvas.draw_style_box(well, inset)
 	# Inner dark-gold groove separates the home area from the track.
-	_canvas.draw_rect(inset.grow(-cs * 0.09), Color("a98549"), false, maxf(1.0, cs * 0.018), true)
+	_canvas.draw_rect(inset.grow(-cs * 0.09), _look.well_line, false, maxf(1.0, cs * 0.018), true)
+	# The theme's ornament in the middle, and between the pawns' places.
+	for spot in [Vector2.ZERO, Vector2(0, -1), Vector2(0, 1), Vector2(-1, 0), Vector2(1, 0)]:
+		BoardTheme.draw_ornament(_canvas, _look, inset.get_center() + spot * inset.size.x * 0.36, cs * (0.42 if spot == Vector2.ZERO else 0.27))
 	for point in BoardLayout.base_slot_points(seat):
 		var centre := grid_to_local(point)
 		_canvas.draw_circle(centre + Vector2(0, cs * 0.055), cs * 0.65, Color(0.015, 0.025, 0.05, 0.3))
-		_canvas.draw_circle(centre, cs * 0.61, Color("e5e0d5"))
-		_canvas.draw_arc(centre, cs * 0.61, PI, TAU, 40, Color("fff7df"), maxf(1.5, cs * 0.06), true)
-		_canvas.draw_arc(centre, cs * 0.61, 0.0, PI, 40, Color("927344"), maxf(1.5, cs * 0.05), true)
+		_canvas.draw_circle(centre, cs * 0.61, _look.slot)
+		_canvas.draw_arc(centre, cs * 0.61, PI, TAU, 40, _look.slot_light, maxf(1.5, cs * 0.06), true)
+		_canvas.draw_arc(centre, cs * 0.61, 0.0, PI, 40, _look.slot_shade, maxf(1.5, cs * 0.05), true)
 		_canvas.draw_circle(centre, cs * 0.48, Color(0.08, 0.1, 0.14, 0.055))
 
 
@@ -405,12 +416,12 @@ func _draw_track(cs: float) -> void:
 		var cell: Vector2i = track[i]
 		var rect := cell_rect(cell)
 		var owner_seat := BoardLayout.seat_of_start_index(i)
-		var fill := Color("f0eee7")
+		var fill: Color = _look.tile
 		if owner_seat >= 0:
 			fill = _seat_color(owner_seat).lightened(0.25)
 		_draw_luxury_cell(rect, fill, cs)
 		if BoardLayout.is_safe_index(i):
-			var star_color := Color("a9823f") if owner_seat < 0 else Color("fff4d5")
+			var star_color: Color = _look.star if owner_seat < 0 else Color("fff4d5")
 			_draw_star(rect.get_center(), cs * 0.34, star_color)
 	for seat in BoardLayout.SEAT_COUNT:
 		var entry := BoardLayout.track_cell(BoardLayout.home_entry_index(seat))
@@ -428,7 +439,7 @@ func _draw_home_columns(cs: float) -> void:
 
 func _draw_centre(cs: float) -> void:
 	var centre := grid_rect_to_local(Rect2(Vector2(BoardLayout.CENTRE_RECT.position), Vector2(BoardLayout.CENTRE_RECT.size)))
-	var medallion := UIKit.flat_style(Color("14243b"), int(cs * 0.16), Color("e3c27a"), maxf(1.0, cs * 0.045), int(cs * 0.025))
+	var medallion := UIKit.flat_style(_look.middle, int(cs * 0.16), _look.middle_edge, maxf(1.0, cs * 0.045), int(cs * 0.025))
 	_canvas.draw_style_box(medallion, centre.grow(-cs * 0.025))
 	for seat in BoardLayout.SEAT_COUNT:
 		var points := PackedVector2Array()
@@ -436,10 +447,10 @@ func _draw_centre(cs: float) -> void:
 			points.append(grid_to_local(p))
 		_canvas.draw_colored_polygon(points, _seat_color(seat).darkened(0.08))
 		points.append(points[0])
-		_canvas.draw_polyline(points, Color("f8e3b0"), maxf(1.0, cs * 0.04), true)
-	_canvas.draw_arc(centre.get_center(), cs * 0.82, 0.0, TAU, 48, Color("fff0c5"), maxf(1.0, cs * 0.035), true)
-	_canvas.draw_circle(centre.get_center(), cs * 0.11, Color("e6c47b"))
-	_canvas.draw_circle(centre.get_center(), cs * 0.055, Color("fff4d6"))
+		_canvas.draw_polyline(points, _look.middle_line, maxf(1.0, cs * 0.04), true)
+	_canvas.draw_arc(centre.get_center(), cs * 0.82, 0.0, TAU, 48, _look.ring, maxf(1.0, cs * 0.035), true)
+	_canvas.draw_circle(centre.get_center(), cs * 0.11, _look.knob)
+	_canvas.draw_circle(centre.get_center(), cs * 0.055, _look.knob_light)
 
 
 func _draw_star(centre: Vector2, outer_radius: float, color: Color) -> void:

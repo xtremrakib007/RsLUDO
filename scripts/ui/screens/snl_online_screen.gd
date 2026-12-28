@@ -39,6 +39,7 @@ func _build_board() -> void:
 	snl_board = SnlBoardView.new()
 	snl_board.looks = _config.looks()
 	snl_board.setup(_board_data(), _config.seats())
+	snl_board.set_theme_look(AppState.board_theme)
 	content.add_child(snl_board)
 	content.add_child(_players_row(false))
 
