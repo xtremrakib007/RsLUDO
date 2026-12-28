@@ -51,6 +51,7 @@ const TOKENS := [
 	{"id": "astronaut", "title": "Astronaut", "price": 1200},
 	{"id": "panda", "title": "Panda", "price": 1500},
 	{"id": "robot", "title": "Robot", "price": 2000},
+]
 
 ## Coin packs sold through Google Play (Android app only). product_id is the
 ## product set up in the Play Console; the price shown comes from Google Play.
