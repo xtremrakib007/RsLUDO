@@ -67,6 +67,12 @@ var booked_moves: Array = []
 var event_week: int = -1
 var event_progress: int = 0
 var event_claimed: bool = false
+## Daily missions (Missions): the day they belong to, stat -> count, claimed ids.
+var mission_day: int = -1
+var mission_counts: Dictionary = {}
+var missions_claimed: Array = []
+## Your captures and pawns brought home in the match on screen; they count when it ends.
+var match_counts: Dictionary = {}
 
 
 ## True when the last session stopped in the middle of an offline match.
@@ -240,10 +246,15 @@ func record_completed_match() -> void:
 	for key in Rewards.match_stats(match_config.mode_id, match_config.team_mode, last_match_online, won):
 		stats[key] = int(stats.get(key, 0)) + 1
 		_count_event(key)
+		_count_mission(key)
 	# Your finishing place, kept when the result is clearly yours (online, or you
 	# against bots); 0 in pass and play and Team Up.
 	var place := 0
 	var owner_clear := you >= 0 and (last_match_online or match_config.human_count() == 1)
+	if owner_clear:
+		for key in match_counts:
+			_count_mission(key, int(match_counts[key]))
+	match_counts.clear()
 	if not match_config.team_mode and owner_clear:
 		place = last_ranking.find(you) + 1
 	last_match_coins = Rewards.match_coins(last_match_online, place, match_config.team_mode, won, owner_clear, last_match_online and OnlineService.match_had_bots())
@@ -297,6 +308,7 @@ func claim_daily(day: int = Rewards.today()) -> int:
 	var amount := Rewards.daily_coins(daily_streak)
 	coins += amount
 	_save_profile()
+	Reminders.refresh()
 	return amount
 
 
@@ -317,6 +329,9 @@ func claimable_count() -> int:
 			count += 1
 	if can_claim_event():
 		count += 1
+	for mission in missions():
+		if mission.ready:
+			count += 1
 	return count
 
 
@@ -431,6 +446,53 @@ func claim_event(day: int = Rewards.today()) -> int:
 	return amount
 
 
+## Something you did in the match on screen (see GameEvent): counted when it is finished.
+func count_in_match(key: String) -> void:
+	match_counts[key] = int(match_counts.get(key, 0)) + 1
+
+
+func _count_mission(key: String, amount: int = 1, day: int = Rewards.today()) -> void:
+	_start_mission_day(day)
+	mission_counts[key] = int(mission_counts.get(key, 0)) + amount
+
+
+func _start_mission_day(day: int) -> void:
+	if day != mission_day:
+		mission_day = day
+		mission_counts = {}
+		missions_claimed = []
+
+
+## Today's missions, each with progress, claimed and ready (to claim); the last one
+## (id "all") is the extra for doing all three.
+func missions(day: int = Rewards.today()) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var today := day == mission_day
+	var done := 0
+	for mission in Missions.for_day(day):
+		var entry := mission.duplicate()
+		entry.progress = mini(int(mission_counts.get(mission.stat, 0)) if today else 0, int(mission.target))
+		if entry.progress >= int(mission.target):
+			done += 1
+		out.append(entry)
+	out.append({"id": "all", "text": "Do all three", "target": out.size(), "progress": done, "coins": Missions.ALL_DONE_COINS})
+	for entry in out:
+		entry.claimed = today and str(entry.id) in missions_claimed
+		entry.ready = not entry.claimed and int(entry.progress) >= int(entry.target)
+	return out
+
+
+## Claims a finished mission. Returns the coins added (0 when it cannot be claimed).
+func claim_mission(id: String, day: int = Rewards.today()) -> int:
+	for entry in missions(day):
+		if entry.id == id and entry.ready:
+			missions_claimed.append(id)
+			coins += int(entry.coins)
+			_save_profile()
+			return int(entry.coins)
+	return 0
+
+
 func _count_event(key: String) -> void:
 	var day := Rewards.today()
 	var week := Rewards.week_of(day)
@@ -449,6 +511,7 @@ func _rewards_data() -> Dictionary:
 		"owned_tokens": owned_tokens.duplicate(), "token_look": token_look,
 		"booked_moves": booked_moves.duplicate(),
 		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed,
+		"mission_day": mission_day, "mission_counts": mission_counts.duplicate(), "missions_claimed": missions_claimed.duplicate(),
 	}
 
 
@@ -479,6 +542,12 @@ func _apply_rewards_data(data: Dictionary) -> void:
 	event_week = int(data.get("event_week", -1))
 	event_progress = maxi(0, int(data.get("event_progress", 0)))
 	event_claimed = bool(data.get("event_claimed", false))
+	mission_day = int(data.get("mission_day", -1))
+	mission_counts = {}
+	if data.get("mission_counts") is Dictionary:
+		for key in data.mission_counts:
+			mission_counts[str(key)] = maxi(0, int(data.mission_counts[key]))
+	missions_claimed = _strings(data.get("missions_claimed"))
 
 
 static func _strings(value: Variant) -> Array:

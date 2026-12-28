@@ -120,6 +120,13 @@ jobs:
       - name: Check the app includes AdMob with Google's test app ID
         run: tools/check_ads_manifest.sh test
 
+      - name: Check the APK can show reminders
+        run: |
+          AAPT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1)
+          "$AAPT" dump permissions build/RsLUDO-debug.apk | grep -q "android.permission.POST_NOTIFICATIONS" || { echo "::error::The APK cannot show notifications"; exit 1; }
+          "$AAPT" dump xmltree build/RsLUDO-debug.apk AndroidManifest.xml > manifest.txt
+          for want in org.godotengine.plugin.v2.RsLudoReminders com.rsludo.reminders.ReminderReceiver; do grep -q "$want" manifest.txt || { echo "::error::$want is missing from the APK"; exit 1; }; done
+
       - name: Check the APK can open rsludo:// links
         run: |
           AAPT=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1)

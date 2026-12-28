@@ -3,6 +3,7 @@ extends BaseScreen
 
 var _coins_label: Label
 var _daily_box: VBoxContainer
+var _missions_box: VBoxContainer
 var _achievements_box: VBoxContainer
 var _dice_box: GridContainer
 ## Free coins for a video (Android app only).
@@ -28,6 +29,9 @@ func build() -> void:
 	content.add_child(UIKit.section_label("DAILY BONUS"))
 	_daily_box = VBoxContainer.new()
 	content.add_child(_daily_box)
+	content.add_child(UIKit.section_label("TODAY'S MISSIONS"))
+	_missions_box = VBoxContainer.new()
+	content.add_child(_missions_box)
 	if Ads.available():
 		content.add_child(UIKit.section_label("FREE COINS"))
 		content.add_child(_free_coins_card())
@@ -51,11 +55,12 @@ func build() -> void:
 func _refresh() -> void:
 	_coins_label.text = "%d coins" % AppState.coins
 	_build_daily()
+	_build_missions()
 	_build_achievements()
 	_build_dice()
 	# Rebuilt rows get the same phone/tablet sizing as the first build.
 	if is_node_ready():
-		for box in [_daily_box, _achievements_box, _dice_box]:
+		for box in [_daily_box, _missions_box, _achievements_box, _dice_box]:
 			_apply_visual_density(box)
 
 
@@ -88,6 +93,47 @@ func _build_daily() -> void:
 	column.add_child(UIKit.label("Claim every day to climb the streak. Missing a day starts again at day 1.", 14, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	card.add_child(column)
 	_daily_box.add_child(card)
+
+
+## Three goals for today, and an extra for doing them all.
+func _build_missions() -> void:
+	_clear(_missions_box)
+	var card := UIKit.card(Color("173b79"), 20, 14)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	for mission in AppState.missions():
+		var row := HBoxContainer.new()
+		row.name = "Mission_" + str(mission.id)
+		row.add_theme_constant_override("separation", 12)
+		var texts := VBoxContainer.new()
+		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		texts.add_child(UIKit.label("%s  •  %d/%d" % [mission.text, mission.progress, mission.target], 17, Color("7dffa8") if mission.claimed else Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true))
+		var bar := ProgressBar.new()
+		bar.max_value = float(mission.target)
+		bar.value = float(mission.progress)
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(0, 10)
+		texts.add_child(bar)
+		row.add_child(texts)
+		var action := UIKit.button("DONE" if mission.claimed else "+%d" % mission.coins, UIKit.ButtonKind.PRIMARY if mission.ready else UIKit.ButtonKind.GHOST, 52)
+		action.name = "Claim"
+		action.custom_minimum_size.x = 96
+		action.disabled = not mission.ready
+		action.pressed.connect(_claim_mission.bind(str(mission.id)))
+		row.add_child(action)
+		column.add_child(row)
+	column.add_child(UIKit.label("New missions every day. Captures and pawns count when the match is finished, online or against bots.", 14, Color("d8eaff"), HORIZONTAL_ALIGNMENT_CENTER, true))
+	card.add_child(column)
+	_missions_box.add_child(card)
+
+
+func _claim_mission(id: String) -> void:
+	var amount := AppState.claim_mission(id)
+	if amount > 0:
+		AudioManager.play_win()
+		show_toast("+%d coins!" % amount)
+	_refresh()
 
 
 ## "Watch a short video for 50 coins", a few times a day.

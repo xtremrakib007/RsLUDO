@@ -107,6 +107,7 @@ func _setup_match(default_mode_id: String) -> void:
 		_config = MatchConfig.create(default_mode_id, 4)
 		AppState.match_config = _config
 	_mode = ModeRegistry.get_mode(_config.mode_id)
+	AppState.match_counts.clear()
 	# On this phone your own seat wears your token; online the room says who wears what.
 	var you := _config.player_at_seat(_config.owner_seat)
 	if you != null and not _is_online():
