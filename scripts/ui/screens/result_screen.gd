@@ -7,6 +7,8 @@ const MEDAL_COLORS := [Color("ffd65a"), Color("d7dee8"), Color("e09a5c")]
 
 ## "Watch a video: double your coins" (Android app only; hidden until a video is ready).
 var _double_button: Button
+## A win to celebrate and share (see WinCard.is_win).
+var _won := false
 
 
 func build() -> void:
@@ -18,7 +20,12 @@ func build() -> void:
 		_add_buttons(config != null)
 		return
 
-	AudioManager.play_win()
+	# Your own win gets the fanfare and fireworks; somebody else's a short jingle.
+	_won = not (AppState.last_match_online and OnlineService.watching) and WinCard.is_win(config, ranking, _owner_is_clear(config))
+	if _won:
+		AudioManager.play_victory()
+	else:
+		AudioManager.play_win()
 	# First time this result is shown (it is counted once, even if the screen opens again).
 	var fresh := AppState.last_match_pending
 	AppState.record_completed_match()
@@ -87,7 +94,7 @@ func build() -> void:
 	places.add_child(rows)
 	content.add_child(places)
 	content.add_child(UIKit.spacer())
-	if not (AppState.last_match_online and OnlineService.watching) and WinCard.is_win(config, ranking, _owner_is_clear(config)):
+	if _won:
 		var share := UIKit.button("SHARE YOUR WIN", UIKit.ButtonKind.SECONDARY)
 		share.name = "ShareWin"
 		share.pressed.connect(_share_win)
@@ -250,6 +257,8 @@ func _celebrate(target: Control) -> void:
 	tween.tween_property(target, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_SINE)
 	# Confetti over the whole screen, and a burst of gold behind the winner.
 	Fx.confetti(self, 3.5, 90)
+	if _won:
+		Fx.fireworks(self)
 	_winner_burst.call_deferred(target)
 
 

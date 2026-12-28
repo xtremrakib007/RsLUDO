@@ -111,6 +111,7 @@ func _build_board() -> void:
 	board.looks = _config.looks()
 	board.setup(_config.seats())
 	board.set_theme_look(AppState.board_theme)
+	AudioManager.prepare_victory()
 	board.set_view_turns(_view_turns)
 	board.pawn_tapped.connect(_on_pawn_tapped)
 	board_holder.add_child(board)

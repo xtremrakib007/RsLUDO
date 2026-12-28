@@ -16,6 +16,8 @@ var _png := PackedByteArray()
 func _init(config: MatchConfig, ranking: Array[int], owner_clear: bool) -> void:
 	super()
 	name = "ShareWinPopup"
+	# Above the confetti and fireworks of the result screen.
+	z_index = 40
 	_config = config
 	_ranking = ranking
 	_owner_clear = owner_clear

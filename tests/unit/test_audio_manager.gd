@@ -49,7 +49,7 @@ func test_sniper_shot_has_a_loud_crack_and_an_echo_tail() -> void:
 
 
 func test_effects_are_loud_but_never_clip() -> void:
-	var effects := ["ui", "dice_land", "step", "step_land", "home", "ladder", "snake", "win", "capture_start", "capture_hit", "capture_bonk", "capture_sneeze", "capture_cannon", "capture_giggle", "capture_clang", "capture_whistle", "capture_fall_whistle", "capture_boing", "capture_squeak", "capture_pop"]
+	var effects := ["ui", "dice_land", "step", "step_land", "home", "ladder", "snake", "win", "victory", "firework_launch", "firework_boom", "capture_start", "capture_hit", "capture_bonk", "capture_sneeze", "capture_cannon", "capture_giggle", "capture_clang", "capture_whistle", "capture_fall_whistle", "capture_boing", "capture_squeak", "capture_pop"]
 	for effect in effects:
 		var stream: AudioStreamWAV = AudioManager._build_stream(effect)
 		var peak := 0
@@ -117,3 +117,48 @@ func test_giggle_is_a_run_of_separate_syllables() -> void:
 		if _peak(stream, s + 0.03, s + 0.1) > 4000 and _peak(stream, s + 0.135, s + 0.15) < 2000:
 			syllables += 1
 	assert_eq(syllables, 8, "eight hee-hee syllables with little gaps")
+
+
+func _loudness(effect: String) -> float:
+	var stream: AudioStreamWAV = AudioManager._build_stream(effect)
+	var sum := 0.0
+	var frames := stream.data.size() / 2
+	for i in frames:
+		sum += pow(stream.data.decode_s16(i * 2) / 32767.0, 2.0)
+	return sqrt(sum / frames)
+
+
+func test_winning_is_louder_than_the_rest_of_the_game() -> void:
+	var home := _loudness("home")
+	assert_true(_loudness("win") > home * 1.3, "jingle %.2f, pawn home %.2f" % [_loudness("win"), home])
+	assert_true(_loudness("victory") > home * 1.3, "fanfare %.2f, pawn home %.2f" % [_loudness("victory"), home])
+
+
+func test_winning_sounds_are_made_during_the_match() -> void:
+	AudioManager._cache.erase("firework_boom")
+	AudioManager.prepare_victory()
+	for i in 600:
+		if AudioManager._preparing.is_empty():
+			break
+		await tree.process_frame
+		OS.delay_msec(5)
+	assert_true(AudioManager._preparing.is_empty() and AudioManager._cache.has("firework_boom"), "ready before the result screen")
+
+
+func test_fireworks_go_up_burst_and_clean_up() -> void:
+	var show := Fx.Fireworks.new()
+	show.shells = 3
+	show.sparks = 6
+	show.size = Vector2(540, 1200)
+	tree.root.add_child(show)
+	show.set_process(false)
+	var bursts := 0
+	for i in 200:
+		if show.is_queued_for_deletion():
+			break
+		show._process(0.05)
+		for rocket in show._rockets:
+			bursts = maxi(bursts, 1 if rocket.burst else 0)
+			assert_true(rocket.to.x > 0.0 and rocket.to.x < 540.0, "bursts on the screen")
+	assert_eq([show._sent, bursts], [3, 1])
+	assert_true(show.is_queued_for_deletion(), "gone when the last spark fades")
