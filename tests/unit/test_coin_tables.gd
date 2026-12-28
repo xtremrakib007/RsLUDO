@@ -110,7 +110,7 @@ func test_play_picker_entry_only_against_random_players() -> void:
 	var screen := await _open("play")
 	var picker: EntryPicker = screen.find_child("EntryPicker", true, false)
 	picker.pick(100)
-	assert_eq((picker.find_child("EntryNote", true, false) as Label).text, "Winner gets 300 coins, second gets 100 back. Coins are just for fun: they can't be bought or cashed out.")
+	assert_eq((picker.find_child("EntryNote", true, false) as Label).text, "Winner gets 300 coins, second gets 100 back. Entries use coins earned by playing, never bought ones, and coins can't be cashed out.")
 	screen.call("set_team", true)
 	assert_false(picker.visible, "Team Up is free")
 	screen.call("set_team", false)
