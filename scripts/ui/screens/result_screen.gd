@@ -87,6 +87,11 @@ func build() -> void:
 	places.add_child(rows)
 	content.add_child(places)
 	content.add_child(UIKit.spacer())
+	if not (AppState.last_match_online and OnlineService.watching) and WinCard.is_win(config, ranking, _owner_is_clear(config)):
+		var share := UIKit.button("SHARE YOUR WIN", UIKit.ButtonKind.SECONDARY)
+		share.name = "ShareWin"
+		share.pressed.connect(_share_win)
+		content.add_child(share)
 	_add_buttons(true)
 	_celebrate(preview)
 
@@ -181,6 +186,12 @@ func _add_online_buttons() -> void:
 ## Goes to screen_id, after a full-screen ad when one is due (Android app only).
 func _leave(screen_id: String) -> void:
 	Ads.then_maybe_interstitial(SceneRouter.goto.bind(screen_id))
+
+
+func _share_win() -> void:
+	var popup := ShareWinPopup.new(AppState.match_config, AppState.last_ranking, _owner_is_clear(AppState.match_config))
+	popup.said.connect(show_toast)
+	add_child(popup)
 
 
 func _add_double_button() -> void:

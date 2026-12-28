@@ -32,4 +32,6 @@ dependencies {
     compileOnly "com.google.android.gms:play-services-ads:$adsVersion"
     compileOnly "com.google.android.ump:user-messaging-platform:$umpVersion"
     compileOnly "androidx.annotation:annotation:1.8.0"
+    // FileProvider, for sharing pictures; the app has it through Godot and AdMob.
+    compileOnly "androidx.core:core:1.8.0"
 }
