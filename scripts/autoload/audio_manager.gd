@@ -24,7 +24,14 @@ const REALISTIC_EFFECTS := ["capture_start", "capture_sniper", "capture_bolt", "
 ## Cartoon capture sounds for the funny attacks (see _build_funny_stream): voices,
 ## whistles, clangs and boings, all synthesized here and made as loud as the rest.
 const FUNNY_EFFECTS := ["capture_sneeze", "capture_cannon", "capture_giggle", "capture_clang", "capture_whistle", "capture_fall_whistle", "capture_boing", "capture_squeak", "capture_pop"]
+## The sounds of winning a match (see _build_party_stream): the loudest in the game.
+const PARTY_EFFECTS := ["win", "victory", "firework_launch", "firework_boom"]
+const PARTY_DRIVE := 5.0
+## The rocket's whistle stays under the fanfare: a full-level whistle hurts the ears.
+const LAUNCH_LEVEL := 0.3
 var _cache: Dictionary = {}
+## Sounds being made in the background (see prepare_victory).
+var _preparing: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _next_voice := 0
 var _dice_roll_player: AudioStreamPlayer
@@ -216,11 +223,50 @@ func play_snake() -> void:
 	_play("snake")
 
 
+## A short bright jingle: a player is home, or coins came in.
 func play_win() -> void:
 	_play("win")
 
 
-func _play(effect: String, pitch: float = 1.0) -> void:
+## The fanfare for winning the match.
+func play_victory() -> void:
+	_play("victory")
+
+
+## A rocket whistling up, and then bursting. Pitches differ so that no two sound the same.
+func play_firework_launch() -> void:
+	_play("firework_launch", randf_range(0.85, 1.2), LAUNCH_LEVEL)
+
+
+func play_firework_boom() -> void:
+	_play("firework_boom", randf_range(0.8, 1.15))
+
+
+## Makes the long winning sounds in the background while a match is on, so the
+## result screen opens without a pause.
+func prepare_victory() -> void:
+	for effect in PARTY_EFFECTS:
+		if _cache.has(effect) or _preparing.has(effect):
+			continue
+		_preparing[effect] = WorkerThreadPool.add_task(func() -> void:
+			var stream := _build_stream(effect)
+			_keep_prepared.call_deferred(effect, stream))
+
+
+func _keep_prepared(effect: String, stream: AudioStreamWAV) -> void:
+	WorkerThreadPool.wait_for_task_completion(_preparing[effect])
+	_preparing.erase(effect)
+	if not _cache.has(effect):
+		_cache[effect] = stream
+
+
+func _exit_tree() -> void:
+	for effect in _preparing:
+		WorkerThreadPool.wait_for_task_completion(_preparing[effect])
+	_preparing.clear()
+
+
+func _play(effect: String, pitch: float = 1.0, level: float = 1.0) -> void:
 	if not sfx_enabled or sfx_volume <= 0.001:
 		return
 	if not _cache.has(effect):
@@ -241,7 +287,7 @@ func _play(effect: String, pitch: float = 1.0) -> void:
 			_next_voice += 1
 			player.stop()
 	player.stream = _cache[effect]
-	player.volume_db = linear_to_db(sfx_volume)
+	player.volume_db = linear_to_db(sfx_volume * level)
 	player.pitch_scale = pitch
 	player.play()
 
@@ -276,6 +322,8 @@ func _build_stream(effect: String) -> AudioStreamWAV:
 		return _build_realistic_stream(effect)
 	if FUNNY_EFFECTS.has(effect):
 		return _to_stream(_build_funny_stream(effect))
+	if PARTY_EFFECTS.has(effect):
+		return _to_stream(_build_party_stream(effect), PARTY_DRIVE)
 	var duration := 0.12
 	var f0 := 440.0
 	var f1 := 220.0
@@ -322,11 +370,6 @@ func _build_stream(effect: String) -> AudioStreamWAV:
 			f0 = 240.0
 			f1 = 95.0
 			noise = 0.65
-		"win":
-			duration = 0.9
-			f0 = 523.25
-			f1 = 1046.5
-			harmonics = 0.8
 
 	var frames := int(SAMPLE_RATE * duration)
 	var out := PackedFloat32Array()
@@ -589,6 +632,91 @@ func _build_funny_stream(effect: String) -> PackedFloat32Array:
 	return out
 
 
+## Winning: trumpets with drums and a cymbal, and fireworks. All original, made here.
+func _build_party_stream(effect: String) -> PackedFloat32Array:
+	match effect:
+		"win":
+			# Up a chord, quickly: [start, length, note in Hz].
+			return _brass([[0.0, 0.13, 523.25], [0.11, 0.13, 659.25], [0.22, 0.13, 783.99], [0.33, 0.62, 1046.5], [0.33, 0.62, 659.25]], [], 1.0)
+		"victory":
+			# Ta-ta-ta-taa, ta-taaa: the last chord rings out over drums and a cymbal.
+			return _brass([
+				[0.0, 0.14, 523.25], [0.16, 0.14, 523.25], [0.32, 0.14, 523.25],
+				[0.48, 0.36, 783.99], [0.48, 0.36, 523.25],
+				[0.86, 0.16, 659.25], [0.86, 0.16, 523.25],
+				[1.04, 1.7, 1046.5], [1.04, 1.7, 783.99], [1.04, 1.7, 659.25], [1.04, 1.7, 523.25],
+			], [0.0, 0.48, 1.04, 1.4, 1.58, 1.76], 3.0)
+	var launch := effect == "firework_launch"
+	var out := PackedFloat32Array()
+	var frames := int(SAMPLE_RATE * (0.75 if launch else 1.7))
+	out.resize(frames)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = abs(hash(effect))
+	var dt := 1.0 / float(SAMPLE_RATE)
+	var phase := 0.0
+	var lp := 0.0
+	var pop := 0.0
+	for i in frames:
+		var t := i * dt
+		var n := rng.randf_range(-1.0, 1.0)
+		if launch:
+			# A whistle climbing with a flutter, over the hiss of the rocket.
+			var u := t / 0.75
+			lp += 0.45 * (n - lp)
+			phase += TAU * (lerpf(750.0, 2500.0, u) + 60.0 * sin(TAU * 26.0 * t)) * dt
+			out[i] = (sin(phase) * 0.6 + (n - lp) * 0.35) * clampf(u / 0.15, 0.0, 1.0) * clampf((1.0 - u) / 0.12, 0.0, 1.0)
+		else:
+			# The crack, the boom with enough middle for a phone's speaker, then crackling sparks.
+			lp += (0.06 + 0.4 * exp(-t * 14.0)) * (n - lp)
+			phase += TAU * (55.0 + 150.0 * exp(-t * 16.0)) * dt
+			var v := n * exp(-t * 90.0) * 0.6 + lp * exp(-t * 3.2) * 2.6 + sin(phase) * exp(-t * 4.0) * 0.9 + sin(phase * 3.0) * exp(-t * 7.0) * 0.5
+			if t > 0.25 and rng.randf() < 0.0035:
+				pop = rng.randf_range(0.3, 0.9) * clampf((1.7 - t) / 0.9, 0.0, 1.0)
+			pop *= 0.985
+			out[i] = v + n * pop
+	return out
+
+
+## Trumpets playing `notes` ([start, length, Hz]), with a drum at each of `drums` and a
+## cymbal at the third one.
+func _brass(notes: Array, drums: Array, duration: float) -> PackedFloat32Array:
+	# One wave of a trumpet, read at different speeds: far quicker than adding up sines.
+	var wave := PackedFloat32Array()
+	wave.resize(1024)
+	for i in 1024:
+		for k in range(1, 9):
+			wave[i] += sin(TAU * k * i / 1024.0) * [1.0, 0.8, 0.65, 0.45, 0.3, 0.2, 0.12, 0.08][k - 1] * 0.4
+	var out := PackedFloat32Array()
+	out.resize(int(SAMPLE_RATE * duration))
+	for note in notes:
+		var first := int(float(note[0]) * SAMPLE_RATE)
+		var length := mini(int(float(note[1]) * SAMPLE_RATE), out.size() - first)
+		var at := 0.0
+		for i in length:
+			var t := float(i) / SAMPLE_RATE
+			var vibrato := 1.0 + 0.006 * sin(TAU * 5.5 * t) * clampf((t - 0.25) / 0.3, 0.0, 1.0)
+			at += float(note[2]) * vibrato * 1024.0 / SAMPLE_RATE
+			var shape := minf(t / 0.015, 1.0) * clampf(float(length - i) / (0.25 * length), 0.0, 1.0)
+			out[first + i] += wave[int(at) & 1023] * shape * 0.5
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for d in drums.size():
+		var first := int(float(drums[d]) * SAMPLE_RATE)
+		var crash := d == 2
+		var phase := 0.0
+		var lp := 0.0
+		for i in mini(int(SAMPLE_RATE * (1.6 if crash else 0.3)), out.size() - first):
+			var t := float(i) / SAMPLE_RATE
+			var n := rng.randf_range(-1.0, 1.0)
+			phase += TAU * (110.0 + 90.0 * exp(-t * 30.0)) / SAMPLE_RATE
+			lp += 0.3 * (n - lp)
+			var v := sin(phase) * exp(-t * 11.0) * 0.6 + lp * exp(-t * 30.0) * 0.5
+			if crash:
+				v += (n - lp) * exp(-t * 3.0) * 0.35
+			out[first + i] += v
+	return out
+
+
 ## Envelope for a syllable from `start` to `end`: quick rise, round body, soft end.
 static func _segment(t: float, start: float, end: float) -> float:
 	if t <= start or t >= end:
@@ -630,20 +758,20 @@ func _add_echo(dry: PackedFloat32Array, delays: Array, gains: Array) -> PackedFl
 
 
 ## Normalizes, gently saturates for loudness and packs the samples into a 16-bit stream.
-## The peak always lands at PEAK_LEVEL, so the sound gets louder but never clips.
-func _to_stream(samples: PackedFloat32Array) -> AudioStreamWAV:
+## More `drive` is louder. The peak always lands at PEAK_LEVEL, so the sound gets louder but never clips.
+func _to_stream(samples: PackedFloat32Array, drive: float = LOUDNESS_DRIVE) -> AudioStreamWAV:
 	var peak := 0.001
 	for v in samples:
 		peak = maxf(peak, absf(v))
 	var gain := 1.0 / peak
-	var shape := PEAK_LEVEL / tanh(LOUDNESS_DRIVE)
+	var shape := PEAK_LEVEL / tanh(drive)
 	var frames := samples.size()
 	# Short fade-out so the end never clicks.
 	var tail := mini(frames, int(SAMPLE_RATE * 0.02))
 	var pcm := PackedByteArray()
 	pcm.resize(frames * 2)
 	for i in frames:
-		var v := tanh(samples[i] * gain * LOUDNESS_DRIVE) * shape
+		var v := tanh(samples[i] * gain * drive) * shape
 		if i >= frames - tail:
 			v *= float(frames - i) / float(tail)
 		pcm.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32767.0))

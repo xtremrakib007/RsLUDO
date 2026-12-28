@@ -111,6 +111,7 @@ func _build_board() -> void:
 	board.looks = _config.looks()
 	board.setup(_config.seats())
 	board.set_theme_look(AppState.board_theme)
+	AudioManager.prepare_victory()
 	board.set_view_turns(_view_turns)
 	board.pawn_tapped.connect(_on_pawn_tapped)
 	board_holder.add_child(board)
@@ -290,7 +291,8 @@ func _bot_move(moves: Array[LudoMove]) -> void:
 	_busy = true
 	var choice := LudoBot.choose_move(local_match.state, local_match.rules, moves, _bot_rng)
 	_refresh_ui()
-	await _wait(_bot_pause(_bot_rng.randf_range(0.65, 1.15)))
+	# Like a person: quick when there is nothing to choose, longer when there is.
+	await _wait(_bot_pause(_bot_rng.randf_range(0.4, 0.7) if _all_same_move(moves) else _bot_rng.randf_range(0.75, 1.5)))
 	if not _all_same_move(moves):
 		_set_selectable([Vector2i(choice.seat, choice.pawn)] as Array[Vector2i])
 		await _wait(0.25)

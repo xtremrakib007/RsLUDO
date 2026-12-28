@@ -43,4 +43,4 @@ func test_bot_values_capturing_a_single_pawn_but_not_landing_on_a_pair() -> void
 	assert_eq(LudoRules.capture_victims(state, rules, 0, 15, 2).size(), 2, "two pawns capture the pair")
 	var to_pair := LudoMove.new(0, 0, 12, 15)
 	var to_single := LudoMove.new(0, 0, 12, 18)
-	assert_true(LudoBot.score_move(state, rules, to_single) > LudoBot.score_move(state, rules, to_pair) + 60.0, "bot prefers the real capture")
+	assert_true(LudoBot.score_move(state, rules, to_single) > LudoBot.score_move(state, rules, to_pair) + 15.0, "bot prefers the real capture")

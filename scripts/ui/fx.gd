@@ -90,6 +90,18 @@ static func confetti(parent: Control, seconds: float = 3.0, count: int = 70) -> 
 	return c
 
 
+## Rockets that climb and burst over the whole of `parent`, with their sounds.
+static func fireworks(parent: Control, shells: int = 10) -> Fireworks:
+	if parent == null or not can_draw():
+		return null
+	var f := Fireworks.new()
+	f.shells = shells if full() else maxi(4, int(shells * 0.7))
+	f.sparks = 60 if full() else 39
+	f.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(f)
+	return f
+
+
 # --- Decorations ------------------------------------------------------------
 
 ## A band of light that sweeps across `control` now and then. Inside a button it
@@ -376,6 +388,91 @@ class Confetti extends Control:
 			draw_set_transform(pos, piece.spin * 0.5, Vector2.ONE)
 			draw_rect(Rect2(-s * 0.5, s), piece.color)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Fireworks: each rocket climbs with a trail, then bursts into sparks that fall and fade.
+class Fireworks extends Control:
+	const CLIMB := 0.75
+	const GLOW := 1.5
+	var shells := 10
+	var sparks := 54
+	## Rockets in the air: {from, to, time, color, second, burst, parts, big}
+	var _rockets: Array = []
+	var _sent := 0
+	var _until_next := 0.15
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = 29
+
+	func _process(delta: float) -> void:
+		_until_next -= delta
+		if _sent < shells and _until_next <= 0.0:
+			_send()
+		for rocket in _rockets:
+			rocket.time += delta
+			if not rocket.burst and rocket.time >= CLIMB:
+				_burst(rocket)
+			elif rocket.burst:
+				for part in rocket.parts:
+					part.v *= pow(0.16, delta)
+					part.v.y += rocket.reach * 0.55 * delta
+					part.p += part.v * delta
+		_rockets = _rockets.filter(func(rocket: Dictionary) -> bool: return rocket.time < CLIMB + GLOW)
+		if _sent >= shells and _rockets.is_empty():
+			queue_free()
+			return
+		queue_redraw()
+
+	func _send() -> void:
+		# From side to side, so that neighbours do not cover each other.
+		var side := 0.27 if _sent % 2 == 0 else 0.73
+		var top := Vector2(size.x * (side + randf_range(-0.17, 0.17)), size.y * randf_range(0.10, 0.42))
+		var color: Color = Fx.PARTY_COLORS[(_sent * 2 + randi() % 2) % Fx.PARTY_COLORS.size()]
+		_rockets.append({
+			"from": Vector2(lerpf(top.x, size.x * 0.5, 0.35), size.y + 10.0), "to": top, "time": 0.0,
+			"color": color.lightened(0.15), "second": Color(Fx.PARTY_COLORS[randi() % Fx.PARTY_COLORS.size()]).lightened(0.3),
+			"burst": false, "parts": [], "reach": minf(size.x, size.y) * randf_range(0.30, 0.46),
+		})
+		_sent += 1
+		# The last few go up together.
+		_until_next = 0.22 if shells - _sent < 3 else randf_range(0.42, 0.62)
+		AudioManager.play_firework_launch()
+
+	func _burst(rocket: Dictionary) -> void:
+		rocket.burst = true
+		for i in sparks:
+			# An outer ball in one colour with a smaller one inside in another.
+			var inner := i % 3 == 0
+			var angle := TAU * i / float(sparks) + randf_range(-0.05, 0.05)
+			var speed: float = rocket.reach * (randf_range(0.75, 1.0) if inner else randf_range(1.6, 1.95))
+			rocket.parts.append({"p": Vector2.ZERO, "v": Vector2.from_angle(angle) * speed, "inner": inner})
+		AudioManager.play_firework_boom()
+
+	func _draw() -> void:
+		var thick := clampf(minf(size.x, size.y) / 200.0, 2.0, 6.0)
+		for rocket in _rockets:
+			if not rocket.burst:
+				var u: float = rocket.time / CLIMB
+				var climbed := 1.0 - (1.0 - u) * (1.0 - u)
+				var tail := maxf(0.0, climbed - 0.13)
+				var head: Vector2 = rocket.from.lerp(rocket.to, climbed)
+				draw_line(rocket.from.lerp(rocket.to, tail), head, Color(1.0, 0.8, 0.4, 0.45), thick, true)
+				draw_circle(head, thick * 1.1, Color("fff3c4"))
+				continue
+			var t: float = (rocket.time - CLIMB) / GLOW
+			if t < 0.2:
+				# The flash: soft at the edge, bright in the middle.
+				for ring in 14:
+					draw_circle(rocket.to, rocket.reach * (0.6 - 0.042 * ring), Color(Color(rocket.color).lerp(Color.WHITE, ring / 14.0), 0.06 * (1.0 - t / 0.2)))
+			var fade := 1.0 - t * t
+			for part in rocket.parts:
+				var at: Vector2 = rocket.to + part.p
+				var c := Color(rocket.second if part.inner else rocket.color, fade)
+				var trail: Vector2 = part.v * 0.07 + (part.p as Vector2).normalized() * rocket.reach * 0.10 * fade
+				draw_line(at - trail, at, Color(c, fade * 0.55), thick * 1.2, true)
+				draw_circle(at, thick * (1.7 - 0.7 * t), c)
+				draw_circle(at, thick * 0.7, Color(1.0, 1.0, 1.0, fade * 0.8))
 
 
 ## A slanted band of light that sweeps across now and then.
