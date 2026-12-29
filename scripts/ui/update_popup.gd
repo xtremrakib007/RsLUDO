@@ -136,10 +136,8 @@ func _permission_hint() -> void:
 
 
 func _fresh_install_body() -> void:
-	_text("This build has a new signing key, so Android can't install it over your copy. Sign in first so your progress is saved to your account, uninstall RS Ludo, then install the new APK from the download page.")
-	var page := str(AppUpdates.offer.get("page_url", ""))
-	if not page.is_empty():
-		_button("OPEN DOWNLOAD PAGE", "OpenPage", UIKit.ButtonKind.PRIMARY, AppUpdates.open_download_page)
+	_text("This build has a new signing key, so Android can't install it over your copy. Sign in first so your progress is saved to your account, download the new APK, uninstall RS Ludo, then open the downloaded APK to install it.")
+	_button("DOWNLOAD THE APK", "DownloadApk", UIKit.ButtonKind.PRIMARY, AppUpdates.download_in_browser)
 	_button("LATER", "Later", UIKit.ButtonKind.GHOST, dismiss)
 
 

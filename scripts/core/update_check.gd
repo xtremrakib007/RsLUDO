@@ -23,10 +23,6 @@ static func parse(text: String, manifest_url: String) -> Dictionary:
 	var signer := str(data.get("signer_sha256", "")).strip_edges().to_lower().replace(":", "")
 	if not is_sha256(signer):
 		signer = ""
-	var page := str(data.get("page_url", ""))
-	var base := repo_base(manifest_url)
-	if not page.to_lower().begins_with(base + "/releases") or not _plain_url(page):
-		page = ""
 	return {
 		"build": build,
 		"version": str(data.get("version", "")).left(20),
@@ -34,7 +30,6 @@ static func parse(text: String, manifest_url: String) -> Dictionary:
 		"size": size,
 		"sha256": sha,
 		"signer_sha256": signer,
-		"page_url": page,
 	}
 
 

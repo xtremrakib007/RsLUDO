@@ -73,9 +73,8 @@ AdMob > Settings):
 google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0
 ```
 
-The web game's GitHub Pages address is a folder (`/RsLUDO/`), not a domain root,
-so it can't hold this file. Use your own domain, or a GitHub Pages user site
-(a repository named `<username>.github.io`) with the file at its top.
+It has to be at the top of the developer website given in Google Play. The web game's
+own domain, https://rsludo.com/, can hold it: `https://rsludo.com/app-ads.txt`.
 
 ## How it is built
 

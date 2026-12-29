@@ -223,11 +223,11 @@ func install() -> bool:
 	return opened
 
 
-## Opens the GitHub page with the newest test APK in the browser.
-func open_download_page() -> void:
-	var page := str(offer.get("page_url", ""))
-	if not page.is_empty():
-		OS.shell_open(page)
+## Lets the browser download the newest test APK, so it is still there after RS Ludo is uninstalled.
+func download_in_browser() -> void:
+	var apk := str(offer.get("apk_url", ""))
+	if not apk.is_empty():
+		OS.shell_open(apk)
 
 
 ## 1 when Android already lets RS Ludo install updates, 0 when it will ask first,

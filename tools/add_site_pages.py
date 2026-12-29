@@ -14,7 +14,7 @@ import re
 import shutil
 import sys
 
-DEFAULT_SITE = "https://xtremrakib007.github.io/RsLUDO/"
+DEFAULT_SITE = "https://rsludo.com/"
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 PAGES = ["ludo-rules", "snakes-and-ladders"]
 # Published only once web/contact.json says who is responsible and how to reach them.
@@ -36,7 +36,7 @@ def head_tags(info: dict, site: str) -> str:
         "operatingSystem": "Any",
         "gamePlatform": "Web browser",
         "playMode": ["MultiPlayer", "CoOp"],
-        "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 2, "maxValue": 4},
+        "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 2, "maxValue": 6},
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
     }
     return f"""<title>{title}</title>
@@ -52,23 +52,16 @@ def head_tags(info: dict, site: str) -> str:
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="RS Ludo: Ludo and Snakes and Ladders boards">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{json.dumps(data)}</script>
-<style>#rs-about{{position:absolute;top:0;bottom:16%;left:0;right:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:24px;text-align:center;color:#e8ebff;font:17px/1.5 system-ui,-apple-system,sans-serif}}#rs-about h1{{margin:0 0 12px;color:#ffd35c;font-size:32px;line-height:1.2}}#rs-about p{{margin:0 0 12px;max-width:440px}}#rs-about a{{color:#9cc4ff;margin:0 8px;display:inline-block}}</style>"""
+<script type="application/ld+json">{json.dumps(data)}</script>"""
 
 
-# Shown over the loading bar; Godot removes it with the bar when the game starts.
-ABOUT = """<div id="rs-about">
-<h1>Play Ludo online with friends</h1>
-<p>RS Ludo is loading. It is free and needs no download.</p>
-<p>Play with 2 to 4 players online, team up 2 vs 2, talk by voice, or share one device for Ludo and Snakes &amp; Ladders.</p>
-<p><a href="ludo-rules/">Ludo rules</a> <a href="snakes-and-ladders/">Snakes &amp; Ladders</a></p>
-</div>
-"""
+# The game only runs over HTTPS, and old links can still arrive without it.
+USE_HTTPS = r"""<script>if (location.protocol === "http:" && !/^(localhost|127\.|\[::1\])/.test(location.host)) location.replace("https:" + location.href.slice(5));</script>"""
 
 
 def replace_once(text: str, old: str, new: str) -> str:
     if text.count(old) != 1:
-        sys.exit(f"add_site_pages: expected exactly one {old!r} in index.html, found {text.count(old)}")
+        sys.exit(f"add_site_pages: expected exactly one {old!r} in the page, found {text.count(old)}")
     return text.replace(old, new)
 
 
@@ -89,16 +82,20 @@ def main() -> None:
     site = (sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else DEFAULT_SITE).rstrip("/") + "/"
     contact = load_contact()
     pages = PAGES + (LEGAL_PAGES if contact else [])
-    about = ABOUT.replace("</a></p>", '</a> <a href="privacy/">Privacy</a></p>') if contact else ABOUT
+    # Shown over the loading bar; Godot removes it with the bar when the game starts.
+    about = (WEB / "loading.html").read_text(encoding="utf-8")
+    about = replace_once(about, "<!--PRIVACY-->", '<a href="privacy/">Privacy</a>' if contact else "")
     index = build / "index.html"
     page = index.read_text(encoding="utf-8")
     page = re.sub(r"<meta property=['\"]og:[^>]*>\s*", "", page)
     page = replace_once(page, "<title>RS Ludo</title>", head_tags(json.loads((WEB / "index_extra.json").read_text()), site))
+    page = replace_once(page, '<meta charset="utf-8">', '<meta charset="utf-8">\n' + USE_HTTPS)
     page = replace_once(page, '<progress id="status-progress">', about + '<progress id="status-progress">')
     index.write_text(page, encoding="utf-8")
 
     shutil.copytree(WEB / "img", build / "img", dirs_exist_ok=True)
-    shutil.copy(WEB / "site.css", build / "site.css")
+    for name in ["site.css", "fredoka.woff2"]:
+        shutil.copy(WEB / name, build / name)
     for name in pages:
         (build / name).mkdir(exist_ok=True)
         text = (WEB / name / "index.html").read_text(encoding="utf-8").replace("{{SITE}}", site)
