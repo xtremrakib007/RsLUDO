@@ -10,7 +10,7 @@ Current status: **Phase 2 (playable Classic Ludo and Snakes & Ladders, pass and 
 
 ## Open the project
 
-1. Install Godot **4.4.1** (standard build, not .NET): https://godotengine.org/download
+1. Install Godot **4.6.3** (standard build, not .NET): https://godotengine.org/download
 2. In the Godot Project Manager choose **Import** and pick `project.godot` in this repository.
 3. Press **F5** to run. The window opens at phone proportions (portrait, 720 x 1280 design size).
 

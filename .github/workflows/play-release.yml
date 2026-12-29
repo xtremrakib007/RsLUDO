@@ -37,8 +37,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      GODOT_VERSION: 4.4.1-stable
-      TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.4.1.stable
+      GODOT_VERSION: 4.6.3-stable
+      TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.6.3.stable
       PACKAGE_NAME: com.rssmart.rsludo
     steps:
       - name: Check signing secrets
@@ -104,7 +104,7 @@ jobs:
         if: steps.secrets.outputs.has_key == 'true'
         run: |
           mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-4.4.tres <<SETTINGS
+          cat > ~/.config/godot/editor_settings-4.6.tres <<SETTINGS
           [gd_resource type="EditorSettings" format=3]
 
           [resource]

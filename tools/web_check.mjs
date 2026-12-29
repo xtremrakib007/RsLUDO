@@ -42,7 +42,7 @@ for (const p of pwa) problems.push(`PWA: ${p}`);
 console.log(pwa.length ? `PWA problems: ${pwa.join('; ')}` : 'PWA: installable (manifest, icons, apple-touch-icon, service worker).');
 await page.screenshot({ path: `${outDir}/web_ipad_start.png` });
 // Tap "Play as Guest" (the yellow button on the welcome screen), then wait for home.
-await page.touchscreen.tap(384, 602);
+await page.touchscreen.tap(384, 562);
 await page.waitForTimeout(6000);
 await page.screenshot({ path: `${outDir}/web_ipad_after_tap.png` });
 // Capture responsive home layout at common Android-phone and iPad portrait sizes.

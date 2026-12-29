@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      GODOT_VERSION: 4.4.1-stable
+      GODOT_VERSION: 4.6.3-stable
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -62,7 +62,7 @@ jobs:
       contents: write
     timeout-minutes: 15
     env:
-      GODOT_VERSION: 4.4.1-stable
+      GODOT_VERSION: 4.6.3-stable
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -135,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      GODOT_VERSION: 4.4.1-stable
+      GODOT_VERSION: 4.6.3-stable
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
