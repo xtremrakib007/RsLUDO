@@ -15,6 +15,10 @@ func _ready() -> void:
 		out_dir = OS.get_user_data_dir().path_join("screenshots")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	AppState.guest_name = "Guest 0427"
+	AppState.tutorial = AppState.Tutorial.NEW
+	await _shot("home", out_dir, func() -> void: pass, "home_new_player")
+	await _shot("tutorial", out_dir, func() -> void: pass, "tutorial_start")
+	AppState.tutorial = AppState.Tutorial.SKIPPED
 
 	AppState.daily_prompt_shown = true
 	await _shot("home", out_dir, func() -> void: pass)

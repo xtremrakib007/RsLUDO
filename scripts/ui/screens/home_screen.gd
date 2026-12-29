@@ -17,6 +17,7 @@ var _carousel: HomeCarousel
 var _daily_layer: Control
 ## The test APK's "new version ready" popup, while it is open.
 var _update_popup: UpdatePopup
+var _tutorial_offer: PopupCard
 
 
 func build() -> void:
@@ -33,13 +34,42 @@ func build() -> void:
 	add_nav("home")
 	OnlineService.account_changed.connect(_on_account_changed)
 	OnlineService.cloud_synced.connect(_on_cloud_synced)
-	if AppState.has_profile() and AppState.can_claim_daily() and not AppState.daily_prompt_shown:
-		AppState.daily_prompt_shown = true
-		show_daily_bonus()
+	if AppState.should_offer_tutorial():
+		_offer_tutorial()
+	else:
+		_offer_daily_bonus()
 	AppUpdates.changed.connect(offer_update)
 	offer_update()
 	LiveSettings.changed.connect(_on_live_settings)
 	_offer_play_update()
+
+
+func _offer_daily_bonus() -> void:
+	if AppState.has_profile() and AppState.can_claim_daily() and not AppState.daily_prompt_shown:
+		AppState.daily_prompt_shown = true
+		show_daily_bonus()
+
+
+## New players can learn Ludo on a real board first. Asked once; the daily bonus comes after.
+func _offer_tutorial() -> void:
+	var popup := PopupCard.new()
+	popup.name = "TutorialOffer"
+	popup.box.add_child(UIKit.title("New to Ludo?", 34, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER))
+	var pawns := HBoxContainer.new()
+	pawns.alignment = BoxContainer.ALIGNMENT_CENTER
+	for seat in BoardLayout.SEAT_COUNT:
+		var pawn := PawnPreview.new(seat)
+		pawn.custom_minimum_size = Vector2(72, 88)
+		pawns.add_child(pawn)
+	popup.box.add_child(pawns)
+	popup.box.add_child(UIKit.label("Learn on a real board in one minute and get %d coins." % Rewards.TUTORIAL_COINS, 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
+	popup.add_button("SHOW ME HOW", UIKit.ButtonKind.PRIMARY, SceneRouter.goto.bind("tutorial")).name = "StartLesson"
+	popup.add_button("I KNOW LUDO", UIKit.ButtonKind.GHOST, popup.close).name = "SkipLesson"
+	popup.closed.connect(func() -> void:
+		AppState.skip_tutorial()
+		_offer_daily_bonus())
+	_tutorial_offer = popup
+	add_child(popup)
 
 
 ## The admin changed something: show it in the banner and on the badges.
@@ -57,7 +87,7 @@ func _on_live_settings() -> void:
 
 ## Players with an old version from Google Play are asked to update, once per launch.
 func _offer_play_update() -> void:
-	if LiveSettings.should_offer_update() and not is_instance_valid(_daily_layer):
+	if LiveSettings.should_offer_update() and not is_instance_valid(_daily_layer) and not is_instance_valid(_tutorial_offer):
 		add_child(LiveSettings.update_popup())
 
 
@@ -66,6 +96,9 @@ func _on_account_changed(_account: Dictionary) -> void:
 
 
 func _on_cloud_synced(_changed: bool) -> void:
+	# Someone who has played before signed in on a new phone.
+	if is_instance_valid(_tutorial_offer) and not AppState.should_offer_tutorial():
+		_tutorial_offer.close()
 	_refresh_continue()
 
 

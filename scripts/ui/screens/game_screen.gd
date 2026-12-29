@@ -99,10 +99,10 @@ func build() -> void:
 ## The board with the players around it.
 func _build_board() -> void:
 	board = BoardView.for_count(_config.player_count())
-	if _online and OnlineService.local_seat >= 0:
+	if _your_side_seat() >= 0:
 		# Like other Ludo apps: your colour at the bottom left, so your dice and
 		# card are on your side of the screen. The board turns; colours stay.
-		_view_turns = board.turns_to_you(OnlineService.local_seat)
+		_view_turns = board.turns_to_you(_your_side_seat())
 	content.add_child(_players_row(true))
 	board_holder = CenterContainer.new()
 	board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -117,6 +117,11 @@ func _build_board() -> void:
 	board_holder.add_child(board)
 	content.add_child(board_holder)
 	content.add_child(_players_row(false))
+
+
+## The seat shown on your side of the screen, or -1 to leave the board as it is.
+func _your_side_seat() -> int:
+	return OnlineService.local_seat if _online else -1
 
 
 ## Puts the pawns where the match has them.

@@ -73,6 +73,9 @@ var event_claimed: bool = false
 var event_id: String = ""
 ## Daily missions (Missions): the day they belong to, stat -> count, claimed ids.
 var mission_day: int = -1
+## The first-match lesson: not offered yet, turned down, or finished (its coins are paid once).
+enum Tutorial { NEW, SKIPPED, DONE }
+var tutorial: int = Tutorial.NEW
 var mission_counts: Dictionary = {}
 var missions_claimed: Array = []
 ## Your captures and pawns brought home in the match on screen; they count when it ends.
@@ -189,6 +192,9 @@ func merge_cloud_profile(remote: Variant) -> bool:
 	if not remote is Dictionary:
 		return false
 	var local_empty := games_played == 0 and match_history.is_empty() and coins == 0
+	# Coins from the lesson or a daily bonus before signing in never replace an account with matches.
+	if games_played == 0 and match_history.is_empty() and int(remote.get("games_played", 0)) > 0:
+		local_empty = true
 	if float(remote.get("saved_at", 0.0)) <= profile_saved_at and not local_empty:
 		return false
 	avatar_seat = clampi(int(remote.get("avatar_seat", avatar_seat)), 0, BoardLayout.SEAT_COUNT - 1)
@@ -461,6 +467,27 @@ func add_ad_reward(amount: int) -> void:
 	_save_profile()
 
 
+## New players are asked once whether they want the first-match lesson.
+func should_offer_tutorial() -> bool:
+	return has_profile() and tutorial == Tutorial.NEW and games_played == 0 and not has_saved_match()
+
+
+func skip_tutorial() -> void:
+	if tutorial == Tutorial.NEW:
+		tutorial = Tutorial.SKIPPED
+		_save_profile(false)
+
+
+## The lesson was finished. Returns the coins added (0 when they were paid before).
+func finish_tutorial() -> int:
+	if tutorial == Tutorial.DONE:
+		return 0
+	tutorial = Tutorial.DONE
+	coins += Rewards.TUTORIAL_COINS
+	_save_profile()
+	return Rewards.TUTORIAL_COINS
+
+
 func claim_event(day: int = Rewards.today()) -> int:
 	if not can_claim_event(day):
 		return 0
@@ -539,6 +566,7 @@ func _rewards_data() -> Dictionary:
 		"owned_boards": owned_boards.duplicate(), "board_theme": board_theme,
 		"booked_moves": booked_moves.duplicate(),
 		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed, "event_id": event_id,
+		"tutorial": tutorial,
 		"mission_day": mission_day, "mission_counts": mission_counts.duplicate(), "missions_claimed": missions_claimed.duplicate(),
 	}
 
@@ -578,6 +606,8 @@ func _apply_rewards_data(data: Dictionary) -> void:
 	event_progress = maxi(0, int(data.get("event_progress", 0)))
 	event_claimed = bool(data.get("event_claimed", false))
 	event_id = str(data.get("event_id", ""))
+	# Never forgotten again, also when older data comes in.
+	tutorial = clampi(maxi(tutorial, int(data.get("tutorial", 0))), Tutorial.NEW, Tutorial.DONE)
 	mission_day = int(data.get("mission_day", -1))
 	mission_counts = {}
 	if data.get("mission_counts") is Dictionary:

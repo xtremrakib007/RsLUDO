@@ -86,6 +86,9 @@ const EVENT_GOALS := {
 	"wins_online": ["Win an online match", "Win %s online matches"],
 }
 
+## For finishing the first-match lesson, once.
+const TUTORIAL_COINS := 100
+
 ## Set by LiveSettings: challenges the admin made (week -> event), and the daily bonus.
 static var live_events: Dictionary = {}
 static var daily_table: Array = DAILY_COINS

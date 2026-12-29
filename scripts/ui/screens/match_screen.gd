@@ -146,13 +146,18 @@ func _setup_match(default_mode_id: String) -> void:
 func _finish_setup() -> void:
 	# Offline matches are saved every turn; remember the board is open so a reload
 	# mid-game comes straight back here.
-	if not _is_online():
+	if _keeps_match():
 		AppState.set_match_open(true)
 		_marked_open = true
 	# The dice floats above the layout so it can fly between players.
 	add_child(_dice_button)
 	_build_banner()
 	_build_pause_menu()
+
+
+## False where nothing is saved: online matches live on the server, and the lesson is only practice.
+func _keeps_match() -> bool:
+	return not _is_online()
 
 
 func _subtitle() -> String:

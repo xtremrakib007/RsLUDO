@@ -10,7 +10,7 @@ func _keep() -> void:
 	_saved = {
 		"profile": AppState.profile_cloud_data(), "config": AppState.match_config, "ranking": AppState.last_ranking.duplicate(),
 		"online": AppState.last_match_online, "pending": AppState.last_match_pending, "account": OnlineService.account.duplicate(),
-		"prompt": AppState.daily_prompt_shown,
+		"prompt": AppState.daily_prompt_shown, "tutorial": AppState.tutorial,
 	}
 	AppState.games_played = 0
 	AppState.games_won = 0
@@ -29,6 +29,7 @@ func _restore() -> void:
 	AppState.last_match_online = _saved.online
 	AppState.last_match_pending = _saved.pending
 	AppState.daily_prompt_shown = _saved.prompt
+	AppState.tutorial = _saved.tutorial
 	OnlineService.account = _saved.account
 	AppState.save_profile()
 
@@ -110,6 +111,8 @@ func test_result_screen_shows_coins_won() -> void:
 func test_home_offers_the_daily_bonus_once() -> void:
 	_keep()
 	AppState.daily_prompt_shown = false
+	# New players are offered the lesson first (test_tutorial.gd).
+	AppState.tutorial = AppState.Tutorial.SKIPPED
 	var created := not AppState.has_profile()
 	if created:
 		AppState.guest_name = "Tester"

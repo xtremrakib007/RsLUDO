@@ -3,6 +3,9 @@ extends Control
 ## A small card over the whole screen. A tap beside it or the back button closes it,
 ## and it moves up while the phone's keyboard is open.
 
+## It was closed (by a button, a tap beside it or the back button).
+signal closed
+
 static var _open: Array[PopupCard] = []
 
 var box: VBoxContainer
@@ -60,6 +63,7 @@ func close() -> void:
 	_open.erase(self)
 	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		DisplayServer.virtual_keyboard_hide()
+	closed.emit()
 	queue_free()
 
 
