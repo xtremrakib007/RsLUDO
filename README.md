@@ -29,7 +29,9 @@ The tests do not need any add-on; the runner is `tests/test_runner.gd`. Add a su
 
 ## Google Play (automatic updates)
 
-See `docs/PLAY_STORE_SETUP.md`: every change merged into `main` is uploaded to Google Play internal testing, and testers' phones update automatically.
+See `docs/PLAY_STORE_SETUP.md`: every change merged into `main` is uploaded to Google Play closed testing, and testers' phones update automatically.
+
+Events, prizes, messages and feature switches can be changed without an app update: see `docs/LIVE_SETTINGS.md`.
 
 ## Android test APK
 

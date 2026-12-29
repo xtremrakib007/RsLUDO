@@ -28,11 +28,16 @@ const GROUPS := [
 ## Extra coins for doing all three.
 const ALL_DONE_COINS := 100
 
+## Set by LiveSettings: mission coins are multiplied by this.
+static var factor := 1
+
 
 static func for_day(day: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for group in GROUPS:
-		out.append(group[posmod(day, group.size())])
+		var mission: Dictionary = group[posmod(day, group.size())].duplicate()
+		mission.coins = int(mission.coins) * factor
+		out.append(mission)
 	return out
 
 

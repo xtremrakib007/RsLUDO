@@ -350,6 +350,8 @@ func _handle(message: Dictionary) -> void:
 			room_snapshot = {}
 			active_match = false
 			_set_in_room(false)
+		"LIVE_SETTINGS":
+			_set_coin_entries(message.get("coin_entries", coin_entries))
 		"CUP_PRIZES":
 			var won := int(message.get("coins", 0))
 			if won > 0:
@@ -785,6 +787,8 @@ func request_cup_messages(tournament_id: String, account_id: String = "") -> voi
 	if not account_id.is_empty():
 		message["account_id"] = account_id
 	_send(message)
+## Admin: changes live settings for every player (see LiveSettings and LivePanel).
+func admin_change_live_settings(changes: Dictionary) -> void: _send({"type": "ADMIN_LIVE_SETTINGS", "changes": changes})
 func admin_list_tournaments() -> void: _send({"type": "ADMIN_TOURNAMENTS"})
 func admin_approve_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_APPROVE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})
 func admin_decline_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_DECLINE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})

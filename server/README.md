@@ -117,6 +117,8 @@ The server replies `WELCOME` with the player ID, a reconnect token and, when the
 
 **Admin (accounts named in `RSLUDO_ADMIN_EMAILS` / `RSLUDO_ADMIN_ACCOUNTS`):** `ADMIN_CREATE_TOURNAMENT {name, capacity, starts_at, round_times, prize_coins:{champion, runner_up, semi_finalist}}` → `ADMIN_TOURNAMENT_CREATED`; `ADMIN_TOURNAMENTS` (cups with their join requests); `ADMIN_APPROVE_REQUEST` / `ADMIN_DECLINE_REQUEST {tournament_id, account_id}`; `ADMIN_START_TOURNAMENT {tournament_id}` (start now) and `ADMIN_CANCEL_TOURNAMENT {tournament_id}` → `ADMIN_DONE`. Others get `ADMIN_ONLY`.
 
+**Live settings (`src/live_settings.js`):** what the admin changes for every player without an app update. `ADMIN_LIVE_SETTINGS {changes?}` (admin only) → `LIVE_SETTINGS {settings, coin_entries, saved}`, sent to everyone connected after a change. `changes` holds any of: `message {title, text, days}`, `extra_coins {factor 2-3, days}`, `event {week, event:{title, stat, target, coins}}`, `daily` (seven amounts), `mission_factor` (1-3), `off` (any of `voice chat coin_tables cups snakes_online six_players`) and `newest_build`; `null` for `message`, `extra_coins`, the week's `event` or `daily` puts the app's own back. One invalid value (`INVALID_SETTING`) changes nothing. Extra coins count for online matches on the server, so also on the leaderboard; cup prizes and coin tables stay as they are. Requests for a feature that is off get `FEATURE_OFF`; matches being played go on. `WELCOME` carries `live_settings`, and apps that are not connected read `GET /settings` (public). The last 100 changes are stored with who made them.
+
 The client never supplies a dice result, destination, capture list, ranking or winner.
 
 ## Google sign-in setup (Firebase Authentication)

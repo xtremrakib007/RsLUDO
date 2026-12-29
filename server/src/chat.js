@@ -128,6 +128,7 @@ function createMatchChat(hooks) {
   const commands = {
     CHAT_SEND(ws, session, msg) {
       const { room, member } = seated(session);
+      if (hooks.isOff("chat")) throw Error("FEATURE_OFF");
       if (hooks.chatMuted(session)) throw Error("CHAT_MUTED");
       if (!allowed(session, "CHAT_SEND")) throw Error("CHAT_TOO_FAST");
       const text = cleanText(msg.text);
@@ -142,6 +143,7 @@ function createMatchChat(hooks) {
     },
     EMOTE(ws, session, msg) {
       const { room, member } = seated(session);
+      if (hooks.isOff("chat")) throw Error("FEATURE_OFF");
       if (hooks.chatMuted(session)) throw Error("CHAT_MUTED");
       const emote = String(msg.emote || "");
       if (!EMOTES.includes(emote)) throw Error("UNKNOWN_EMOTE");
@@ -162,6 +164,7 @@ function createMatchChat(hooks) {
       // Leaving a match turns voice off; the room may be gone by then, which is fine.
       if (!msg.listening && !msg.mic && !rooms.get(session.room_id)) return;
       const { room } = seated(session);
+      if ((msg.listening || msg.mic) && hooks.isOff("voice")) throw Error("FEATURE_OFF");
       if (!allowed(session, "VOICE_STATE")) throw Error("CHAT_TOO_FAST");
       prune();
       const states = voice.get(room.id) || new Map();
@@ -178,7 +181,7 @@ function createMatchChat(hooks) {
       if (!member) return;
       const states = voice.get(room.id);
       const mine = states && states.get(session.id);
-      if (!mine || !mine.mic || hooks.chatMuted(session)) return;
+      if (!mine || !mine.mic || hooks.isOff("voice") || hooks.chatMuted(session)) return;
       const data = msg.data;
       if (typeof data !== "string" || data.length === 0 || data.length > MAX_VOICE_FRAME || !/^[A-Za-z0-9+/=]+$/.test(data)) return;
       // Too many frames: drop quietly; an error per frame would flood the player.

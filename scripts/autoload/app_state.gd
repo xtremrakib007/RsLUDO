@@ -69,6 +69,8 @@ var booked_moves: Array = []
 var event_week: int = -1
 var event_progress: int = 0
 var event_claimed: bool = false
+## The challenge the progress belongs to; "" in saves from before the admin could change it.
+var event_id: String = ""
 ## Daily missions (Missions): the day they belong to, stat -> count, claimed ids.
 var mission_day: int = -1
 var mission_counts: Dictionary = {}
@@ -259,7 +261,7 @@ func record_completed_match() -> void:
 	match_counts.clear()
 	if not match_config.team_mode and owner_clear:
 		place = last_ranking.find(you) + 1
-	last_match_coins = Rewards.match_coins(last_match_online, place, match_config.team_mode, won, owner_clear, last_match_online and OnlineService.match_had_bots())
+	last_match_coins = Rewards.match_coins(last_match_online, place, match_config.team_mode, won, owner_clear, last_match_online and OnlineService.match_had_bots()) * LiveSettings.coin_factor()
 	# Online, the server's own count wins (it also adds it to your account for the leaderboard).
 	if last_match_online and OnlineService.coins_from_last_result() >= 0:
 		last_match_coins = OnlineService.coins_from_last_result()
@@ -401,13 +403,19 @@ func dice_colors() -> Array[Color]:
 ## The weekly challenge with its progress: {event, progress, claimed, days_left}.
 func current_event(day: int = Rewards.today()) -> Dictionary:
 	var week := Rewards.week_of(day)
-	var same_week := week == event_week
+	var event := Rewards.event_for_week(week)
+	var same_week := week == event_week and _is_event(event)
 	return {
-		"event": Rewards.event_for_week(week),
+		"event": event,
 		"progress": event_progress if same_week else 0,
 		"claimed": event_claimed if same_week else false,
 		"days_left": Rewards.days_left_in_week(day),
 	}
+
+
+## True when the saved progress is for this challenge, not one the admin has replaced.
+func _is_event(event: Dictionary) -> bool:
+	return event.id == event_id or (event_id.is_empty() and not str(event.id).begins_with("live_"))
 
 
 func can_claim_event(day: int = Rewards.today()) -> bool:
@@ -492,7 +500,7 @@ func missions(day: int = Rewards.today()) -> Array[Dictionary]:
 		if entry.progress >= int(mission.target):
 			done += 1
 		out.append(entry)
-	out.append({"id": "all", "text": "Do all three", "target": out.size(), "progress": done, "coins": Missions.ALL_DONE_COINS})
+	out.append({"id": "all", "text": "Do all three", "target": out.size(), "progress": done, "coins": Missions.ALL_DONE_COINS * Missions.factor})
 	for entry in out:
 		entry.claimed = today and str(entry.id) in missions_claimed
 		entry.ready = not entry.claimed and int(entry.progress) >= int(entry.target)
@@ -513,11 +521,13 @@ func claim_mission(id: String, day: int = Rewards.today()) -> int:
 func _count_event(key: String) -> void:
 	var day := Rewards.today()
 	var week := Rewards.week_of(day)
-	if week != event_week:
+	var event := Rewards.event_for_week(week)
+	if week != event_week or not _is_event(event):
 		event_week = week
 		event_progress = 0
 		event_claimed = false
-	if key == str(Rewards.event_for_week(week).stat):
+	event_id = str(event.id)
+	if key == str(event.stat):
 		event_progress += 1
 
 
@@ -528,7 +538,7 @@ func _rewards_data() -> Dictionary:
 		"owned_tokens": owned_tokens.duplicate(), "token_look": token_look,
 		"owned_boards": owned_boards.duplicate(), "board_theme": board_theme,
 		"booked_moves": booked_moves.duplicate(),
-		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed,
+		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed, "event_id": event_id,
 		"mission_day": mission_day, "mission_counts": mission_counts.duplicate(), "missions_claimed": missions_claimed.duplicate(),
 	}
 
@@ -567,6 +577,7 @@ func _apply_rewards_data(data: Dictionary) -> void:
 	event_week = int(data.get("event_week", -1))
 	event_progress = maxi(0, int(data.get("event_progress", 0)))
 	event_claimed = bool(data.get("event_claimed", false))
+	event_id = str(data.get("event_id", ""))
 	mission_day = int(data.get("mission_day", -1))
 	mission_counts = {}
 	if data.get("mission_counts") is Dictionary:

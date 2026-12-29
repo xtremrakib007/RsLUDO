@@ -72,6 +72,28 @@ const EVENTS := [
 	{"id": "marathon", "title": "Marathon", "text": "Finish 8 matches of any kind", "stat": "games", "target": 8, "coins": 350},
 ]
 
+## What a weekly challenge can count, with its text for one and for several.
+const EVENT_GOALS := {
+	"games": ["Finish a match", "Finish %s matches of any kind"],
+	"wins": ["Win a match", "Win %s matches"],
+	"games_classic": ["Finish a Ludo match", "Finish %s Classic Ludo matches"],
+	"wins_classic": ["Win a Ludo match", "Win %s Classic Ludo matches"],
+	"games_snakes_ladders": ["Finish a Snakes & Ladders match", "Finish %s Snakes & Ladders matches"],
+	"wins_snakes_ladders": ["Win a Snakes & Ladders match", "Win %s Snakes & Ladders matches"],
+	"games_team": ["Finish a Team Up match", "Finish %s Team Up matches"],
+	"wins_team": ["Win a Team Up match", "Win %s Team Up matches"],
+	"games_online": ["Finish an online match", "Finish %s online matches"],
+	"wins_online": ["Win an online match", "Win %s online matches"],
+}
+
+## Set by LiveSettings: challenges the admin made (week -> event), and the daily bonus.
+static var live_events: Dictionary = {}
+static var daily_table: Array = DAILY_COINS
+
+
+static func goal_text(stat: String, target: int) -> String:
+	return str(EVENT_GOALS[stat][0]) if target == 1 else str(EVENT_GOALS[stat][1]) % target
+
 
 ## Days since 1970-01-01 in the device's time zone.
 static func today() -> int:
@@ -90,6 +112,8 @@ static func days_left_in_week(day: int) -> int:
 
 
 static func event_for_week(week: int) -> Dictionary:
+	if live_events.has(week):
+		return live_events[week]
 	return EVENTS[posmod(week, EVENTS.size())]
 
 
@@ -99,7 +123,7 @@ static func next_streak(last_day: int, streak: int, day: int) -> int:
 
 
 static func daily_coins(streak: int) -> int:
-	return DAILY_COINS[posmod(maxi(streak, 1) - 1, DAILY_COINS.size())]
+	return daily_table[posmod(maxi(streak, 1) - 1, daily_table.size())]
 
 
 ## Counters a finished match adds one to.

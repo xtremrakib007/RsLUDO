@@ -12,6 +12,7 @@ var _continue_box: VBoxContainer
 var _coins_button: Button
 var _daily_button: Button
 var _friends_button: Button
+var _carousel: HomeCarousel
 ## The daily bonus popup, while it is open.
 var _daily_layer: Control
 ## The test APK's "new version ready" popup, while it is open.
@@ -37,6 +38,27 @@ func build() -> void:
 		show_daily_bonus()
 	AppUpdates.changed.connect(offer_update)
 	offer_update()
+	LiveSettings.changed.connect(_on_live_settings)
+	_offer_play_update()
+
+
+## The admin changed something: show it in the banner and on the badges.
+func _on_live_settings() -> void:
+	if is_instance_valid(_carousel):
+		var row := _carousel.get_parent()
+		var fresh := HomeCarousel.new(_slides())
+		row.add_child(fresh)
+		row.move_child(fresh, _carousel.get_index())
+		row.remove_child(_carousel)
+		_carousel.queue_free()
+		_carousel = fresh
+	_offer_play_update()
+
+
+## Players with an old version from Google Play are asked to update, once per launch.
+func _offer_play_update() -> void:
+	if LiveSettings.should_offer_update() and not is_instance_valid(_daily_layer):
+		add_child(LiveSettings.update_popup())
 
 
 func _on_account_changed(_account: Dictionary) -> void:
@@ -185,7 +207,8 @@ func _middle_row() -> Control:
 		LobbyKit.set_badge(_friends_button.get_node("Badge") as Label, LobbyKit.count_text(OnlineService.friend_requests_waiting())))
 	left.add_child(_friends_button)
 	row.add_child(left)
-	row.add_child(HomeCarousel.new(_slides()))
+	_carousel = HomeCarousel.new(_slides())
+	row.add_child(_carousel)
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 12)
 	var event := LobbyKit.side_button(GameIcon.Kind.STAR, "EVENT", Color("2a7fb0"), "1" if AppState.can_claim_event() else "")
@@ -207,7 +230,7 @@ func _slides() -> Array:
 	var event_text := "%s: %d of %d. %d day%s left." % [str(info.text), mini(int(event.progress), int(info.target)), int(info.target), int(event.days_left), "" if int(event.days_left) == 1 else "s"]
 	if bool(event.claimed):
 		event_text = "Done this week! A new event starts in %d day%s." % [int(event.days_left), "" if int(event.days_left) == 1 else "s"]
-	return [
+	return LiveSettings.slides() + [
 		{"title": "NEW: SNAKES ONLINE", "text": "Snakes & Ladders with friends or random players, with chat and voice.", "icon": GameIcon.Kind.SNAKE, "tint": Color("2f9e5a"), "action": _open_snakes},
 		{"title": "NEW: 5 AND 6 PLAYERS", "text": "A six-sided board with two new colours. Online, with friends or on this phone.", "icon": GameIcon.Kind.DICE, "tint": Color("8a3fc4"), "action": _open_six},
 		{"title": str(info.title).to_upper(), "text": event_text, "icon": GameIcon.Kind.STAR, "tint": Color("2a5fb0"), "action": SceneRouter.goto.bind("events")},
@@ -399,7 +422,7 @@ func show_daily_bonus() -> void:
 	art.add_child(gift)
 	box.add_child(art)
 	(func() -> void: Fx.sway(gift, 8.0, 1.2)).call_deferred()
-	box.add_child(UIKit.label("Day %d of your streak. Come back every day for bigger bonuses, up to %d coins on day 7." % [posmod(streak - 1, Rewards.DAILY_COINS.size()) + 1, Rewards.DAILY_COINS[-1]], 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	box.add_child(UIKit.label("Day %d of your streak. Come back every day for bigger bonuses, up to %d coins on day 7." % [posmod(streak - 1, Rewards.daily_table.size()) + 1, Rewards.daily_table[-1]], 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var claim := UIKit.button("CLAIM %d COINS" % AppState.daily_bonus_preview(), UIKit.ButtonKind.PRIMARY, 62)
 	claim.name = "ClaimDaily"
 	claim.icon = UIKit.coin_texture(30)
@@ -415,6 +438,7 @@ func close_daily_bonus() -> void:
 	if is_instance_valid(_daily_layer):
 		_daily_layer.queue_free()
 	_daily_layer = null
+	_offer_play_update()
 
 
 func _claim_daily_bonus() -> void:

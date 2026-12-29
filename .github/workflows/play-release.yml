@@ -120,6 +120,9 @@ jobs:
         run: |
           CODE=$((1000 + GITHUB_RUN_NUMBER))
           sed -i "/^\[preset.1.options\]/,\$ s/^version\/code=.*/version\/code=${CODE}/" export_presets.cfg
+          # The app knows its own build, to tell players when a newer one is out (LiveSettings).
+          sed -i "/^\[rsludo\]/a play/build=${CODE}" project.godot
+          grep -q "^play/build=${CODE}$" project.godot
           echo "VERSION_CODE=${CODE}" >> "$GITHUB_ENV"
           grep -n "version/code" export_presets.cfg
 
