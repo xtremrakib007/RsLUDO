@@ -36,7 +36,7 @@ jobs:
 
       - name: Download Godot
         run: |
-          curl -sSfL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
           unzip -q /tmp/godot.zip -d /tmp/godot
           mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /tmp/godot/godot
 
@@ -50,7 +50,7 @@ jobs:
       - name: Download Android build template
         if: steps.templates.outputs.cache-hit != 'true'
         run: |
-          curl -sSfL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
           mkdir -p "$TEMPLATES_DIR"
           unzip -j -o /tmp/templates.tpz templates/android_source.zip templates/version.txt -d "$TEMPLATES_DIR"
           rm /tmp/templates.tpz
