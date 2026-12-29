@@ -13,6 +13,7 @@ const SCREENS := {
 	"leaderboard": "res://scenes/screens/leaderboard.tscn",
 	"friends": "res://scenes/screens/friends.tscn",
 	"about": "res://scenes/screens/about.tscn",
+	"licenses": "res://scenes/screens/licenses.tscn",
 	"profile": "res://scenes/screens/profile.tscn",
 	"settings": "res://scenes/screens/settings.tscn",
 	"rules": "res://scenes/screens/rules.tscn",

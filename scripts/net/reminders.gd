@@ -101,7 +101,7 @@ func refresh() -> void:
 	var bias := int(Time.get_time_zone_from_system().get("bias", 0))
 	var second := posmod(int(Time.get_unix_time_from_system()) + bias * 60, DAY_S)
 	for item in plan(second, not AppState.can_claim_daily(), AppState.daily_last_day, AppState.daily_streak, Rewards.today()):
-		_plugin.call("schedule", item.id, item.seconds, item.title, item.text)
+		_plugin.call("schedule", item.id, item.seconds, Language.say(item.title), Language.say(item.text))
 
 
 ## What to show and when, as [{id, seconds from now, title, text}]:

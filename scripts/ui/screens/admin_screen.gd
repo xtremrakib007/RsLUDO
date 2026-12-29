@@ -19,6 +19,8 @@ var messages: CupMessages
 
 
 func build() -> void:
+	# Only the game's admin sees this page: it stays in English.
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	add_header("Admin")
 	_status = UIKit.label("", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	content.add_child(_status)

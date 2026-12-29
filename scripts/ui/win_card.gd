@@ -49,7 +49,7 @@ static func message(config: MatchConfig, ranking: Array[int], owner_clear: bool,
 	var who := "I" if owner_clear else hero(config, ranking, owner_clear).display_name
 	var game := config.game_title()
 	var what := "a Team Up match" if config.team_mode else "a %d player match" % config.player_count()
-	return "%s won %s of %s in RS Ludo! Can you beat %s? Play free: %s" % [who, what, game, "me" if owner_clear else "that", url]
+	return Language.say("%s won %s of %s in RS Ludo! Can you beat %s? Play free: %s" % [who, what, game, "me" if owner_clear else "that", url])
 
 
 ## Makes the picture. `host` must be in the scene; null where nothing can be drawn.
@@ -116,7 +116,7 @@ func _build(owner_clear: bool) -> void:
 func _line(text: String, top: float, height: float, font_size: int, color: Color) -> void:
 	var font := UIKit.title_font()
 	var fits := font_size
-	while fits > 24 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fits).x > SIZE.x - 130.0:
+	while fits > 24 and font.get_string_size(Language.say(text), HORIZONTAL_ALIGNMENT_LEFT, -1, fits).x > SIZE.x - 130.0:
 		fits -= 4
 	var label := UIKit.title(text, fits, color, HORIZONTAL_ALIGNMENT_CENTER)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

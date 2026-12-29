@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Makes the exported web game findable: search and share tags, readable text
-while the game loads, and the plain pages in web/ (rules, sitemap).
+while the game loads, the plain pages in web/, a sitemap, robots.txt and llms.txt
+(the same facts as plain text, for AI assistants).
 
     tools/add_site_pages.py build/web [https://address/of/the/game/]
 
@@ -16,7 +17,7 @@ import sys
 
 DEFAULT_SITE = "https://rsludo.com/"
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
-PAGES = ["ludo-rules", "snakes-and-ladders"]
+PAGES = ["play-ludo-online", "ludo-rules", "snakes-and-ladders", "about", "bn"]
 # Published only once web/contact.json says who is responsible and how to reach them.
 LEGAL_PAGES = ["privacy", "delete-account"]
 CONTACT_FIELDS = ("developer", "email", "policy_date")
@@ -33,14 +34,19 @@ def head_tags(info: dict, site: str) -> str:
         "description": info["description"],
         "applicationCategory": "GameApplication",
         "genre": "Board game",
+        "inLanguage": ["en", "bn"],
+        "publisher": {"@type": "Organization", "name": "RS Smart", "url": site},
         "operatingSystem": "Any",
         "gamePlatform": "Web browser",
         "playMode": ["MultiPlayer", "CoOp"],
         "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 2, "maxValue": 6},
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
     }
+    # Google Search Console shows this code when the site is added there; it is public.
+    code = str(info.get("google_verification", "")).strip()
+    verify = f'<meta name="google-site-verification" content="{html.escape(code)}">\n' if code else ""
     return f"""<title>{title}</title>
-<meta name="description" content="{text}">
+{verify}<meta name="description" content="{text}">
 <link rel="canonical" href="{site}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RS Ludo">
@@ -104,6 +110,10 @@ def main() -> None:
         if "{{" in text:
             sys.exit(f"add_site_pages: web/{name}/index.html has an unknown placeholder")
         (build / name / "index.html").write_text(text, encoding="utf-8")
+    (build / "llms.txt").write_text((WEB / "llms.txt").read_text(encoding="utf-8").replace("{{SITE}}", site), encoding="utf-8")
+    (build / "robots.txt").write_text(f"# Everyone may read everything, AI assistants too.\nUser-agent: *\nAllow: /\n\nSitemap: {site}sitemap.xml\n")
+    # Browsers and search results ask for this name whatever the page says.
+    shutil.copy(build / "index.icon.png", build / "favicon.ico")
     urls = "".join(f"  <url><loc>{site}{p}</loc></url>\n" for p in [""] + [n + "/" for n in pages])
     (build / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")

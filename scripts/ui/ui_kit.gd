@@ -55,7 +55,7 @@ static func variable_font(path: String, weight: int) -> FontVariation:
 		variation.base_font = ThemeDB.fallback_font
 		variation.variation_embolden = 0.9 if weight >= 600 else 0.3
 		return variation
-	if base is FontFile:
+	if base is FontFile and (base as FontFile).fallbacks.is_empty():
 		(base as FontFile).fallbacks = [ThemeDB.fallback_font]
 	variation.base_font = base
 	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
@@ -92,7 +92,7 @@ static func section_label(text: String) -> Label:
 	# A thin gold line after the words that fades out towards the right.
 	l.draw.connect(func() -> void:
 		var font := l.get_theme_font("font")
-		var text_width := font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
+		var text_width := font.get_string_size(l.atr(l.text), HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
 		var start := text_width + 14.0
 		if l.horizontal_alignment != HORIZONTAL_ALIGNMENT_LEFT or start > l.size.x - 24.0:
 			return

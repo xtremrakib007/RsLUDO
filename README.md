@@ -33,6 +33,8 @@ See `docs/PLAY_STORE_SETUP.md`: every change merged into `main` is uploaded to G
 
 New players are offered a one-minute first-match lesson on Home (`scripts/ui/screens/tutorial_screen.gd`); it is also under Rules.
 
+The app speaks English and Bangla (Settings, or a phone set to Bangla). Screens are written in English; `scripts/core/phrase_book.gd` translates what is shown from `assets/translations/bn.json`, so new or changed text needs its line there. Bangla letters use Baloo Da 2 and Hind Siliguri (SIL Open Font License).
+
 Events, prizes, messages and feature switches can be changed without an app update: see `docs/LIVE_SETTINGS.md`.
 
 ## Android test APK

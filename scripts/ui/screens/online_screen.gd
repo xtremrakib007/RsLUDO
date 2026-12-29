@@ -905,7 +905,7 @@ static func can_share_invite(room: Dictionary, my_id: String) -> bool:
 ## The invite text for this room, with its link.
 func invite_message() -> String:
 	var link := InviteLink.link_for(_active_room_code, InviteLink.base_url())
-	return InviteLink.message_for(_active_room_code, link, _party == "waiting")
+	return Language.say(InviteLink.message_for(_active_room_code, link, _party == "waiting"))
 
 
 ## SHARE INVITE: the phone's share sheet (or WhatsApp), with a link that opens this room.

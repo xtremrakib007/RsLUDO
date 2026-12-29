@@ -10,6 +10,8 @@ func _ready() -> void:
 	# Wait until the scene tree has finished starting before adding screens.
 	await get_tree().process_frame
 	SceneRouter.navigation_enabled = false
+	if not OS.get_environment("SCREENSHOT_LANG").is_empty():
+		Language.use(OS.get_environment("SCREENSHOT_LANG"))
 	var out_dir := OS.get_environment("SCREENSHOT_DIR")
 	if out_dir.is_empty():
 		out_dir = OS.get_user_data_dir().path_join("screenshots")
@@ -32,6 +34,9 @@ func _ready() -> void:
 	await _shot("play", out_dir, func() -> void: pass, "play_pass_and_play")
 	AppState.pending_play = {}
 	await _shot("rewards", out_dir, func() -> void: pass)
+	await _shot("settings", out_dir, func() -> void: pass)
+	await _shot("rules", out_dir, func() -> void: pass)
+	await _shot("licenses", out_dir, func() -> void: _current.call("toggle", "Godot Engine"))
 	await _shot("events", out_dir, func() -> void: pass)
 	AppState.pending_mode_id = SnakesLaddersMode.ID
 	await _shot("player_select", out_dir, func() -> void: pass)
