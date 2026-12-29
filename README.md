@@ -37,7 +37,7 @@ Every push builds a debug APK (`.github/workflows/android.yml`). The newest buil
 
 ## iPhone, iPad and browsers (web app)
 
-Every change merged into `main` is published to GitHub Pages (`.github/workflows/web.yml`), usually at https://xtremrakib007.github.io/RsLUDO/. The web version is an installable app (PWA):
+Every change merged into `main` is published to GitHub Pages (`.github/workflows/web.yml`), at https://rsludo.com/ (the custom domain in the Pages settings). The web version is an installable app (PWA):
 
 - **iPhone / iPad:** open the page in Safari, tap **Share**, then **Add to Home Screen**. RS Ludo then opens full screen from its own icon, and the page shows this tip until it is closed.
 - **Android / desktop Chrome or Edge:** use **Install app** in the browser menu.
@@ -54,7 +54,7 @@ Players delete their account under **Profile > Delete account** (`DELETE_ACCOUNT
 
 ## Invite links
 
-In a private room or a Team Up party that is waiting for a friend, **SHARE INVITE** sends a link like `https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34` (code in `scripts/net/invite_link.gd`):
+In a private room or a Team Up party that is waiting for a friend, **SHARE INVITE** sends a link like `https://rsludo.com/?join=AB12CD34` (code in `scripts/net/invite_link.gd`):
 
 - **Sharing:** the Android app and phone browsers open the phone's share sheet; where there is none, WhatsApp opens with the invite typed in. The invite is always copied as well, and it includes the code for typing by hand.
 - **Opening:** the link opens the web game straight into the room, joining as a guest if needed. In Chrome on Android, the page first offers **Open in the app**, which opens the room in the RS Ludo app (`rsludo://join/<code>`) or carries on in the browser when the app is not installed.

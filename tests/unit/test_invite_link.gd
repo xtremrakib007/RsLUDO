@@ -24,27 +24,28 @@ func _close(screen: Node) -> void:
 
 
 func test_codes_are_read_from_links_and_typed_text() -> void:
-	assert_eq(InviteLink.code_from_link("https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34"), "AB12CD34")
+	assert_eq(InviteLink.code_from_link("https://rsludo.com/?join=AB12CD34"), "AB12CD34")
+	assert_eq(InviteLink.code_from_link("https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34"), "AB12CD34", "links from before the game had its own address")
 	assert_eq(InviteLink.code_from_link("https://example.com/game/index.html?web=1&join=ab12cd34#top"), "AB12CD34", "any order, any case")
 	assert_eq(InviteLink.code_from_link("rsludo://join/AB12CD34"), "AB12CD34", "the Android app's own link")
 	assert_eq(InviteLink.code_from_link("rsludo://join/ab12cd34/"), "AB12CD34")
 	assert_eq(InviteLink.code_from_link("  ab12cd34 "), "AB12CD34", "a bare code works too")
-	assert_eq(InviteLink.code_from_link("https://xtremrakib007.github.io/RsLUDO/"), "", "the plain game page is no invite")
-	assert_eq(InviteLink.code_from_link("https://xtremrakib007.github.io/RsLUDO/?join=AB12"), "", "too short")
+	assert_eq(InviteLink.code_from_link("https://rsludo.com/"), "", "the plain game page is no invite")
+	assert_eq(InviteLink.code_from_link("https://rsludo.com/?join=AB12"), "", "too short")
 	assert_eq(InviteLink.code_from_link("https://x.io/?join=AB12CD3%3C"), "", "only letters and numbers")
 	assert_eq(InviteLink.code_from_link("rsludo://other/AB12CD34"), "")
 	assert_eq(InviteLink.code_from_link(""), "")
 
 
 func test_links_point_at_the_web_game() -> void:
-	assert_eq(InviteLink.link_for("ab12cd34"), "https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34")
-	assert_eq(InviteLink.link_for("AB12CD34", "https://xtremrakib007.github.io/RsLUDO/?join=OLD00000#x"), "https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34", "the page's own query is dropped")
+	assert_eq(InviteLink.link_for("ab12cd34"), "https://rsludo.com/?join=AB12CD34")
+	assert_eq(InviteLink.link_for("AB12CD34", "https://rsludo.com/?join=OLD00000#x"), "https://rsludo.com/?join=AB12CD34", "the page's own query is dropped")
 	assert_eq(InviteLink.link_for("AB12CD34", "https://example.com/ludo"), "https://example.com/ludo/?join=AB12CD34")
 	assert_eq(InviteLink.link_for("AB12CD34", "https://example.com/ludo/index.html"), "https://example.com/ludo/index.html?join=AB12CD34")
 	assert_eq(InviteLink.link_for("nope"), "", "no link without a real code")
 	assert_eq(InviteLink.app_link_for("AB12CD34"), "rsludo://join/AB12CD34")
 	assert_eq(InviteLink.code_from_link(InviteLink.link_for("AB12CD34")), "AB12CD34", "a link reads back as its code")
-	assert_eq(InviteLink.base_url(), "https://xtremrakib007.github.io/RsLUDO/", "off the web, the project setting")
+	assert_eq(InviteLink.base_url(), "https://rsludo.com/", "off the web, the project setting")
 
 
 func test_the_invite_message_has_the_link_and_the_code() -> void:
@@ -93,7 +94,7 @@ func test_room_card_offers_share_invite() -> void:
 	assert_not_null(share)
 	assert_false(share.disabled, "a waiting team can share its link")
 	var message := str(screen.call("invite_message"))
-	assert_true(message.contains("https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34"))
+	assert_true(message.contains("https://rsludo.com/?join=AB12CD34"))
 	assert_true(message.contains("Team Up partner"))
 	OnlineService.player_id = old_id
 	await _close(screen)
@@ -101,10 +102,10 @@ func test_room_card_offers_share_invite() -> void:
 
 func test_a_link_brings_its_code_once() -> void:
 	InviteLinks.pending_code = ""
-	assert_true(InviteLinks.receive_link("https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34"))
+	assert_true(InviteLinks.receive_link("https://rsludo.com/?join=AB12CD34"))
 	assert_eq(InviteLinks.pending_code, "AB12CD34")
-	assert_false(InviteLinks.receive_link("https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34"), "the same Android intent is read again on resume")
-	assert_false(InviteLinks.receive_link("https://xtremrakib007.github.io/RsLUDO/"), "a link without a code changes nothing")
+	assert_false(InviteLinks.receive_link("https://rsludo.com/?join=AB12CD34"), "the same Android intent is read again on resume")
+	assert_false(InviteLinks.receive_link("https://rsludo.com/"), "a link without a code changes nothing")
 	assert_eq(InviteLinks.take_pending(), "AB12CD34")
 	assert_eq(InviteLinks.pending_code, "")
 	assert_true(InviteLinks.receive_link("rsludo://join/EF56AB78"))

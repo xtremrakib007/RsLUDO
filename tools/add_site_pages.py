@@ -14,7 +14,7 @@ import re
 import shutil
 import sys
 
-DEFAULT_SITE = "https://xtremrakib007.github.io/RsLUDO/"
+DEFAULT_SITE = "https://rsludo.com/"
 WEB = pathlib.Path(__file__).resolve().parent.parent / "web"
 PAGES = ["ludo-rules", "snakes-and-ladders"]
 # Published only once web/contact.json says who is responsible and how to reach them.

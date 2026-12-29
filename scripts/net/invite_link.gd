@@ -1,7 +1,7 @@
 class_name InviteLink
 ## Invite links for private rooms and Team Up parties.
 ##
-## A link looks like https://xtremrakib007.github.io/RsLUDO/?join=AB12CD34. It opens the
+## A link looks like https://rsludo.com/?join=AB12CD34. It opens the
 ## web game straight into that room. On an Android phone with the RS Ludo app, the web
 ## page offers to open the room in the app instead, through rsludo://join/AB12CD34
 ## (the app's manifest gets that link from addons/rsludo_links).
@@ -11,7 +11,7 @@ class_name InviteLink
 
 ## Project setting with the web game's address, used where the game does not run on the web.
 const BASE_URL_SETTING := "rsludo/online/invite_url"
-const DEFAULT_BASE_URL := "https://xtremrakib007.github.io/RsLUDO/"
+const DEFAULT_BASE_URL := "https://rsludo.com/"
 ## The app's own link: rsludo://join/<code>.
 const APP_SCHEME := "rsludo"
 const APP_HOST := "join"
