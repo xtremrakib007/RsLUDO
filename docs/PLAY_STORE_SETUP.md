@@ -7,7 +7,7 @@ the Play Store; nobody downloads or installs files by hand.
 | | |
 | --- | --- |
 | App name | RS Ludo |
-| Package ID | `com.rsludo.game` (permanent once uploaded) |
+| Package ID | `com.rssmart.rsludo` (permanent once uploaded) |
 | Track | Internal testing (up to 100 invited testers, no review wait) |
 | Cost | US$25 once, for the Google Play developer account |
 

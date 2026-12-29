@@ -39,7 +39,7 @@ jobs:
     env:
       GODOT_VERSION: 4.4.1-stable
       TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.4.1.stable
-      PACKAGE_NAME: com.rsludo.game
+      PACKAGE_NAME: com.rssmart.rsludo
     steps:
       - name: Check signing secrets
         id: secrets
@@ -176,6 +176,14 @@ jobs:
           test -s build/RSLudo-release.aab || { echo "AAB was not created"; exit 1; }
           ls -la build/
 
+      - name: Check the package name
+        if: steps.secrets.outputs.has_key == 'true'
+        run: |
+          # The merged manifest is what goes into the bundle.
+          names=$(find android/build/build/intermediates -path '*merged_manifest*' -name AndroidManifest.xml -exec grep -ho '[[:space:]]package="[^"]*"' {} + | tr -d ' \t' | sort -u)
+          echo "::notice::Built $names"
+          [ "$names" = "package=\"$PACKAGE_NAME\"" ] || { echo "::error::Expected $PACKAGE_NAME"; exit 1; }
+
       - name: Check the app opens invite links
         if: steps.secrets.outputs.has_key == 'true'
         run: |
@@ -190,6 +198,13 @@ jobs:
       - name: Check the app includes AdMob
         if: steps.secrets.outputs.has_key == 'true'
         run: tools/check_ads_manifest.sh any
+
+      - name: Check the AAB is signed with the upload key
+        if: steps.secrets.outputs.has_key == 'true'
+        env:
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+        run: KEYSTORE_PASSWORD="${CHECK_KEY_PASSWORD:-$KEY_PASSWORD}" tools/check_aab_signature.sh build/RSLudo-release.aab "$RUNNER_TEMP/upload.keystore" "${CHECK_KEY_ALIAS:-$KEY_ALIAS}"
 
       - name: Remove the upload key from the runner
         if: always()
