@@ -117,6 +117,9 @@ jobs:
           test -s build/RsLUDO-debug.apk || { echo "APK was not created"; exit 1; }
           ls -la build/
 
+      - name: Check the app is ready for Google Play's Android version
+        run: tools/check_android_target.sh 36 build/RsLUDO-debug.apk
+
       - name: Check the app includes AdMob with Google's test app ID
         run: tools/check_ads_manifest.sh test
 
