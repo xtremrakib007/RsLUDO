@@ -1,0 +1,80 @@
+<!-- The loading screen of the web game. tools/add_site_pages.py puts it inside Godot's
+     #status overlay, which Godot removes when the game starts. Everything moves with
+     transform and opacity only, so it keeps moving while the browser compiles the game.
+     The heading, text and links are also what search engines read. -->
+<style>
+@font-face{font-family:Fredoka;src:url(fredoka.woff2) format("woff2");font-weight:500 700;font-display:swap}
+#status{background:radial-gradient(circle at 50% 38%,#3b49b5 0,#222c80 34%,#121a4a 68%,#0d1333 100%)!important;overflow:hidden}
+#rs-about{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px 20px 168px;box-sizing:border-box;text-align:center;color:#e8ebff;font:500 17px/1.45 Fredoka,system-ui,sans-serif}
+#rs-about>*{position:relative}
+#rs-about .rays{position:absolute;left:50%;top:38%;width:170vmax;height:170vmax;margin:-85vmax 0 0 -85vmax;background:repeating-conic-gradient(#ffffff0d 0 9deg,#fff0 9deg 24deg);border-radius:50%;-webkit-mask:radial-gradient(circle,#000 0,transparent 58%);mask:radial-gradient(circle,#000 0,transparent 58%);animation:rs-spin 90s linear infinite}
+#rs-about .stage{width:300px;height:226px;flex:none;perspective:900px}
+#rs-about .board{position:absolute;left:35px;top:20px;width:230px;height:230px;transform:rotateX(58deg) rotateZ(45deg);filter:drop-shadow(14px 14px 0 #0a0f33)}
+#rs-about .pawn{position:absolute;width:42px;height:62px;animation:rs-hop 2.4s infinite}
+#rs-about .pawn svg{display:block;width:100%;height:100%}
+#rs-about .p1{left:129px;top:28px}
+#rs-about .p2{left:230px;top:78px;animation-delay:.6s}
+#rs-about .p3{left:129px;top:148px;animation-delay:1.2s}
+#rs-about .p4{left:28px;top:78px;animation-delay:1.8s}
+#rs-about .toss{position:absolute;left:122px;top:84px;width:56px;height:56px;transform-style:preserve-3d;animation:rs-toss 2.4s infinite}
+#rs-about .dice{width:56px;height:56px;transform-style:preserve-3d;animation:rs-roll 4.8s infinite}
+#rs-about .dice i{position:absolute;inset:0;border-radius:11px;background:#fff radial-gradient(circle at 30% 25%,#fff,#dfe4fb);box-shadow:inset 0 0 0 1px #c9d0f2}
+#rs-about .dice b{position:absolute;width:12px;height:12px;margin:-6px;border-radius:50%;background:#1d2240}
+#rs-about .dice .r{background:#e8403a;width:17px;height:17px;margin:-8.5px}
+#rs-about h1{margin:10px 0 0;color:#ffd35c;font-size:clamp(46px,13vw,72px);font-weight:700;line-height:1;letter-spacing:1px;text-shadow:0 3px 0 #b26a00,0 8px 20px #0007}
+#rs-about .tag{margin:10px 0 0;font-size:clamp(17px,4.6vw,21px);font-weight:500;color:#fff}
+#rs-about .more{margin:6px 0 0;max-width:430px;font-size:15px;color:#b9c3f5}
+#rs-about .foot{position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom));font-size:14px}
+#rs-about .foot a{color:#a9b6f7;margin:0 9px;text-decoration:none;display:inline-block;padding:6px 0}
+#rs-about .foot a:hover{text-decoration:underline}
+#rs-step{position:absolute;left:0;right:0;bottom:calc(66px + env(safe-area-inset-bottom));z-index:1;text-align:center;color:#fff;font:500 16px/1.2 Fredoka,system-ui,sans-serif}
+#status #status-progress{bottom:calc(96px + env(safe-area-inset-bottom));width:min(78vw,400px);height:20px;box-sizing:border-box;border:3px solid #0a0f33;border-radius:12px;background:#0a0f33;box-shadow:0 0 0 2px #5a69d6;overflow:hidden;-webkit-appearance:none;appearance:none;accent-color:#ffc83a}
+#status-progress::-webkit-progress-bar{background:#0a0f33;border-radius:9px}
+#status-progress::-webkit-progress-value{background:linear-gradient(#ffe48a,#ffbf2b 55%,#f39a12);border-radius:9px}
+#status-progress::-moz-progress-bar{background:linear-gradient(#ffe48a,#ffbf2b 55%,#f39a12);border-radius:9px}
+#status #status-notice{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(86vw,420px);margin:0;box-sizing:border-box;border-radius:16px;background:#7a2430;border-color:#ff8b8b;color:#fff;font:500 16px/1.4 Fredoka,system-ui,sans-serif;z-index:3}
+@keyframes rs-spin{to{transform:rotate(360deg)}}
+@keyframes rs-hop{0%,24%,100%{transform:none}6%{transform:scale(1.08,.88)}13%{transform:translateY(-26px) scale(.95,1.07)}20%{transform:scale(1.07,.9)}}
+@keyframes rs-toss{0%,46%,100%{transform:none}20%{transform:translateY(-62px)}36%{transform:none}41%{transform:translateY(-9px)}}
+@keyframes rs-roll{0%{transform:rotateX(-28deg) rotateY(38deg)}18%,50%{transform:rotateX(332deg) rotateY(218deg)}68%,100%{transform:rotateX(692deg) rotateY(398deg)}}
+@media (max-height:560px){#rs-about{padding-bottom:126px}#rs-about .stage{zoom:.62}#rs-about .more{display:none}#rs-about h1{font-size:44px}}
+@media (min-width:900px) and (min-height:760px){#rs-about .stage{zoom:1.5}#rs-about h1{font-size:92px}#rs-about .tag{font-size:26px}#rs-about .more{max-width:none;font-size:18px}#status #status-progress{width:520px}}
+@media (prefers-reduced-motion:reduce){#rs-about .rays,#rs-about .pawn,#rs-about .toss,#rs-about .dice{animation:none}#rs-about .dice{transform:rotateX(-28deg) rotateY(38deg)}}
+</style>
+<div id="rs-about">
+<div class="rays"></div>
+<div class="stage" aria-hidden="true">
+<svg class="board" viewBox="0 0 150 150"><rect width="150" height="150" rx="9" fill="#f6f1e2"/><path fill="#e8403a" d="M4 4h56v56H4z"/><path fill="#30b457" d="M90 4h56v56H90z"/><path fill="#f8bf2a" d="M90 90h56v56H90z"/><path fill="#2f7fe0" d="M4 90h56v56H4z"/><path fill="#30b457" d="M70 14h10v46H70z"/><path fill="#f8bf2a" d="M90 70h46v10H90z"/><path fill="#2f7fe0" d="M70 90h10v46H70z"/><path fill="#e8403a" d="M14 70h46v10H14z"/><g fill="#f6f1e2"><circle cx="32" cy="32" r="18"/><circle cx="118" cy="32" r="18"/><circle cx="118" cy="118" r="18"/><circle cx="32" cy="118" r="18"/></g><path stroke="#c9bfa3" fill="none" d="M60 4v142M70 4v56M80 4v56M90 4v142M70 90v56M80 90v56M4 60h142M4 70h56M4 80h56M4 90h142M90 70h56M90 80h56"/><path fill="#e8403a" d="M60 60v30l15-15z"/><path fill="#30b457" d="M60 60h30L75 75z"/><path fill="#f8bf2a" d="M90 60v30L75 75z"/><path fill="#2f7fe0" d="M60 90h30L75 75z"/></svg>
+<div class="pawn p1"><svg viewBox="0 0 42 62"><ellipse cx="21" cy="55" rx="18" ry="6" fill="#0004"/><path fill="#b9261f" d="M5 52c0-5 7-7 9-20h14c2 13 9 15 9 20 0 7-32 7-32 0z"/><path fill="#f0574f" d="M9 50c1-5 6-6 8-18h5c0 10 0 17-1 22-6 0-11-1-12-4z"/><circle cx="21" cy="19" r="14" fill="#e8403a"/><circle cx="16" cy="14" r="5" fill="#fff9"/></svg></div>
+<div class="pawn p4"><svg viewBox="0 0 42 62"><ellipse cx="21" cy="55" rx="18" ry="6" fill="#0004"/><path fill="#1c5cb0" d="M5 52c0-5 7-7 9-20h14c2 13 9 15 9 20 0 7-32 7-32 0z"/><path fill="#5ba0f2" d="M9 50c1-5 6-6 8-18h5c0 10 0 17-1 22-6 0-11-1-12-4z"/><circle cx="21" cy="19" r="14" fill="#2f7fe0"/><circle cx="16" cy="14" r="5" fill="#fff9"/></svg></div>
+<div class="toss"><div class="dice">
+<i style="transform:translateZ(28px)"><b class="r" style="left:50%;top:50%"></b></i>
+<i style="transform:rotateY(180deg) translateZ(28px)"><b style="left:28%;top:25%"></b><b style="left:28%;top:50%"></b><b style="left:28%;top:75%"></b><b style="left:72%;top:25%"></b><b style="left:72%;top:50%"></b><b style="left:72%;top:75%"></b></i>
+<i style="transform:rotateY(90deg) translateZ(28px)"><b style="left:28%;top:28%"></b><b style="left:50%;top:50%"></b><b style="left:72%;top:72%"></b></i>
+<i style="transform:rotateY(-90deg) translateZ(28px)"><b style="left:28%;top:28%"></b><b style="left:72%;top:28%"></b><b style="left:28%;top:72%"></b><b style="left:72%;top:72%"></b></i>
+<i style="transform:rotateX(90deg) translateZ(28px)"><b style="left:28%;top:28%"></b><b style="left:72%;top:28%"></b><b style="left:50%;top:50%"></b><b style="left:28%;top:72%"></b><b style="left:72%;top:72%"></b></i>
+<i style="transform:rotateX(-90deg) translateZ(28px)"><b style="left:28%;top:28%"></b><b style="left:72%;top:72%"></b></i>
+</div></div>
+<div class="pawn p2"><svg viewBox="0 0 42 62"><ellipse cx="21" cy="55" rx="18" ry="6" fill="#0004"/><path fill="#1d8a3d" d="M5 52c0-5 7-7 9-20h14c2 13 9 15 9 20 0 7-32 7-32 0z"/><path fill="#5bd07d" d="M9 50c1-5 6-6 8-18h5c0 10 0 17-1 22-6 0-11-1-12-4z"/><circle cx="21" cy="19" r="14" fill="#30b457"/><circle cx="16" cy="14" r="5" fill="#fff9"/></svg></div>
+<div class="pawn p3"><svg viewBox="0 0 42 62"><ellipse cx="21" cy="55" rx="18" ry="6" fill="#0004"/><path fill="#c98d08" d="M5 52c0-5 7-7 9-20h14c2 13 9 15 9 20 0 7-32 7-32 0z"/><path fill="#ffdc75" d="M9 50c1-5 6-6 8-18h5c0 10 0 17-1 22-6 0-11-1-12-4z"/><circle cx="21" cy="19" r="14" fill="#f8bf2a"/><circle cx="16" cy="14" r="5" fill="#fff9"/></svg></div>
+</div>
+<h1>RS Ludo</h1>
+<h2 class="tag">Play Ludo online with friends</h2>
+<p class="more">Free, with 2 to 6 players and voice chat. Snakes &amp; Ladders too!</p>
+<nav class="foot"><a href="ludo-rules/">Ludo rules</a><a href="snakes-and-ladders/">Snakes &amp; Ladders</a><!--PRIVACY--></nav>
+</div>
+<div id="rs-step" role="status">Getting the board ready…</div>
+<script>
+// Says how far the download is, then that the game is starting. Hidden when Godot shows an error.
+addEventListener("DOMContentLoaded", function () {
+	var bar = document.getElementById("status-progress"), step = document.getElementById("rs-step");
+	if (!bar || !step) return;
+	var notice = document.getElementById("status-notice"), watch = new MutationObserver(function () {
+		var part = bar.hasAttribute("value") && bar.max > 0 ? bar.value / bar.max : 0;
+		step.style.display = notice.style.display === "block" ? "none" : "";
+		step.textContent = part >= 0.995 ? "Starting the game…" : part > 0 ? "Getting the board ready… " + Math.floor(part * 100) + "%" : "Getting the board ready…";
+	});
+	watch.observe(bar, { attributes: true });
+	watch.observe(notice, { attributes: true });
+});
+</script>
