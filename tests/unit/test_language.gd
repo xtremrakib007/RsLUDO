@@ -75,3 +75,28 @@ func test_the_apps_fonts_keep_their_bangla_letters() -> void:
 	Language.use("en")
 	for path: String in Language.FONTS:
 		assert_false((load(path) as FontFile).fallbacks.has(load(Language.FONTS[path])), "English as before: " + path)
+
+
+## Computers and phones fill in missing symbols from their own fonts; browsers show a box.
+func test_every_symbol_in_the_code_is_in_our_fonts() -> void:
+	var server := TextServerManager.get_primary_interface()
+	var ours: Array[Font] = [load(Language.SYMBOLS), ThemeDB.fallback_font]
+	for file in _scripts("res://scripts"):
+		for line in FileAccess.get_file_as_string(file).split("\n"):
+			if line.strip_edges().begins_with("#"):
+				continue
+			for c in line:
+				var code := c.unicode_at(0)
+				if code <= 0xff or (code >= 0x980 and code <= 0x9ff):
+					continue
+				assert_true(ours.any(func(f: Font) -> bool: return server.font_has_char(f.get_rids()[0], code)), "%s in %s" % [c, file])
+
+
+func _scripts(folder: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	for file in DirAccess.get_files_at(folder):
+		if file.ends_with(".gd"):
+			out.append(folder.path_join(file))
+	for sub in DirAccess.get_directories_at(folder):
+		out.append_array(_scripts(folder.path_join(sub)))
+	return out

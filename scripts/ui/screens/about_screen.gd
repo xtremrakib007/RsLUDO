@@ -26,10 +26,14 @@ func build() -> void:
 
 	content.add_child(UIKit.section_label("Current features"))
 	content.add_child(_info_card("Play offline", "Play locally with friends or computer-controlled players. Guest progress is stored on this device."))
-	content.add_child(_info_card("Online play", "Classic Ludo online: quick match, private rooms, invites to friends and recent players, email or Google accounts with saved stats, and free-entry tournaments. Requires a deployed RsLUDO server."))
+	content.add_child(_info_card("Online play", "Classic Ludo online: quick match, private rooms, invites to friends and recent players, email or Google accounts with saved stats, and free-entry tournaments."))
 
 	var version := str(ProjectSettings.get_setting("application/config/version", "0.1.0"))
 	content.add_child(UIKit.label("Version %s" % version, 18, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var licenses := UIKit.button("LICENSES", UIKit.ButtonKind.GHOST, 56)
+	licenses.name = "Licenses"
+	licenses.pressed.connect(SceneRouter.goto.bind("licenses"))
+	content.add_child(licenses)
 	content.add_child(UIKit.label("Thank you for playing RS Ludo!", 20, Palette.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 

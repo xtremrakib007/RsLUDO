@@ -332,7 +332,7 @@
 	"Play offline": "অফলাইনে খেলা",
 	"Play locally with friends or computer-controlled players. Guest progress is stored on this device.": "বন্ধু বা বটের সাথে এই ফোনে খেলুন। অতিথির অগ্রগতি এই ডিভাইসে থাকে।",
 	"Online play": "অনলাইনে খেলা",
-	"Classic Ludo online: quick match, private rooms, invites to friends and recent players, email or Google accounts with saved stats, and free-entry tournaments. Requires a deployed RsLUDO server.": "অনলাইনে ক্লাসিক লুডু: দ্রুত ম্যাচ, প্রাইভেট রুম, বন্ধুদের আমন্ত্রণ, ইমেইল বা Google অ্যাকাউন্ট এবং ফ্রি টুর্নামেন্ট।",
+	"Classic Ludo online: quick match, private rooms, invites to friends and recent players, email or Google accounts with saved stats, and free-entry tournaments.": "অনলাইনে ক্লাসিক লুডু: দ্রুত ম্যাচ, প্রাইভেট রুম, বন্ধুদের আমন্ত্রণ, ইমেইল বা Google অ্যাকাউন্ট এবং ফ্রি টুর্নামেন্ট।",
 	"Version %s": "ভার্সন {1}",
 	"Thank you for playing RS Ludo!": "RS Ludo খেলার জন্য ধন্যবাদ!",
 	"Online Account": "অনলাইন অ্যাকাউন্ট",
@@ -1009,5 +1009,9 @@
 	"Online server URL (wss://...)": "অনলাইন সার্ভারের ঠিকানা (wss://...)",
 	"ACCOUNT": "অ্যাকাউন্ট",
 	"%d win%s, %d played, %d cup%s": "{1} জয়, {3} ম্যাচ, {4}টি কাপ",
-	"%s  —  %d points": "{1}  —  {2} পয়েন্ট"
+	"%s  —  %d points": "{1}  —  {2} পয়েন্ট",
+	"LICENSES": "লাইসেন্স",
+	"RS Ludo is made with these free tools and fonts. Tap one to read its license.": "RS Ludo এই ফ্রি টুল ও ফন্ট দিয়ে তৈরি। লাইসেন্স পড়তে যেকোনোটিতে চাপুন।",
+	"Parts of Godot Engine": "Godot Engine-এর অংশ",
+	"Android libraries": "Android লাইব্রেরি"
 }

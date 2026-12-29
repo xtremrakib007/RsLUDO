@@ -36,6 +36,7 @@ func _ready() -> void:
 	await _shot("rewards", out_dir, func() -> void: pass)
 	await _shot("settings", out_dir, func() -> void: pass)
 	await _shot("rules", out_dir, func() -> void: pass)
+	await _shot("licenses", out_dir, func() -> void: _current.call("toggle", "Godot Engine"))
 	await _shot("events", out_dir, func() -> void: pass)
 	AppState.pending_mode_id = SnakesLaddersMode.ID
 	await _shot("player_select", out_dir, func() -> void: pass)

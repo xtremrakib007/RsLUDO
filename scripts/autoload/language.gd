@@ -11,6 +11,10 @@ const FONTS := {
 	UIKit.BODY_FONT_PATH: "res://assets/fonts/HindSiliguri-Bengali.ttf",
 }
 
+## Symbols the letter fonts lack (gear, tick, arrows), from DejaVu Sans. Browsers have no
+## fonts of their own to fall back on and would show a box.
+const SYMBOLS := "res://assets/fonts/Symbols.ttf"
+
 var current := "en"
 var _book: PhraseBook
 ## Held on to: a font nobody holds is loaded afresh by the next screen, without its Bangla letters.
@@ -61,6 +65,7 @@ func use(code: String) -> void:
 			var fallbacks: Array[Font] = []
 			if code == "bn":
 				fallbacks.append(load(FONTS[path]))
+			fallbacks.append(load(SYMBOLS))
 			fallbacks.append(ThemeDB.fallback_font)
 			font.fallbacks = fallbacks
 	TranslationServer.set_locale(code)
