@@ -49,7 +49,8 @@ Android installs an update only when it is signed with the same key. The test
 APK's debug key is kept in the GitHub Actions cache (`android-debug-keystore-v1`),
 which GitHub deletes after 7 days without a build. If that happens, CI makes a
 new key: the app then sees that the new build's key differs and says a fresh
-install is needed, with a button to the download page (uninstall, then install).
+install is needed, with a button that downloads the APK in the browser (download, uninstall, then install).
+`page_url` is only for test builds from before that button.
 To make the key permanent, it can be stored as a repository secret instead.
 
 ## Code

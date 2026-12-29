@@ -32,7 +32,6 @@ func test_parse_reads_a_good_version_file() -> void:
 	assert_eq(offer.get("size"), 1234, "size")
 	assert_eq(offer.get("sha256"), "ab".repeat(32), "fingerprint")
 	assert_eq(offer.get("signer_sha256"), SIGNER, "signer")
-	assert_true(str(offer.get("page_url")).ends_with("/releases/tag/android-test"), "download page kept")
 	# GitHub names are not case sensitive.
 	var lower := UpdateCheck.parse(_manifest(150, {"apk_url": "https://github.com/xtremrakib007/rsludo/releases/download/android-test/RsLUDO-test-150.apk"}), MANIFEST_URL)
 	assert_false(lower.is_empty(), "same repository in other letter case")
@@ -54,9 +53,6 @@ func test_parse_refuses_files_from_elsewhere_or_broken() -> void:
 	]
 	for text in bad:
 		assert_true(UpdateCheck.parse(text, MANIFEST_URL).is_empty(), "refused: %s" % text.left(120))
-	var bad_page := UpdateCheck.parse(_manifest(150, {"page_url": "https://example.com/get-it"}), MANIFEST_URL)
-	assert_false(bad_page.is_empty(), "offer still fine")
-	assert_eq(bad_page.get("page_url"), "", "a page elsewhere is dropped")
 
 
 func test_newer_and_signing_key() -> void:
@@ -152,7 +148,7 @@ func test_popup_follows_the_steps() -> void:
 	assert_true(_all_text(popup).contains("didn't finish"), "shows the failure")
 	AppUpdates.handle_manifest(_manifest(126, {"signer_sha256": OTHER_SIGNER}))
 	await tree.process_frame
-	assert_not_null(popup.find_child("OpenPage", true, false), "fresh install sends to the download page")
+	assert_not_null(popup.find_child("DownloadApk", true, false), "fresh install lets the browser download the APK")
 	assert_null_node(popup.find_child("Update", true, false), "no Update that would fail")
 	var closed := [false]
 	popup.closed.connect(func() -> void: closed[0] = true)
