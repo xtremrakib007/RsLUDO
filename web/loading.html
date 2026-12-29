@@ -5,7 +5,7 @@
 <style>
 @font-face{font-family:Fredoka;src:url(fredoka.woff2) format("woff2");font-weight:500 700;font-display:swap}
 #status{background:radial-gradient(circle at 50% 38%,#3b49b5 0,#222c80 34%,#121a4a 68%,#0d1333 100%)!important;overflow:hidden}
-#rs-about{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px 20px 168px;box-sizing:border-box;text-align:center;color:#e8ebff;font:500 17px/1.45 Fredoka,system-ui,sans-serif}
+#rs-about{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px 20px 200px;box-sizing:border-box;text-align:center;color:#e8ebff;font:500 17px/1.45 Fredoka,system-ui,sans-serif}
 #rs-about>*{position:relative}
 #rs-about .rays{position:absolute;left:50%;top:38%;width:170vmax;height:170vmax;margin:-85vmax 0 0 -85vmax;background:repeating-conic-gradient(#ffffff0d 0 9deg,#fff0 9deg 24deg);border-radius:50%;-webkit-mask:radial-gradient(circle,#000 0,transparent 58%);mask:radial-gradient(circle,#000 0,transparent 58%);animation:rs-spin 90s linear infinite}
 #rs-about .stage{width:300px;height:226px;flex:none;perspective:900px}
@@ -27,17 +27,17 @@
 #rs-about .foot{position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom));font-size:14px}
 #rs-about .foot a{color:#a9b6f7;margin:0 9px;text-decoration:none;display:inline-block;padding:6px 0}
 #rs-about .foot a:hover{text-decoration:underline}
-#rs-step{position:absolute;left:0;right:0;bottom:calc(66px + env(safe-area-inset-bottom));z-index:1;text-align:center;color:#fff;font:500 16px/1.2 Fredoka,system-ui,sans-serif}
-#status #status-progress{bottom:calc(96px + env(safe-area-inset-bottom));width:min(78vw,400px);height:20px;box-sizing:border-box;border:3px solid #0a0f33;border-radius:12px;background:#0a0f33;box-shadow:0 0 0 2px #5a69d6;overflow:hidden;-webkit-appearance:none;appearance:none;accent-color:#ffc83a}
+#rs-step{position:absolute;left:0;right:0;bottom:calc(98px + env(safe-area-inset-bottom));z-index:1;text-align:center;color:#fff;font:500 16px/1.2 Fredoka,system-ui,sans-serif}
+#status #status-progress{bottom:calc(128px + env(safe-area-inset-bottom));width:min(78vw,400px);height:20px;box-sizing:border-box;border:3px solid #0a0f33;border-radius:12px;background:#0a0f33;box-shadow:0 0 0 2px #5a69d6;overflow:hidden;-webkit-appearance:none;appearance:none;accent-color:#ffc83a}
 #status-progress::-webkit-progress-bar{background:#0a0f33;border-radius:9px}
 #status-progress::-webkit-progress-value{background:linear-gradient(#ffe48a,#ffbf2b 55%,#f39a12);border-radius:9px}
 #status-progress::-moz-progress-bar{background:linear-gradient(#ffe48a,#ffbf2b 55%,#f39a12);border-radius:9px}
-#status #status-notice{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(86vw,420px);margin:0;box-sizing:border-box;border-radius:16px;background:#7a2430;border-color:#ff8b8b;color:#fff;font:500 16px/1.4 Fredoka,system-ui,sans-serif;z-index:3}
+#status #status-notice{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);width:min(86vw,420px);margin:0;box-sizing:border-box;border-radius:16px;background:#7a2430;border-color:#ff8b8b;color:#fff;font:500 16px/1.4 Fredoka,system-ui,sans-serif;z-index:3}
 @keyframes rs-spin{to{transform:rotate(360deg)}}
 @keyframes rs-hop{0%,24%,100%{transform:none}6%{transform:scale(1.08,.88)}13%{transform:translateY(-26px) scale(.95,1.07)}20%{transform:scale(1.07,.9)}}
 @keyframes rs-toss{0%,46%,100%{transform:none}20%{transform:translateY(-62px)}36%{transform:none}41%{transform:translateY(-9px)}}
 @keyframes rs-roll{0%{transform:rotateX(-28deg) rotateY(38deg)}18%,50%{transform:rotateX(332deg) rotateY(218deg)}68%,100%{transform:rotateX(692deg) rotateY(398deg)}}
-@media (max-height:560px){#rs-about{padding-bottom:126px}#rs-about .stage{zoom:.62}#rs-about .more{display:none}#rs-about h1{font-size:44px}}
+@media (max-height:560px){#rs-about{padding-bottom:158px}#rs-about .stage{zoom:.62}#rs-about .more{display:none}#rs-about h1{font-size:44px}}
 @media (min-width:900px) and (min-height:760px){#rs-about .stage{zoom:1.5}#rs-about h1{font-size:92px}#rs-about .tag{font-size:26px}#rs-about .more{max-width:none;font-size:18px}#status #status-progress{width:520px}}
 @media (prefers-reduced-motion:reduce){#rs-about .rays,#rs-about .pawn,#rs-about .toss,#rs-about .dice{animation:none}#rs-about .dice{transform:rotateX(-28deg) rotateY(38deg)}}
 </style>
@@ -61,7 +61,7 @@
 <h1>RS Ludo</h1>
 <h2 class="tag">Play Ludo online with friends</h2>
 <p class="more">Free, with 2 to 6 players and voice chat. Snakes &amp; Ladders too!</p>
-<nav class="foot"><a href="ludo-rules/">Ludo rules</a><a href="snakes-and-ladders/">Snakes &amp; Ladders</a><!--PRIVACY--></nav>
+<nav class="foot"><a href="play-ludo-online/">How to play online</a><a href="ludo-rules/">Ludo rules</a><a href="snakes-and-ladders/">Snakes &amp; Ladders</a><a href="about/">About</a><a href="bn/" lang="bn">বাংলা</a><!--PRIVACY--></nav>
 </div>
 <div id="rs-step" role="status">Getting the board ready…</div>
 <script>

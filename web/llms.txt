@@ -1,0 +1,18 @@
+# RS Ludo
+
+> RS Ludo is a free online Ludo and Snakes & Ladders game that runs in the web browser at {{SITE}}. No download is needed. 2 to 6 players can play with friends in private rooms, against random players, on one device, or against computer players, with voice and text chat. Made by RS Smart. Available in English and Bangla.
+
+- Game modes: Classic Ludo, Quick (2 pawns each), 1 Kill Win (first capture wins), Team Up (2 vs 2), Snakes & Ladders
+- Devices: Android, iPhone, iPad and computers, in a current web browser
+- Price: free. Coins are earned by playing and cannot be bought or cashed out; it is not a real-money game
+- Account: optional. Guests can play; an account is needed for cups and the weekly league
+- Age: 13 and over
+
+## Pages
+
+- [Play now]({{SITE}}): the game itself
+- [Play Ludo online with friends]({{SITE}}play-ludo-online/): how to start a room, and every way to play
+- [Ludo rules]({{SITE}}ludo-rules/): how to play Ludo step by step
+- [Snakes and Ladders]({{SITE}}snakes-and-ladders/): rules and boards
+- [About RS Ludo]({{SITE}}about/): features, devices and questions
+- [বাংলা]({{SITE}}bn/): RS Ludo and the Ludo rules in Bangla
