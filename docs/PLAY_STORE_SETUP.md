@@ -1,14 +1,14 @@
 # Google Play setup: automatic updates for testers
 
 When this is done, every change merged into `main` is built, signed and uploaded to
-Google Play **Internal testing** automatically. Testers' phones update RS Ludo through
+Google Play **Closed testing** automatically. Testers' phones update RS Ludo through
 the Play Store; nobody downloads or installs files by hand.
 
 | | |
 | --- | --- |
 | App name | RS Ludo |
 | Package ID | `com.rssmart.rsludo` (permanent once uploaded) |
-| Track | Internal testing (up to 100 invited testers, no review wait) |
+| Track | Closed testing (12 or more testers for 14 days, before a public release) |
 | Cost | US$25 once, for the Google Play developer account |
 
 The steps marked **(you)** need your Google account; nobody else can do them.
@@ -59,32 +59,30 @@ On GitHub: **RsLUDO > Settings > Secrets and variables > Actions**.
 | `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | the keystore password |
 | `ANDROID_UPLOAD_KEY_ALIAS` | `upload` |
 
-**Variables** tab, **New repository variable**: `PLAY_RELEASE_STATUS` = `draft`
-(Google only accepts draft uploads until the app's first release has been rolled out).
-
 GitHub never shows secrets again after saving them, and they are hidden in logs.
 
 ## 5. First release by hand (you, once)
 
 Google requires the very first bundle to be uploaded in the Play Console.
 
-1. Once a change is in `main`, open **Actions > Google Play internal testing**, pick the
+1. Once a change is in `main`, open **Actions > Google Play closed testing**, pick the
    latest run and download the artifact `RSLudo-release-aab-...`. Unzip it to get
    `RSLudo-release.aab`. (You can also start a run with **Run workflow**.)
-2. Play Console > RS Ludo > **Test and release > Testing > Internal testing > Create new release**.
-3. Upload `RSLudo-release.aab`, keep the suggested release name, **Next**, **Save and publish**
-   (or **Start rollout to Internal testing**).
+2. Play Console > RS Ludo > **Test and release > Testing > Closed testing**, open the test and tap **Create new release**.
+3. Upload `RSLudo-release.aab`, keep the suggested release name, **Next**, **Save**, then send it for
+   review.
 4. **Testers** tab: create an email list and add each tester's Gmail address. Copy the
    **join link** and send it to the testers. Each tester opens it on their phone, taps
    **Accept**, then installs RS Ludo from the Play Store.
 
-Play Console may first ask you to fill in **App content** items. For the current offline
-game the honest answers are: no ads; no data collected or shared; no login needed;
-target age group 13 and over (choosing younger ages adds Google's Families requirements);
-content rating questionnaire: no violence, gambling or user interaction yet. A privacy
-policy link may be required: ask Claude to write one and publish it free on GitHub Pages.
+Play Console may first ask you to fill in the **App content** items. Answer for the game as
+it is: it has ads, online accounts, chat and voice between players. The privacy policy is
+https://rsludo.com/privacy/ and the page for deleting an account is
+https://rsludo.com/delete-account/.
 
 ## 6. Automatic uploads (you, once)
+
+Do this after Google has approved the first release from step 5.
 
 1. Google Cloud console: https://console.cloud.google.com > create a project (e.g. `rs-ludo-release`).
 2. **APIs & Services > Enable APIs** > enable **Google Play Android Developer API**.
@@ -95,16 +93,19 @@ policy link may be required: ask Claude to write one and publish it free on GitH
    **Release apps to testing tracks** (and view app information) > **Invite**.
 5. GitHub secret `PLAY_SERVICE_ACCOUNT_JSON` = the whole contents of the `.json` file.
    Then delete the downloaded file from your computer.
-6. After the first release (step 5) is rolled out, delete the `PLAY_RELEASE_STATUS`
-   variable so uploads go live for testers straight away. If a later run fails with
-   "Only releases with status draft may be created on draft app", put the variable back
-   to `draft`; uploads then wait as drafts and need one click (**Review > Roll out**).
+6. The next merge into `main` uploads by itself. Uploads go to the closed test Google
+   makes for every app (`alpha`). For another one, add the repository variable
+   `PLAY_TRACK` with its name (`internal` for internal testing).
+
+If a run fails with "Only releases with status draft may be created on draft app", the
+first release is not out yet: add the variable `PLAY_RELEASE_STATUS` = `draft`. Uploads
+then wait as drafts to be rolled out in Play Console; delete the variable afterwards.
 
 ## How updates reach phones
 
 1. A change is merged into `main`.
 2. GitHub builds and uploads a new version (about 10 minutes). Each build gets a higher version code automatically.
-3. Google processes it (minutes, sometimes a few hours).
+3. Google reviews it (often hours, sometimes a few days).
 4. Phones update in the background like any Play Store app. To update right away:
    Play Store > profile picture > **Manage apps & device** > **Update**.
 
