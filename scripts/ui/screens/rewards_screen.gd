@@ -76,15 +76,15 @@ func _build_daily() -> void:
 	var ready := AppState.can_claim_daily()
 	# The streak the next claim would reach, so the row shows today's place in the week.
 	var next := Rewards.next_streak(AppState.daily_last_day, AppState.daily_streak, Rewards.today()) if ready else AppState.daily_streak
-	var position := posmod(next - 1, Rewards.DAILY_COINS.size())
-	for i in Rewards.DAILY_COINS.size():
+	var position := posmod(next - 1, Rewards.daily_table.size())
+	for i in Rewards.daily_table.size():
 		var done := i < position or (i == position and not ready)
 		var today := i == position and ready
 		var tile := UIKit.card(Color("2fbf71") if done else (Color("ffcf3f") if today else Color("22305f")), 14, 6)
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var stack := VBoxContainer.new()
 		stack.add_child(UIKit.label("Day %d" % (i + 1), 12, Color("182044") if today else Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-		stack.add_child(UIKit.title(str(Rewards.DAILY_COINS[i]), 16, Color("182044") if today else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+		stack.add_child(UIKit.title(str(Rewards.daily_table[i]), 16, Color("182044") if today else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
 		tile.add_child(stack)
 		days.add_child(tile)
 	column.add_child(days)

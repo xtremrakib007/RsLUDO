@@ -414,6 +414,20 @@ func test_a_late_piece_makes_the_app_wait_longer_next_time() -> void:
 	await tree.process_frame
 
 
+## Browsers lose the game's own sounds when buses are added while the game runs.
+func test_voice_buses_are_there_from_the_start() -> void:
+	var layout: AudioBusLayout = load(ProjectSettings.get_setting("audio/buses/default_bus_layout"))
+	assert_not_null(layout, "the project has a bus layout")
+	var before := AudioServer.bus_count
+	var mic := VoiceMic.ensure_bus()
+	var voices := AudioServer.get_bus_index(VoiceChat._speaker_bus())
+	assert_eq(AudioServer.bus_count, before, "no bus was added")
+	assert_eq(AudioServer.get_bus_effect_count(mic), 3, "microphone filters and recorder")
+	assert_eq(AudioServer.get_bus_effect_count(voices), 1, "limiter for the voices")
+	assert_true(AudioServer.is_bus_mute(mic), "the microphone is never played back")
+	assert_false(AudioServer.is_bus_mute(voices), "voices are heard")
+
+
 func test_the_microphone_takes_out_rumble_and_hiss() -> void:
 	var bus := VoiceMic.ensure_bus()
 	var last := AudioServer.get_bus_effect_count(bus) - 1

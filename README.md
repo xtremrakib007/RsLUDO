@@ -10,7 +10,7 @@ Current status: **Phase 2 (playable Classic Ludo and Snakes & Ladders, pass and 
 
 ## Open the project
 
-1. Install Godot **4.4.1** (standard build, not .NET): https://godotengine.org/download
+1. Install Godot **4.6.3** (standard build, not .NET): https://godotengine.org/download
 2. In the Godot Project Manager choose **Import** and pick `project.godot` in this repository.
 3. Press **F5** to run. The window opens at phone proportions (portrait, 720 x 1280 design size).
 
@@ -29,7 +29,11 @@ The tests do not need any add-on; the runner is `tests/test_runner.gd`. Add a su
 
 ## Google Play (automatic updates)
 
-See `docs/PLAY_STORE_SETUP.md`: every change merged into `main` is uploaded to Google Play internal testing, and testers' phones update automatically.
+See `docs/PLAY_STORE_SETUP.md`: every change merged into `main` is uploaded to Google Play closed testing, and testers' phones update automatically.
+
+New players are offered a one-minute first-match lesson on Home (`scripts/ui/screens/tutorial_screen.gd`); it is also under Rules.
+
+Events, prizes, messages and feature switches can be changed without an app update: see `docs/LIVE_SETTINGS.md`.
 
 ## Android test APK
 

@@ -23,6 +23,7 @@ func build() -> void:
 	_status = UIKit.label("", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	content.add_child(_status)
 	content.add_child(ReportsPanel.new())
+	content.add_child(LivePanel.new())
 
 	var form_card := UIKit.card(Palette.PANEL, 20, 16)
 	var form := VBoxContainer.new()

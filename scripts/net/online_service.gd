@@ -350,6 +350,8 @@ func _handle(message: Dictionary) -> void:
 			room_snapshot = {}
 			active_match = false
 			_set_in_room(false)
+		"LIVE_SETTINGS":
+			_set_coin_entries(message.get("coin_entries", coin_entries))
 		"CUP_PRIZES":
 			var won := int(message.get("coins", 0))
 			if won > 0:
@@ -392,6 +394,24 @@ func cup_call_ms_left() -> int:
 		return -1
 	var left := int(cup_call.get("checkin_ms_left", 0)) - (Time.get_ticks_msec() - _cup_call_ms)
 	return left if left > 0 else -1
+
+
+var _league_result_shown := ""
+
+
+## Last week's league result, once: {tier, new_tier, place, players, points, coins}, or {}.
+func take_league_result() -> Dictionary:
+	var result: Variant = account.get("league_result")
+	if not result is Dictionary or not is_connected_to_server():
+		return {}
+	account.erase("league_result")
+	_send({"type": "LEAGUE_SEEN"})
+	# An account update that was already on its way can bring the same result again.
+	var key := "%s:%d" % [str(account.get("account_id", "")), int(result.get("week", -1))]
+	if key == _league_result_shown:
+		return {}
+	_league_result_shown = key
+	return result
 
 
 func _set_coin_entries(value: Variant) -> void:
@@ -596,6 +616,7 @@ func open_sign_in_page() -> void:
 	OS.shell_open(social_url)
 func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
 ## scope: "all" for everyone, "friends" for you and the players you have played online with.
+func request_league() -> void: _send({"type": "LEAGUE"})
 func request_leaderboard(scope: String = "all") -> void: _send({"type": "LEADERBOARD", "scope": scope})
 func request_history() -> void: _send({"type": "MY_HISTORY"})
 func invite_player(target_id: String) -> void: _send({"type": "INVITE_PLAYER", "player_id": target_id})
@@ -785,6 +806,8 @@ func request_cup_messages(tournament_id: String, account_id: String = "") -> voi
 	if not account_id.is_empty():
 		message["account_id"] = account_id
 	_send(message)
+## Admin: changes live settings for every player (see LiveSettings and LivePanel).
+func admin_change_live_settings(changes: Dictionary) -> void: _send({"type": "ADMIN_LIVE_SETTINGS", "changes": changes})
 func admin_list_tournaments() -> void: _send({"type": "ADMIN_TOURNAMENTS"})
 func admin_approve_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_APPROVE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})
 func admin_decline_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_DECLINE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})

@@ -1,21 +1,24 @@
 extends BaseScreen
-## Leaderboard: players ranked by the coins they have won in online matches,
+## Ranks: the weekly league, and the leaderboard of players ranked by the coins they have won in online matches,
 ## for everyone or just the players you have played with. The server counts the
 ## coins from match results, so ranks cannot be changed from the app.
 
 const MEDAL_COLORS := [Color("ffd65a"), Color("d7dee8"), Color("e09a5c")]
-const SCOPES := {"all": "EVERYONE", "friends": "PLAYED WITH"}
+const SCOPES := {"league": "LEAGUE", "all": "EVERYONE", "friends": "PLAYED WITH"}
 
-var scope := "all"
+var scope := "league"
 var _status: Label
 var _tabs: Dictionary = {}
 var _me_box: VBoxContainer
 var _list_box: VBoxContainer
+var _league: LeagueView
+## Everything of the leaderboard tabs, hidden on the league tab.
+var _board_parts: Array[Control] = []
 
 
 func build() -> void:
-	add_header("Leaderboard")
-	content.add_child(UIKit.label("Win online matches to earn coins and climb the ranks: 100 for a win, 40 for 2nd, 20 for 3rd, 10 for playing to the end. Matches with bots pay half and add no wins.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true))
+	add_header("Ranks")
+	var intro := UIKit.label("Win online matches to earn coins and climb the ranks: 100 for a win, 40 for 2nd, 20 for 3rd, 10 for playing to the end. Matches with bots pay half and add no wins.", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
 	for id in SCOPES:
@@ -26,6 +29,7 @@ func build() -> void:
 		tabs.add_child(tab)
 		_tabs[id] = tab
 	content.add_child(tabs)
+	content.add_child(intro)
 
 	var me_card := UIKit.card(Color("163563"), 20, 14)
 	_me_box = VBoxContainer.new()
@@ -40,6 +44,10 @@ func build() -> void:
 	_list_box.add_theme_constant_override("separation", 6)
 	list_card.add_child(_list_box)
 	content.add_child(list_card)
+	_league = LeagueView.new()
+	content.add_child(_league)
+	_board_parts = [intro, me_card, list_card]
+	_show_parts()
 
 	OnlineService.message_received.connect(_on_message)
 	OnlineService.connection_changed.connect(_on_connection_changed)
@@ -60,8 +68,15 @@ func select_scope(id: String) -> void:
 		return
 	scope = id
 	_style_tabs()
+	_show_parts()
 	_render_entries([])
 	_request()
+
+
+func _show_parts() -> void:
+	for part in _board_parts:
+		part.visible = scope != "league"
+	_league.visible = scope == "league"
 
 
 func _style_tabs() -> void:
@@ -89,6 +104,9 @@ func _request() -> void:
 		_render_entries([])
 		return
 	_status.text = "Loading..."
+	if scope == "league":
+		OnlineService.request_league()
+		return
 	OnlineService.request_leaderboard(scope)
 
 
@@ -100,6 +118,11 @@ func _on_connection_changed(connected: bool, detail: String) -> void:
 
 func _on_message(message: Dictionary) -> void:
 	match str(message.get("type", "")):
+		"LEAGUE":
+			if scope == "league":
+				_status.text = ""
+				_league.show_league(message)
+				_apply_visual_density(_league)
 		"LEADERBOARD":
 			# Older servers send no scope: that list is everyone.
 			if str(message.get("scope", "all")) != scope:
@@ -108,7 +131,10 @@ func _on_message(message: Dictionary) -> void:
 			_render_me(message.get("me"), int(message.get("total", 0)))
 			_render_entries(message.get("entries", []))
 		"ERROR":
-			if str(message.get("request", "")) == "LEADERBOARD":
+			# A server from before the league has only the leaderboard.
+			if scope == "league" and str(message.get("reason", "")) == "UNKNOWN_COMMAND":
+				select_scope("all")
+			elif str(message.get("request", "")) in ["LEADERBOARD", "LEAGUE"]:
 				_status.text = OnlineService.error_text(message)
 
 

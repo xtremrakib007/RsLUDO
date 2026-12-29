@@ -1,11 +1,11 @@
 plugins {
-    // Same Android Gradle Plugin as Godot 4.4's Gradle build template.
-    id 'com.android.library' version '8.2.0'
+    // Same Android Gradle Plugin as Godot 4.6's Gradle build template.
+    id 'com.android.library' version '8.6.1'
 }
 
 // Keep these three in step with addons/rsludo_ads/ads_export_plugin.gd.
 ext {
-    godotVersion = '4.4.1.stable'
+    godotVersion = '4.6.3.stable'
     adsVersion = '24.9.0'
     umpVersion = '4.0.0'
 }

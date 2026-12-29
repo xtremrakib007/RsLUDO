@@ -150,12 +150,14 @@ func skip_recorded() -> void:
 
 
 ## A muted bus with a capture effect: the microphone is recorded, never played back.
+## Like the voices' bus it is already in default_bus_layout.tres.
 static func ensure_bus() -> int:
 	var bus := AudioServer.get_bus_index(BUS)
 	if bus < 0:
 		AudioServer.add_bus()
 		bus = AudioServer.bus_count - 1
 		AudioServer.set_bus_name(bus, BUS)
+	if AudioServer.get_bus_effect_count(bus) == 0:
 		var low_cut := AudioEffectHighPassFilter.new()
 		low_cut.cutoff_hz = LOW_CUT_HZ
 		low_cut.db = AudioEffectFilter.FILTER_12DB

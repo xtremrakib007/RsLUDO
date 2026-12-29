@@ -556,12 +556,16 @@ func _speaker(id: String) -> Dictionary:
 	return entry
 
 
-## Voices share a bus with a limiter, so several talking at once do not crackle.
+## Voices share a bus with a limiter, so several talking at once do not crackle. The bus
+## comes from default_bus_layout.tres: adding buses while the game runs silences the
+## game's own sounds in browsers.
 static func _speaker_bus() -> StringName:
-	if AudioServer.get_bus_index(SPEAKER_BUS) < 0:
+	var bus := AudioServer.get_bus_index(SPEAKER_BUS)
+	if bus < 0:
 		AudioServer.add_bus()
-		var bus := AudioServer.bus_count - 1
+		bus = AudioServer.bus_count - 1
 		AudioServer.set_bus_name(bus, SPEAKER_BUS)
+	if AudioServer.get_bus_effect_count(bus) == 0:
 		var limiter := AudioEffectHardLimiter.new()
 		limiter.ceiling_db = -1.0
 		AudioServer.add_bus_effect(bus, limiter)

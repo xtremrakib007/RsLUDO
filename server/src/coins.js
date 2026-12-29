@@ -75,7 +75,7 @@ function coinsFromHistory(history) {
   const totals = new Map();
   for (const row of history) for (const p of row.players || []) {
     if (!p.account_id) continue;
-    totals.set(p.account_id, (totals.get(p.account_id) || 0) + coinsForResult(p, !!row.team, !!row.bots));
+    totals.set(p.account_id, (totals.get(p.account_id) || 0) + coinsForResult(p, !!row.team, !!row.bots) * (row.coin_factor || 1));
   }
   return totals;
 }

@@ -1,0 +1,16 @@
+# Live settings: change the game without an app update
+
+Open the game, sign in with the admin's Google account, then open **Admin** and look for **LIVE SETTINGS**. What you save reaches players who are online at once, and everyone else the next time they open the game. Players without internet keep the last settings they got, or the game's built-in ones.
+
+| Card | What it does |
+| --- | --- |
+| Message on Home | Shows your title and text first in Home's banner for 1, 3 or 7 days, then goes away by itself. |
+| Extra coins | Every match pays 2 or 3 times the coins for 1, 2 or 7 days. Online coins also count on the leaderboard. Cup prizes and coin tables never change. |
+| Weekly challenge | Replaces this or next week's challenge: title, goal, how many and the coins. A changed goal starts at zero for everyone, and players who already claimed the old one can earn the new one. |
+| Daily bonus and missions | The seven daily amounts, and mission coins 1, 2 or 3 times. |
+| Switch a feature off | For when something is broken: voice chat, match chat, coin tables, joining cups, Snakes & Ladders online, 5 and 6 players online, weekly league (no points are counted while it is off). Matches being played go on. |
+| Ask players to update | Type the build number that is out on Google Play. Players with an older one are asked once per launch to update; they can still play. 0 asks nobody. Set it only after Google has approved the build. |
+
+New screens, new games and other new code still need an app update through Google Play: Google does not allow apps to change their code any other way.
+
+For developers: `server/src/live_settings.js` checks and keeps the settings, `scripts/autoload/live_settings.gd` checks them again and applies them, `scripts/ui/live_panel.gd` is the admin's screen. The messages are in `server/README.md`. The build number comes from `play-release.yml` (`rsludo/play/build`); web and test builds have none, so they never show the update reminder.

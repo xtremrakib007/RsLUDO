@@ -1,8 +1,8 @@
-name: Google Play internal testing
+name: Google Play closed testing
 
 # Builds a release-signed Android App Bundle for every push to main and uploads
-# it to the Play Console "Internal testing" track. Testers' phones then update
-# the app automatically through the Play Store.
+# it to the Play Console "Closed testing" track. Once Google has approved it,
+# testers' phones update the app through the Play Store.
 #
 # Needs these repository secrets (Settings > Secrets and variables > Actions):
 #   ANDROID_UPLOAD_KEYSTORE_BASE64    upload key (.keystore file, base64)
@@ -13,6 +13,9 @@ name: Google Play internal testing
 # service account it still builds the AAB for a manual upload.
 # Optional repository variable PLAY_RELEASE_STATUS: "draft" until the first
 # release has been rolled out by hand, then remove it (default "completed").
+# Optional repository variable PLAY_TRACK: another track, e.g. "internal", or the name
+# of a closed test you made yourself (default "alpha", Google's name for the closed
+# test every app starts with).
 # Optional variables ADMOB_APP_ID, ADMOB_REWARDED_UNIT, ADMOB_INTERSTITIAL_UNIT:
 # your AdMob IDs (Google's test IDs until set). See docs/ADMOB_SETUP.md.
 # See docs/PLAY_STORE_SETUP.md.
@@ -37,8 +40,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      GODOT_VERSION: 4.4.1-stable
-      TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.4.1.stable
+      GODOT_VERSION: 4.6.3-stable
+      TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.6.3.stable
       PACKAGE_NAME: com.rssmart.rsludo
     steps:
       - name: Check signing secrets
@@ -104,7 +107,7 @@ jobs:
         if: steps.secrets.outputs.has_key == 'true'
         run: |
           mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-4.4.tres <<SETTINGS
+          cat > ~/.config/godot/editor_settings-4.6.tres <<SETTINGS
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -117,6 +120,9 @@ jobs:
         run: |
           CODE=$((1000 + GITHUB_RUN_NUMBER))
           sed -i "/^\[preset.1.options\]/,\$ s/^version\/code=.*/version\/code=${CODE}/" export_presets.cfg
+          # The app knows its own build, to tell players when a newer one is out (LiveSettings).
+          sed -i "/^\[rsludo\]/a play/build=${CODE}" project.godot
+          grep -q "^play/build=${CODE}$" project.godot
           echo "VERSION_CODE=${CODE}" >> "$GITHUB_ENV"
           grep -n "version/code" export_presets.cfg
 
@@ -222,7 +228,7 @@ jobs:
           path: build/RSLudo-release.aab
           retention-days: 30
 
-      - name: Upload to Google Play internal testing
+      - name: Upload to Google Play
         if: steps.secrets.outputs.has_key == 'true' && steps.secrets.outputs.has_play == 'true'
         uses: r0adkll/upload-google-play@v1.1.3
         with:
@@ -230,5 +236,5 @@ jobs:
           packageName: ${{ env.PACKAGE_NAME }}
           releaseFiles: build/RSLudo-release.aab
           releaseName: ${{ env.VERSION_CODE }}
-          track: internal
+          track: ${{ vars.PLAY_TRACK || 'alpha' }}
           status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}

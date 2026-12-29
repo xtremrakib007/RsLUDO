@@ -23,6 +23,7 @@ const SCREENS := {
 	"player_select": "res://scenes/screens/player_select.tscn",
 	"lobby": "res://scenes/screens/lobby.tscn",
 	"game": "res://scenes/screens/game.tscn",
+	"tutorial": "res://scenes/screens/tutorial.tscn",
 	"result": "res://scenes/screens/result.tscn",
 	"board_select": "res://scenes/screens/board_select.tscn",
 	"snl_game": "res://scenes/screens/snl_game.tscn",

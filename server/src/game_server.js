@@ -12,6 +12,8 @@ const { createMatchChat, cleanText } = require("./chat");
 const { createFriends } = require("./friends");
 const snakes = require("./snakes");
 const coins = require("./coins");
+const { createLeague } = require("./league");
+const { createLiveSettings } = require("./live_settings");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
@@ -63,6 +65,8 @@ const ERROR_TEXT = {
   NOT_REGISTERED: "You are not registered in this tournament.",
   TOURNAMENT_NOT_FOUND: "Tournament not found.",
   NO_MATCH_OPEN: "Your cup match is not open yet. Come back at its start time.",
+  FEATURE_OFF: "This is switched off for a short while. Please try again later.",
+  INVALID_SETTING: "That setting is not valid. Check the numbers and the length of the text.",
   ADMIN_ONLY: "Only the game's admin can do that.",
   INVALID_CAPACITY: "Pick 4, 8 or 16 players.",
   INVALID_START_TIME: "Pick a sign-up closing time in the future.",
@@ -219,6 +223,9 @@ function createGameServer(options = {}) {
   const tokens = new Map(); // reconnect token -> session id
   const rooms = new Map();
   const rateBuckets = new Map();
+  // What the admin changes for every player without an app update.
+  const live = createLiveSettings({ store, clock });
+  const coinEntries = () => (live.isOff("coin_tables") ? [] : COIN_ENTRIES);
   let history = store.load("history", []);
   // Accounts made before coins were counted get the coins their past online matches earned.
   (function backfillCoins() {
@@ -280,8 +287,12 @@ function createGameServer(options = {}) {
     view.coin_moves = (account.coin_moves || []).map((x) => ({ ...x }));
     view.cup_prizes_waiting = (account.cup_prize_inbox || []).map((x) => ({ ...x }));
     view.is_admin = isAdminAccount(account);
+    view.league_tier = account.league_tier || 0;
+    if (account.league_result) view.league_result = { ...account.league_result };
     return view;
   }
+
+  const league = createLeague({ store, clock, accounts, addCoinMove, sendAccount });
 
   // --- live state (survives restarts) -------------------------------------
   // Sessions in a room, guests' identities and every open room and match in progress
@@ -486,6 +497,8 @@ function createGameServer(options = {}) {
   }
   /** The room flag of the game a player asked for; none means Classic. */
   function gameFlags(msg, count) {
+    if (count > 4) live.requireOn("six_players");
+    if (msg.snakes_game) live.requireOn("snakes_online");
     if (msg.snakes_game) {
       if (count > 4) throw Error("INVALID_PLAYER_COUNT");
       return { snakes_game: true };
@@ -498,6 +511,7 @@ function createGameServer(options = {}) {
   function checkedEntry(session, msg) {
     const entry = Number(msg.entry || 0);
     if (entry === 0) return 0;
+    live.requireOn("coin_tables");
     if (!COIN_ENTRIES.includes(entry) || msg.team) throw Error("INVALID_ENTRY");
     const account = session.account_id && accounts.get(session.account_id);
     if (!account) throw Error("ENTRY_SIGN_IN");
@@ -784,7 +798,9 @@ function createGameServer(options = {}) {
     // leaderboard by beating bots. They pay half the coins.
     const withBots = result.players.some((row) => row.bot);
     if (withBots) result.bots = true;
-    for (const row of result.players) row.coins = row.bot ? 0 : coins.coinsForResult(row, !!state.team, withBots);
+    const coinFactor = live.coinFactor();
+    if (coinFactor > 1) result.coin_factor = coinFactor;
+    for (const row of result.players) row.coins = row.bot ? 0 : coins.coinsForResult(row, !!state.team, withBots) * coinFactor;
     if (room.entry) {
       result.entry = room.entry;
       for (const row of result.players) {
@@ -797,6 +813,7 @@ function createGameServer(options = {}) {
     store.save("history", history);
     for (const row of result.players) if (row.account_id) {
       accounts.addStats(row.account_id, { games_played: 1, wins: !withBots && (state.team ? row.won : row.place === 1) ? 1 : 0, coins_won: row.coins });
+      if ((room.quick || room.tournament_id) && !live.isOff("league")) league.add(row.account_id, row.coins);
     }
     accounts.saveAccounts();
     room.status = "COMPLETED";
@@ -1005,7 +1022,7 @@ function createGameServer(options = {}) {
     for (const row of history) for (const p of row.players) {
       if (p.player_id === session.id && !p.account_id) {
         p.account_id = accountId;
-        accounts.addStats(accountId, { games_played: 1, wins: !row.bots && (row.team ? p.won : p.place === 1) ? 1 : 0, coins_won: coins.coinsForResult(p, !!row.team, !!row.bots) });
+        accounts.addStats(accountId, { games_played: 1, wins: !row.bots && (row.team ? p.won : p.place === 1) ? 1 : 0, coins_won: coins.coinsForResult(p, !!row.team, !!row.bots) * (row.coin_factor || 1) });
         changed = true;
       }
     }
@@ -1054,6 +1071,7 @@ function createGameServer(options = {}) {
     if (cloud.delete(accountId)) persistCloud();
     for (const [key, p] of socialPending) if (p.link_account_id === accountId || (p.result && p.result.account_id === accountId)) socialPending.delete(key);
     friends.removeAccount(accountId, playerIds, DELETED_NAME);
+    league.removeAccount(accountId);
     accounts.remove(accountId);
     if (session) {
       session.account_id = null;
@@ -1139,13 +1157,14 @@ function createGameServer(options = {}) {
     session.ws = ws;
     session.connected = true;
     ws.player = session;
+    league.roll();
     ws.six_arms = msg.six_arms === true;
     ws.snakes_ladders = msg.snakes_ladders === true;
     send(ws, {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: accountView(accounts.get(session.account_id)), auth_error: authError,
       in_room: !!(session.room_id && rooms.has(session.room_id)),
-      turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, coin_entries: COIN_ENTRIES, social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
+      turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, coin_entries: coinEntries(), live_settings: live.view(), social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
     afterIdentity(ws, session);
   }
@@ -1291,6 +1310,14 @@ function createGameServer(options = {}) {
       }
       const board = coins.buildLeaderboard(pool, meId, 20);
       send(ws, { type: "LEADERBOARD", scope, entries: board.entries, me: board.me, total: board.total, signed_in: !!meId });
+    },
+    /** This week's league group. */
+    LEAGUE(ws, session) {
+      live.requireOn("league");
+      send(ws, { type: "LEAGUE", ...league.view(session.account_id || null) });
+    },
+    LEAGUE_SEEN(ws, session) {
+      if (session.account_id) league.seen(session.account_id);
     },
     MY_HISTORY(ws, session) {
       const mine = (p) => p.player_id === session.id || (session.account_id && p.account_id === session.account_id);
@@ -1498,6 +1525,7 @@ function createGameServer(options = {}) {
     },
     TOURNAMENT_REGISTER(ws, session, msg) {
       if (!session.account_id) throw Error("ACCOUNT_REQUIRED");
+      live.requireOn("cups");
       const t = tournaments.get(String(msg.tournament_id || ""));
       if (!t) throw Error("TOURNAMENT_NOT_FOUND");
       if (t.status !== "REGISTRATION") throw Error("REGISTRATION_CLOSED");
@@ -1648,6 +1676,15 @@ function createGameServer(options = {}) {
       send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
     },
     /** Every open cup with its waiting join requests (and each player's cup coins). */
+    /** Live settings: changes are checked, kept and sent to everyone who is connected. */
+    ADMIN_LIVE_SETTINGS(ws, session, msg) {
+      if (!isAdmin(session)) throw Error("ADMIN_ONLY");
+      if (msg.changes !== undefined) {
+        const settings = live.change(msg.changes, session.account_id);
+        for (const p of players.values()) if (p !== session) sendTo(p, { type: "LIVE_SETTINGS", settings, coin_entries: coinEntries() });
+      }
+      send(ws, { type: "LIVE_SETTINGS", settings: live.view(), coin_entries: coinEntries(), saved: msg.changes !== undefined });
+    },
     ADMIN_TOURNAMENTS(ws, session) {
       if (!isAdmin(session)) throw Error("ADMIN_ONLY");
       send(ws, { type: "ADMIN_TOURNAMENTS", tournaments: adminList() });
@@ -1681,6 +1718,7 @@ function createGameServer(options = {}) {
   const chat = createMatchChat({
     rooms, players, findMember, sendTo, send, clock,
     blockedBetween: (a, b) => friends.blockedBetween(a, b), chatMuted: (session) => friends.chatMuted(session),
+    isOff: (feature) => live.isOff(feature),
   });
   Object.assign(COMMANDS, chat.commands);
   const friends = createFriends({
@@ -1892,6 +1930,7 @@ function createGameServer(options = {}) {
       }
       if (t.status === "IN_PROGRESS") tournamentTick(t, now);
     }
+    league.roll();
     // Watchers of a room that is gone stop watching.
     for (const p of players.values()) if (p.watching && !rooms.has(p.watching)) p.watching = null;
     // Forget guest sessions that have been offline for a day and hold nothing.
@@ -2034,7 +2073,7 @@ function createGameServer(options = {}) {
     accounts.saveAccounts();
   }
 
-  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, _internals: { players, rooms, tournaments, accounts, history: () => history } };
+  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, liveSettings: () => live.view(), _internals: { players, rooms, tournaments, accounts, history: () => history } };
 }
 
 module.exports = { createGameServer, safeDisplayName, makeRateLimiter, PROTOCOL_VERSION };

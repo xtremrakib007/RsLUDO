@@ -25,8 +25,8 @@ jobs:
       contents: write
     timeout-minutes: 20
     env:
-      GODOT_VERSION: 4.4.1-stable
-      TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.4.1.stable
+      GODOT_VERSION: 4.6.3-stable
+      TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.6.3.stable
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

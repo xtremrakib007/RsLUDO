@@ -54,6 +54,13 @@ function createRoutes(game, { adminKey = "", signInTemplate, uptimeSeconds = () 
     const url = req.url;
     // `build` names the deployed commit, so a deploy can be checked from outside.
     if (url.pathname === "/health") return json(200, { ...game.health(), uptime_seconds: uptimeSeconds(), build: build || null });
+    // Live settings for apps that are not connected, such as someone playing offline.
+    // Public, and read by the web game from another address.
+    if (url.pathname === "/settings" && req.method === "GET") {
+      if (!limiter(req.ip + ":/settings", 60, 60_000)) return json(429, { ok: false });
+      const out = json(200, game.liveSettings());
+      return { ...out, headers: { ...out.headers, "access-control-allow-origin": "*" } };
+    }
     if (url.pathname === "/") return { status: 200, headers: { "content-type": "text/plain" }, body: "RsLUDO online server" };
     if (url.pathname.startsWith("/auth/")) {
       if (!limiter(req.ip + ":" + url.pathname, 30, 60_000)) return json(429, { ok: false, message: "Too many attempts. Please wait a minute." });

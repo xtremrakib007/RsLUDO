@@ -3,6 +3,12 @@ extends BaseScreen
 
 func build() -> void:
 	add_header("How to Play")
+	var lesson := UIKit.button("LEARN IN 1 MINUTE")
+	lesson.name = "Lesson"
+	lesson.pressed.connect(SceneRouter.goto.bind("tutorial"))
+	content.add_child(lesson)
+	if AppState.tutorial != AppState.Tutorial.DONE:
+		content.add_child(UIKit.label("Play a short lesson on a real board and get %d coins." % Rewards.TUTORIAL_COINS, 17, Palette.GOLD_SOFT, HORIZONTAL_ALIGNMENT_CENTER, true))
 	content.add_child(UIKit.title("CLASSIC LUDO", 25, Color("ffdc79")))
 	_add_card("Goal", "Move all four of your pawns from your base, around the board and into your home column before your opponents.")
 	_add_card("Leaving base", "Roll a 6 to bring a pawn onto its starting square. A pawn already on the track moves clockwise by the number rolled.")

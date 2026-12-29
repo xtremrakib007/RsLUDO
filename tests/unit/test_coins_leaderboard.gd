@@ -10,7 +10,7 @@ func _keep() -> void:
 	_saved = {
 		"profile": AppState.profile_cloud_data(), "config": AppState.match_config, "ranking": AppState.last_ranking.duplicate(),
 		"online": AppState.last_match_online, "pending": AppState.last_match_pending, "account": OnlineService.account.duplicate(),
-		"prompt": AppState.daily_prompt_shown,
+		"prompt": AppState.daily_prompt_shown, "tutorial": AppState.tutorial,
 	}
 	AppState.games_played = 0
 	AppState.games_won = 0
@@ -29,6 +29,7 @@ func _restore() -> void:
 	AppState.last_match_online = _saved.online
 	AppState.last_match_pending = _saved.pending
 	AppState.daily_prompt_shown = _saved.prompt
+	AppState.tutorial = _saved.tutorial
 	OnlineService.account = _saved.account
 	AppState.save_profile()
 
@@ -110,6 +111,8 @@ func test_result_screen_shows_coins_won() -> void:
 func test_home_offers_the_daily_bonus_once() -> void:
 	_keep()
 	AppState.daily_prompt_shown = false
+	# New players are offered the lesson first (test_tutorial.gd).
+	AppState.tutorial = AppState.Tutorial.SKIPPED
 	var created := not AppState.has_profile()
 	if created:
 		AppState.guest_name = "Tester"
@@ -150,6 +153,7 @@ func test_leaderboard_screen_shows_ranks_and_your_place() -> void:
 		{"rank": 1, "player_id": "a", "display_name": "Ana", "coins_won": 300, "wins": 3, "games_played": 3, "tournament_wins": 1},
 		{"rank": 2, "player_id": "me", "display_name": "Me", "coins_won": 140, "wins": 1, "games_played": 2, "tournament_wins": 0},
 	]
+	screen.call("select_scope", "all")
 	screen.call("_on_message", {"type": "LEADERBOARD", "scope": "all", "entries": entries, "me": entries[1], "total": 2})
 	await tree.process_frame
 	assert_eq(_count(screen, "Entry"), 2, "two players listed")
@@ -168,6 +172,7 @@ func test_leaderboard_screen_shows_ranks_and_your_place() -> void:
 	var guest: Node = load(SceneRouterScript.SCREENS["leaderboard"]).instantiate()
 	tree.root.add_child(guest)
 	await tree.process_frame
+	guest.call("select_scope", "all")
 	assert_not_null(guest.find_child("SignIn", true, false), "sign-in button for guests")
 	guest.queue_free()
 	await tree.process_frame

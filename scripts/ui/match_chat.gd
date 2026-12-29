@@ -66,6 +66,7 @@ func _init() -> void:
 func _ready() -> void:
 	_build_panel()
 	voice.state_changed.connect(func(_l: bool, _m: bool) -> void: _refresh_buttons())
+	LiveSettings.changed.connect(_on_live_settings)
 	voice.mic_unavailable.connect(_on_mic_unavailable)
 	voice.speaking_changed.connect(_on_speaking_changed)
 	OnlineService.message_received.connect(_on_message)
@@ -129,6 +130,7 @@ func make_button_row() -> HBoxContainer:
 	row.add_child(_chat_button)
 	row.add_child(_speaker_button)
 	row.add_child(_mic_button)
+	_on_live_settings()
 	return row
 
 
@@ -144,6 +146,17 @@ func _round_button(kind: int, tip: String) -> Button:
 	b.add_child(icon)
 	UIKit.add_press_feedback(b)
 	return b
+
+
+## The admin switched voice chat off or on for everyone (LiveSettings).
+func _on_live_settings() -> void:
+	var off := LiveSettings.is_off("voice")
+	if off and (voice.listening or voice.mic):
+		voice.set_mic(false)
+		voice.set_listening(false)
+	if _mic_button != null:
+		_mic_button.visible = not off
+		_speaker_button.visible = not off
 
 
 func _toggle_listening() -> void:
@@ -369,6 +382,12 @@ func handles_error(message: Dictionary) -> bool:
 		return true # The screen shows it as a short note.
 	if not request in REQUESTS:
 		return false
+	if reason == "FEATURE_OFF":
+		if request == "VOICE_STATE":
+			voice.set_mic(false)
+			voice.set_listening(false)
+		_toast(OnlineService.error_text(message))
+		return true
 	if reason == "CHAT_MUTED":
 		voice.set_mic(false)
 		_toast(OnlineService.error_text(message))
@@ -398,7 +417,7 @@ func _on_message(message: Dictionary) -> void:
 			_probe_deadline_ms = -1
 			var limits: Variant = message.get("voice")
 			voice.set_server_piece_ms(int(limits.get("piece_ms", 0)) if limits is Dictionary else 0)
-			if not _confirmed and hear_voices:
+			if not LiveSettings.is_off("voice") and not _confirmed and hear_voices:
 				voice.set_listening(true)
 			_confirmed = true
 			for item in message.get("messages", []):
