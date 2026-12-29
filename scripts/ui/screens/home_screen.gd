@@ -42,6 +42,7 @@ func build() -> void:
 	offer_update()
 	LiveSettings.changed.connect(_on_live_settings)
 	_offer_play_update()
+	_show_league_result()
 
 
 func _offer_daily_bonus() -> void:
@@ -93,6 +94,21 @@ func _offer_play_update() -> void:
 
 func _on_account_changed(_account: Dictionary) -> void:
 	_refresh_identity()
+	# After this message is handled, so the prize coins are in the pill too.
+	_show_league_result.call_deferred()
+
+
+## Last week's league place and prize, once, when no other popup is open.
+func _show_league_result() -> void:
+	if not is_inside_tree() or is_instance_valid(_daily_layer) or is_instance_valid(_tutorial_offer):
+		return
+	var result := OnlineService.take_league_result()
+	if result.is_empty():
+		return
+	LobbyKit.set_coin_pill(_coins_button, AppState.coins)
+	add_child(LeagueView.result_popup(result))
+	if int(result.get("coins", 0)) > 0 or int(result.get("new_tier", 0)) > int(result.get("tier", 0)):
+		AudioManager.play_win()
 
 
 func _on_cloud_synced(_changed: bool) -> void:
@@ -100,6 +116,8 @@ func _on_cloud_synced(_changed: bool) -> void:
 	if is_instance_valid(_tutorial_offer) and not AppState.should_offer_tutorial():
 		_tutorial_offer.close()
 	_refresh_continue()
+	# The account's coins, with any prizes that were waiting.
+	LobbyKit.set_coin_pill(_coins_button, AppState.coins)
 
 
 ## Shows the saved offline match, if any, with a button to carry on playing it.
@@ -264,6 +282,7 @@ func _slides() -> Array:
 	if bool(event.claimed):
 		event_text = "Done this week! A new event starts in %d day%s." % [int(event.days_left), "" if int(event.days_left) == 1 else "s"]
 	return LiveSettings.slides() + [
+		{"title": "NEW: WEEKLY LEAGUE", "text": "Win online matches, climb your group and get coins every Monday.", "icon": GameIcon.Kind.PODIUM, "tint": Color("b3561b"), "action": SceneRouter.goto.bind("leaderboard")},
 		{"title": "NEW: SNAKES ONLINE", "text": "Snakes & Ladders with friends or random players, with chat and voice.", "icon": GameIcon.Kind.SNAKE, "tint": Color("2f9e5a"), "action": _open_snakes},
 		{"title": "NEW: 5 AND 6 PLAYERS", "text": "A six-sided board with two new colours. Online, with friends or on this phone.", "icon": GameIcon.Kind.DICE, "tint": Color("8a3fc4"), "action": _open_six},
 		{"title": str(info.title).to_upper(), "text": event_text, "icon": GameIcon.Kind.STAR, "tint": Color("2a5fb0"), "action": SceneRouter.goto.bind("events")},
@@ -472,6 +491,7 @@ func close_daily_bonus() -> void:
 		_daily_layer.queue_free()
 	_daily_layer = null
 	_offer_play_update()
+	_show_league_result()
 
 
 func _claim_daily_bonus() -> void:

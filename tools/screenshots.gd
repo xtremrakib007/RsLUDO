@@ -78,6 +78,8 @@ func _ready() -> void:
 	await _shot("online", out_dir, _setup_online_search, "online_search")
 	await _shot("online", out_dir, func() -> void: _current.call("show_login"), "online_sign_in")
 	await _shot("leaderboard", out_dir, _setup_leaderboard)
+	await _shot("leaderboard", out_dir, _setup_league, "league")
+	await _shot("home", out_dir, func() -> void: _current.add_child(LeagueView.result_popup({"tier": 0, "new_tier": 1, "place": 2, "players": 14, "coins": 150})), "league_result")
 	await _shot("tournaments", out_dir, _setup_cups, "cups_player")
 	await _shot("tournaments", out_dir, _setup_cup_messages, "cups_messages")
 	await _shot("admin", out_dir, _setup_admin, "cups_admin")
@@ -178,6 +180,17 @@ func _setup_choice() -> void:
 	_current.call("_on_dice_pressed")
 
 
+## The weekly league with a full example group.
+func _setup_league() -> void:
+	var names := ["Rakib", "Nadia", "Guest 0427", "Arif", "Tanvir", "Mim", "Sabbir", "Lina", "Omar", "Priya", "Hasan", "Zara"]
+	var entries: Array = []
+	for i in names.size():
+		entries.append({"place": i + 1, "display_name": names[i], "points": 940 - i * 80, "me": i == 2})
+	_current.call("_on_message", {"type": "LEAGUE", "signed_in": true, "tier": 1, "ends_in_s": 200000, "up": 5, "down": 3, "down_from": 10, "min_points": 100, "entries": entries,
+		"leagues": [{"prizes": [300, 150, 75]}, {"prizes": [600, 300, 150]}, {"prizes": [1000, 500, 250]}, {"prizes": [2000, 1000, 500]}]})
+	(_current.get("_status") as Label).text = ""
+
+
 ## The leaderboard as a signed-in player sees it, with example players in place of the server's.
 func _setup_leaderboard() -> void:
 	OnlineService.account = {"account_id": "you", "display_name": "Guest 0427", "stats": {}}
@@ -187,6 +200,7 @@ func _setup_leaderboard() -> void:
 		var wins := 24 - i * 3
 		entries.append({"rank": i + 1, "player_id": "you" if names[i] == "Guest 0427" else "p%d" % i, "display_name": names[i],
 			"coins_won": 2640 - i * 310, "wins": wins, "games_played": wins + 6 + i, "tournament_wins": 2 if i == 0 else 0})
+	_current.call("select_scope", "all")
 	_current.call("_on_message", {"type": "LEADERBOARD", "scope": "all", "entries": entries, "me": entries[3], "total": 57})
 	OnlineService.account = {}
 	(_current.get("_status") as Label).text = ""

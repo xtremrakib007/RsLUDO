@@ -3,7 +3,7 @@ extends VBoxContainer
 ## Live settings on the Admin screen: change events, prizes and messages for every player
 ## without an app update. The server checks each change and sends it to everyone.
 
-const FEATURES := [["voice", "Voice chat"], ["chat", "Match chat and reactions"], ["coin_tables", "Coin tables"], ["cups", "Joining cups"], ["snakes_online", "Snakes & Ladders online"], ["six_players", "5 and 6 players online"]]
+const FEATURES := [["voice", "Voice chat"], ["chat", "Match chat and reactions"], ["coin_tables", "Coin tables"], ["cups", "Joining cups"], ["snakes_online", "Snakes & Ladders online"], ["six_players", "5 and 6 players online"], ["league", "Weekly league"]]
 const SAVED := "Saved. Players have it now."
 
 var _status: Label

@@ -396,6 +396,24 @@ func cup_call_ms_left() -> int:
 	return left if left > 0 else -1
 
 
+var _league_result_shown := ""
+
+
+## Last week's league result, once: {tier, new_tier, place, players, points, coins}, or {}.
+func take_league_result() -> Dictionary:
+	var result: Variant = account.get("league_result")
+	if not result is Dictionary or not is_connected_to_server():
+		return {}
+	account.erase("league_result")
+	_send({"type": "LEAGUE_SEEN"})
+	# An account update that was already on its way can bring the same result again.
+	var key := "%s:%d" % [str(account.get("account_id", "")), int(result.get("week", -1))]
+	if key == _league_result_shown:
+		return {}
+	_league_result_shown = key
+	return result
+
+
 func _set_coin_entries(value: Variant) -> void:
 	coin_entries = []
 	if value is Array:
@@ -598,6 +616,7 @@ func open_sign_in_page() -> void:
 	OS.shell_open(social_url)
 func request_online_players() -> void: _send({"type": "ONLINE_PLAYERS"})
 ## scope: "all" for everyone, "friends" for you and the players you have played online with.
+func request_league() -> void: _send({"type": "LEAGUE"})
 func request_leaderboard(scope: String = "all") -> void: _send({"type": "LEADERBOARD", "scope": scope})
 func request_history() -> void: _send({"type": "MY_HISTORY"})
 func invite_player(target_id: String) -> void: _send({"type": "INVITE_PLAYER", "player_id": target_id})

@@ -16,6 +16,7 @@ class JsonStore {
       live: "live-state.json",
       cloud: "cloud-saves.json",
       reports: "reports.json",
+      league: "league.json",
       live_settings: "live-settings.json",
     };
   }
