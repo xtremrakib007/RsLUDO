@@ -22,6 +22,7 @@ driver/output_latency.web=100
 
 [autoload]
 
+Language="*res://scripts/autoload/language.gd"
 AppState="*res://scripts/autoload/app_state.gd"
 SceneRouter="*res://scripts/autoload/scene_router.gd"
 UiTheme="*res://scripts/autoload/ui_theme.gd"

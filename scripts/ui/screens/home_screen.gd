@@ -281,7 +281,10 @@ func _slides() -> Array:
 	var event_text := "%s: %d of %d. %d day%s left." % [str(info.text), mini(int(event.progress), int(info.target)), int(info.target), int(event.days_left), "" if int(event.days_left) == 1 else "s"]
 	if bool(event.claimed):
 		event_text = "Done this week! A new event starts in %d day%s." % [int(event.days_left), "" if int(event.days_left) == 1 else "s"]
-	return LiveSettings.slides() + [
+	var bangla: Array = []
+	if Language.current == "en":
+		bangla = [{"title": "NEW: BANGLA", "text": "RS Ludo now speaks Bangla. Choose it in Settings.", "icon": GameIcon.Kind.STAR, "tint": Color("0f7a55"), "action": SceneRouter.goto.bind("settings")}]
+	return LiveSettings.slides() + bangla + [
 		{"title": "NEW: WEEKLY LEAGUE", "text": "Win online matches, climb your group and get coins every Monday.", "icon": GameIcon.Kind.PODIUM, "tint": Color("b3561b"), "action": SceneRouter.goto.bind("leaderboard")},
 		{"title": "NEW: SNAKES ONLINE", "text": "Snakes & Ladders with friends or random players, with chat and voice.", "icon": GameIcon.Kind.SNAKE, "tint": Color("2f9e5a"), "action": _open_snakes},
 		{"title": "NEW: 5 AND 6 PLAYERS", "text": "A six-sided board with two new colours. Online, with friends or on this phone.", "icon": GameIcon.Kind.DICE, "tint": Color("8a3fc4"), "action": _open_six},

@@ -289,7 +289,7 @@ func _draw_start_strip(cs: float) -> void:
 	var top_left := board_origin() + Vector2(0, (SnlBoard.SIZE + 0.15) * cs)
 	var rect := Rect2(top_left, Vector2(SnlBoard.SIZE * cs, (START_ROWS - 0.15) * cs))
 	draw_style_box(UIKit.flat_style(Color(1, 1, 1, 0.08), int(cs * 0.3), Palette.PANEL_BORDER, 2), rect)
-	draw_string(UIKit.title_font(), rect.position + Vector2(cs * 0.25, rect.size.y * 0.62), "START", HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(8, int(cs * 0.3)), Palette.TEXT_MUTED)
+	draw_string(UIKit.title_font(), rect.position + Vector2(cs * 0.25, rect.size.y * 0.62), atr("START"), HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(8, int(cs * 0.3)), Palette.TEXT_MUTED)
 
 
 func _draw_trophy(centre: Vector2, r: float) -> void:

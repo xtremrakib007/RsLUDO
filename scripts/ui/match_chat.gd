@@ -465,7 +465,8 @@ func _add_chat(item: Dictionary, live: bool) -> void:
 		var dot := UIKit.color_dot(Palette.seat_color(seat), 14)
 		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(dot)
-	var label := UIKit.label("%s: %s" % [name, text], 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
+	var label := UIKit.label("%s: %s" % [Language.say(name) if mine else name, _readable(text)], 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
+	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(label)
 	_log.add_child(line)
@@ -552,8 +553,15 @@ func set_player_muted(player_id: String, value: bool) -> void:
 
 # --- Bubbles over the board --------------------------------------------------
 
+## What players type stays as typed; the ready-made phrases show in the reader's language.
+static func _readable(text: String) -> String:
+	return Language.say(text) if text in PHRASES else text
+
+
 func show_text_bubble(seat: int, text: String) -> void:
+	text = _readable(text)
 	var label := UIKit.label(text if text.length() <= 60 else text.substr(0, 57) + "...", 17, Palette.TEXT_DARK, HORIZONTAL_ALIGNMENT_CENTER, true)
+	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	label.custom_minimum_size = Vector2(150, 0)
 	_bubble(seat, label, Color("fdfaf2"))
 

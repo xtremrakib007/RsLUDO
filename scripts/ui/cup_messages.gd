@@ -125,6 +125,7 @@ func _show(messages: Array) -> void:
 
 func _add_line(m: Dictionary) -> void:
 	var line := UIKit.label(line_text(m, not account_id.is_empty()), 17, Palette.ACCENT if str(m.get("from", "")) == "admin" else Palette.TEXT, HORIZONTAL_ALIGNMENT_LEFT, true)
+	line.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_log.add_child(line)
 	await get_tree().process_frame
 	if is_inside_tree():

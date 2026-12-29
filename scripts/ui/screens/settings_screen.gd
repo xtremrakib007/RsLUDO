@@ -7,6 +7,7 @@ var _update_popup: UpdatePopup
 
 func build() -> void:
 	add_header("Settings")
+	_add_language_section()
 	content.add_child(UIKit.section_label("AUDIO"))
 	var enabled := CheckBox.new()
 	enabled.text = "Sound effects"
@@ -53,6 +54,28 @@ func build() -> void:
 	var reset := UIKit.button("RESET AUDIO SETTINGS", UIKit.ButtonKind.GHOST)
 	reset.pressed.connect(_reset_audio)
 	content.add_child(reset)
+
+## English or Bangla, each written in its own letters.
+func _add_language_section() -> void:
+	content.add_child(UIKit.section_label("LANGUAGE"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	for code: String in Language.NAMES:
+		var on := code == Language.current
+		var button := UIKit.button(Language.NAMES[code], UIKit.ButtonKind.PRIMARY if on else UIKit.ButtonKind.SECONDARY, 56)
+		button.name = "Language_" + code
+		button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if code == "bn":
+			button.add_theme_font_override("font", load(Language.FONTS[UIKit.TITLE_FONT_PATH]))
+		button.pressed.connect(func() -> void:
+			if code != Language.current:
+				Language.choose(code)
+				Reminders.refresh()
+				SceneRouter.goto("settings"))
+		row.add_child(button)
+	content.add_child(row)
+
 
 ## Android app only: one switch for the daily-bonus reminders.
 func _add_reminders_section() -> void:
