@@ -82,7 +82,7 @@ so it can't hold this file. Use your own domain, or a GitHub Pages user site
 - `addons/rsludo_ads/android/`: a small Java Godot plugin around the AdMob SDK
   (24.9.0) and Google's consent SDK (UMP 4.0.0).
 - `tools/build_ads_plugin.sh` builds it; `tools/prepare_android_build.sh` installs
-  Godot's Gradle template and raises its compile SDK to 35, which AdMob needs.
+  Godot's Gradle template and raises its compile SDK to 36 (AdMob needs at least 35).
 - `addons/rsludo_ads/ads_export_plugin.gd` adds the plugin, the SDKs and the app ID
   to the app's manifest. The workflows turn it on with `tools/enable_android_plugins.sh`.
 - `scripts/net/ads.gd` (autoload `Ads`) runs everything in the game, and does nothing

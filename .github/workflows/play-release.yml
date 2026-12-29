@@ -195,6 +195,10 @@ jobs:
           echo "Invite link intent filter found in $found"
           grep -n -B4 -A1 'android:scheme="rsludo"' "$found"
 
+      - name: Check the app is ready for Google Play's Android version
+        if: steps.secrets.outputs.has_key == 'true'
+        run: tools/check_android_target.sh 36 build/RSLudo-release.aab
+
       - name: Check the app includes AdMob
         if: steps.secrets.outputs.has_key == 'true'
         run: tools/check_ads_manifest.sh any
