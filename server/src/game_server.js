@@ -14,6 +14,7 @@ const snakes = require("./snakes");
 const coins = require("./coins");
 const { createLeague } = require("./league");
 const { createLiveSettings } = require("./live_settings");
+const { createPush } = require("./push");
 
 const PROTOCOL_VERSION = 2;
 const OPEN = 1;
@@ -26,7 +27,7 @@ const RATE_WINDOWS = {
   PING: [20, 60_000], EMAIL_CONTINUE: [30, 10 * 60_000],
   CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
   INVITE_PLAYER: [10, 60_000], VOICE_DATA: [400, 10_000], CLOUD_SAVE: [30, 60_000], CLOUD_LOAD: [20, 60_000], TOURNAMENT_REGISTER: [10, 60_000], ONLINE_PLAYERS: [30, 60_000], SPECTATE: [30, 60_000], TOURNAMENT_READY: [20, 60_000], CUP_MESSAGE_SEND: [12, 60_000],
-  FRIENDS: [60, 60_000], FRIEND_REQUEST: [30, 10 * 60_000], BLOCK_PLAYER: [30, 10 * 60_000], REPORT_PLAYER: [10, 10 * 60_000],
+  PUSH_ON: [20, 10 * 60_000], PUSH_OFF: [20, 10 * 60_000], FRIENDS: [60, 60_000], FRIEND_REQUEST: [30, 10 * 60_000], BLOCK_PLAYER: [30, 10 * 60_000], REPORT_PLAYER: [10, 10 * 60_000],
   DEFAULT: [40, 10_000],
 };
 const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN", "EMAIL_CONTINUE"]);
@@ -55,6 +56,9 @@ const ERROR_TEXT = {
   CHAT_TOO_FAST: "You are sending messages too fast. Wait a moment.",
   UNKNOWN_EMOTE: "That reaction is not available.",
   PLAYER_OFFLINE: "That player is no longer online.",
+  INVITED_JUST_NOW: "You invited them a moment ago. Give them time to answer.",
+  INVITE_NOT_DELIVERED: "The invite did not reach their phone. Send them your invite link instead.",
+  INVALID_PHONE: "This phone could not be set up for invites.",
   PLAYER_BUSY: "That player is already in a room.",
   ROOM_FULL: "Your room has no free seats.",
   NOT_IN_PARTY: "Team up with a friend first: create a team code or join one.",
@@ -292,6 +296,8 @@ function createGameServer(options = {}) {
     return view;
   }
 
+  /** Invites on the phones of friends whose app is closed; does nothing without options.pushSend. */
+  const push = createPush({ send: options.pushSend || null, accounts, clock, allow: consumeRateLimit });
   const league = createLeague({ store, clock, accounts, addCoinMove, sendAccount });
 
   // --- live state (survives restarts) -------------------------------------
@@ -1230,6 +1236,8 @@ function createGameServer(options = {}) {
     LOGOUT(ws, session, msg) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");
       accounts.revokeSession(msg.session_token);
+      if (session.phone) push.remove(session.phone);
+      session.phone = null;
       session.account_id = null;
       send(ws, { type: "LOGGED_OUT", player_id: session.id });
       schedulePresence();
@@ -1427,12 +1435,37 @@ function createGameServer(options = {}) {
       if (room.seats.some((m) => !m || !m.ready)) throw Error("PLAYERS_NOT_READY");
       startMatch(room);
     },
-    INVITE_PLAYER(ws, session, msg) {
+    /** The phone app may show invites while it is closed: `token` is where Firebase finds it. */
+    PUSH_ON(ws, session, msg) {
+      if (!session.account_id) throw Error("NOT_SIGNED_IN");
+      if (!push.enabled) return;
+      push.add(accounts.get(session.account_id), msg.token);
+      session.phone = String(msg.token);
+    },
+    PUSH_OFF(ws, session, msg) {
+      // Whoever has the token is that phone, signed in or not.
+      push.remove(String(msg.token || ""));
+      session.phone = null;
+    },
+    async INVITE_PLAYER(ws, session, msg) {
       const room = rooms.get(session.room_id);
       if (!room || room.status !== "LOBBY" || room.tournament_id) throw Error("ROOM_NOT_FOUND");
       if (room.seats.every(Boolean) || (room.party_lobby && occupants(room).length >= 2)) throw Error("ROOM_FULL");
-      const target = players.get(String(msg.player_id || ""));
-      if (!target || !target.connected || target.bot || target === session) throw Error("PLAYER_OFFLINE");
+      const target = players.get(String(msg.player_id || "")) || (msg.account_id ? sessionForAccount(String(msg.account_id)) : null);
+      const invite = { from_name: session.name, room_code: room.code, party: !!room.party_lobby };
+      if (!target || !target.connected) {
+        const me = accounts.get(session.account_id);
+        const friend = accounts.get(target ? target.account_id : String(msg.account_id || ""));
+        // Only friends, who both said yes to each other: blocking ends that.
+        if (!me || !friend || !(me.friends || []).includes(friend.id) || !push.reaches(friend)) throw Error("PLAYER_OFFLINE");
+        const theirRoom = target && rooms.get(target.room_id);
+        if (theirRoom && theirRoom.status === "PLAYING") throw Error("PLAYER_BUSY");
+        if (!push.mayInvite(me, friend)) throw Error("INVITED_JUST_NOW");
+        if (!(await push.invite(friend, invite))) throw Error("INVITE_NOT_DELIVERED");
+        send(ws, { type: "INVITE_SENT", player_id: target ? target.id : null, display_name: friend.display_name, on_phone: true });
+        return;
+      }
+      if (target.bot || target === session) throw Error("PLAYER_OFFLINE");
       if (friends.hasBlocked(session, target)) throw Error("UNBLOCK_FIRST");
       if (!friends.relation(session, target)) throw Error("INVITE_FRIENDS_ONLY");
       // They blocked this player: the invite goes nowhere, and the sender is not told.
@@ -1442,6 +1475,10 @@ function createGameServer(options = {}) {
       if (!canShow(target, room)) throw Error("PLAYER_NEEDS_UPDATE");
       sendTo(target, { type: "INVITE", from_player_id: session.id, from_name: session.name, room_code: room.code, player_count: room.player_count, party: !!room.party_lobby });
       send(ws, { type: "INVITE_SENT", player_id: target.id, display_name: target.name });
+      // A phone in someone's pocket can stay connected for a while: the app shows the
+      // notification only when it is not on the screen.
+      if (target.phone && target.account_id && session.account_id && friends.relation(session, target) === "friend"
+        && push.mayInvite({ id: session.account_id }, { id: target.account_id })) push.invite(accounts.get(target.account_id), invite, target.phone);
     },
     DECLINE_INVITE(ws, session, msg) {
       const inviter = players.get(String(msg.player_id || ""));
@@ -1722,7 +1759,7 @@ function createGameServer(options = {}) {
   });
   Object.assign(COMMANDS, chat.commands);
   const friends = createFriends({
-    store, clock, players, rooms, accounts, send, sendTo, sessionForAccount, playerStatus, isAdmin, accountView,
+    store, clock, players, rooms, accounts, send, sendTo, sessionForAccount, playerStatus, isAdmin, accountView, reachable: push.reaches,
     schedulePresence, persistLive, roomChanged: sendRoom, history: () => history, chatHistory: (roomId) => chat._history.get(roomId),
   });
   Object.assign(COMMANDS, friends.commands);
@@ -2045,6 +2082,7 @@ function createGameServer(options = {}) {
       active_matches: [...rooms.values()].filter((r) => r.status === "PLAYING").length,
       connected_players: [...players.values()].filter((p) => p.connected && !p.bot).length,
       open_tournaments: [...tournaments.values()].filter((t) => t.status === "REGISTRATION" || t.status === "IN_PROGRESS").length,
+      phone_invites: push.enabled,
       live_cup_matches: [...rooms.values()].filter((r) => r.status === "PLAYING" && r.tournament_id).length,
     };
   }

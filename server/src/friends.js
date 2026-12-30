@@ -25,7 +25,7 @@ const ACTIONS = { dismiss: {}, mute_1: { days: 1 }, mute_7: { days: 7 }, mute_30
 
 /**
  * `hooks`: { store, clock, players, rooms, accounts, history(), chatHistory(roomId), send, sendTo,
- *   sessionForAccount, playerStatus, isAdmin, schedulePresence, persistLive, roomChanged(room) }.
+ *   sessionForAccount, playerStatus, isAdmin, schedulePresence, persistLive, roomChanged(room), reachable(account) }.
  */
 function createFriends(hooks) {
   const { store, clock, players, rooms, accounts, send, sendTo, sessionForAccount, isAdmin } = hooks;
@@ -150,7 +150,7 @@ function createFriends(hooks) {
       const row = person(accountId);
       if (!row) return null;
       const p = online.get(accountId);
-      return { ...row, player_id: p ? p.id : null, status: p ? hooks.playerStatus(p) : "offline", wins: ((accounts.get(accountId).stats || {}).wins) || 0 };
+      return { ...row, player_id: p ? p.id : null, status: p ? hooks.playerStatus(p) : "offline", on_phone: !p && hooks.reachable(accounts.get(accountId)), wins: ((accounts.get(accountId).stats || {}).wins) || 0 };
     }).filter(Boolean);
     out.requests = listOf(me, "friend_requests").map(person).filter(Boolean);
     for (const accountId of listOf(me, "blocked")) {

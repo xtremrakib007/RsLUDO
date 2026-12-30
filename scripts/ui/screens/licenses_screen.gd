@@ -60,7 +60,7 @@ static func texts(heading: String) -> PackedStringArray:
 		PARTS:
 			return _engine_parts()
 		ANDROID:
-			return ["The Android app includes AndroidX and Kotlin libraries, copyright The Android Open Source Project and JetBrains s.r.o. and Kotlin contributors, under the Apache License 2.0, and Google's ads and consent libraries under Google's own terms.", str(Engine.get_license_info().get("Apache-2.0", ""))]
+			return ["The Android app includes AndroidX and Kotlin libraries, copyright The Android Open Source Project and JetBrains s.r.o. and Kotlin contributors, under the Apache License 2.0, and Firebase Cloud Messaging, copyright Google LLC, under the same license, and Google's ads and consent libraries under Google's own terms.", str(Engine.get_license_info().get("Apache-2.0", ""))]
 	for font: Array in FONTS:
 		if font[0] == heading:
 			return [FileAccess.get_file_as_string(font[1]).strip_edges()]

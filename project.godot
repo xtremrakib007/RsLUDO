@@ -33,6 +33,7 @@ LiveSettings="*res://scripts/autoload/live_settings.gd"
 InviteLinks="*res://scripts/autoload/invite_links.gd"
 Ads="*res://scripts/net/ads.gd"
 Reminders="*res://scripts/net/reminders.gd"
+InviteAlerts="*res://scripts/net/invite_alerts.gd"
 
 [display]
 

@@ -39,8 +39,8 @@ func build() -> void:
 	effects_box.add_child(effects)
 	effects_box.add_child(UIKit.label("Moving lights, shining buttons and more sparkles and confetti. Phones start with this off for the smoothest play.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	content.add_child(_setting_card(effects_box))
-	if Reminders.available():
-		_add_reminders_section()
+	if Reminders.available() or InviteAlerts.available():
+		_add_notifications_section()
 	if Ads.available():
 		_add_ads_section()
 	if AppUpdates.supported():
@@ -72,34 +72,43 @@ func _add_language_section() -> void:
 			if code != Language.current:
 				Language.choose(code)
 				Reminders.refresh()
+				InviteAlerts.refresh()
 				SceneRouter.goto("settings"))
 		row.add_child(button)
 	content.add_child(row)
 
 
-## Android app only: one switch for the daily-bonus reminders.
-func _add_reminders_section() -> void:
-	content.add_child(UIKit.section_label("REMINDERS"))
+## Android app only: a switch for the daily-bonus reminders and one for friends' invites.
+func _add_notifications_section() -> void:
+	content.add_child(UIKit.section_label("NOTIFICATIONS"))
 	var box := VBoxContainer.new()
+	if Reminders.available():
+		_add_switch(box, "Reminders", "Daily bonus reminders", "One a day at most, in the evening, when your bonus is waiting.", Reminders)
+	if InviteAlerts.available():
+		_add_switch(box, "InviteAlerts", "Friends' invites", "Friends can invite you when RS Ludo is closed. You need to be signed in.", InviteAlerts)
+	content.add_child(_setting_card(box))
+
+
+## `what` is Reminders or InviteAlerts: active(), turn_on(), turn_off() and a `changed` signal.
+func _add_switch(box: VBoxContainer, id: String, text: String, note: String, what: Node) -> void:
 	var toggle := CheckBox.new()
-	toggle.name = "Reminders"
-	toggle.text = "Daily bonus reminders"
-	toggle.button_pressed = Reminders.active()
+	toggle.name = id
+	toggle.text = text
+	toggle.button_pressed = what.active()
 	toggle.add_theme_font_size_override("font_size", 22)
 	toggle.toggled.connect(func(on: bool) -> void:
 		if on:
-			Reminders.turn_on()
+			what.turn_on()
 		else:
-			Reminders.turn_off())
-	Reminders.changed.connect(func() -> void:
+			what.turn_off())
+	what.changed.connect(func() -> void:
 		if not is_instance_valid(toggle):
 			return
-		if toggle.button_pressed and not Reminders.active():
+		if toggle.button_pressed and not what.active():
 			show_toast("Allow notifications for RS Ludo in your phone's settings.")
-		toggle.set_pressed_no_signal(Reminders.active()))
+		toggle.set_pressed_no_signal(what.active()))
 	box.add_child(toggle)
-	box.add_child(UIKit.label("One a day at most, in the evening, when your bonus is waiting.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
-	content.add_child(_setting_card(box))
+	box.add_child(UIKit.label(note, 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 
 
 ## Ad privacy choices: Google's consent form, where the law asks for it (e.g. EEA, UK).

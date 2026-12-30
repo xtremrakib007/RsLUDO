@@ -851,7 +851,6 @@
 	"Moving lights, shining buttons and more sparkles and confetti. Phones start with this off for the smoothest play.": "চলন্ত আলো, চকচকে বোতাম, বেশি ঝিলিক ও কনফেটি। খেলা মসৃণ রাখতে ফোনে শুরুতে এটি বন্ধ থাকে।",
 	"RsLUDO automatically scales its interface to your screen. Use your device's system display settings to change overall brightness.": "RS Ludo আপনার স্ক্রিনের মাপে নিজেই মানিয়ে নেয়। আলো কমাতে-বাড়াতে ফোনের সেটিংস ব্যবহার করুন।",
 	"RESET AUDIO SETTINGS": "শব্দের সেটিংস রিসেট",
-	"REMINDERS": "রিমাইন্ডার",
 	"Daily bonus reminders": "দৈনিক বোনাসের রিমাইন্ডার",
 	"Allow notifications for RS Ludo in your phone's settings.": "ফোনের সেটিংসে RS Ludo-র নোটিফিকেশন চালু করুন।",
 	"One a day at most, in the evening, when your bonus is waiting.": "দিনে একটির বেশি নয়, সন্ধ্যায়, যখন বোনাস নেওয়া বাকি থাকে।",
@@ -1013,5 +1012,17 @@
 	"LICENSES": "লাইসেন্স",
 	"RS Ludo is made with these free tools and fonts. Tap one to read its license.": "RS Ludo এই ফ্রি টুল ও ফন্ট দিয়ে তৈরি। লাইসেন্স পড়তে যেকোনোটিতে চাপুন।",
 	"Parts of Godot Engine": "Godot Engine-এর অংশ",
-	"Android libraries": "Android লাইব্রেরি"
+	"Android libraries": "Android লাইব্রেরি",
+	"NOTIFICATIONS": "নোটিফিকেশন",
+	"Friends' invites": "বন্ধুদের ডাক",
+	"Friends can invite you when RS Ludo is closed. You need to be signed in.": "RS Ludo বন্ধ থাকলেও বন্ধুরা আপনাকে ডাকতে পারবে। এর জন্য সাইন ইন থাকতে হবে।",
+	"Get your friends' invites on your phone, also when RS Ludo is closed? You can turn this off in Settings.": "RS Ludo বন্ধ থাকলেও ফোনে বন্ধুদের ডাক পেতে চান? সেটিংসে গিয়ে এটি বন্ধ করা যাবে।",
+	"GET INVITES": "ডাক পেতে চাই",
+	"Your invite is on %s's phone.": "{1}-এর ফোনে আপনার ডাক পৌঁছেছে।",
+	"%s invited you": "{1} আপনাকে ডেকেছে",
+	"Tap to play Ludo together.": "একসাথে লুডু খেলতে চাপুন।",
+	"Tap to team up in RS Ludo.": "RS Ludo-তে টিম বানাতে চাপুন।",
+	"You invited them a moment ago. Give them time to answer.": "একটু আগেই ডেকেছেন। উত্তর দেওয়ার সময় দিন।",
+	"The invite did not reach their phone. Send them your invite link instead.": "ডাকটি তার ফোনে পৌঁছায়নি। আমন্ত্রণের লিংক পাঠিয়ে দিন।",
+	"This phone could not be set up for invites.": "এই ফোনে বন্ধুদের ডাক চালু করা যায়নি।"
 }

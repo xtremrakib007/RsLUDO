@@ -10,6 +10,7 @@ import { DurableObject } from "cloudflare:workers";
 import { createGameServer } from "../src/game_server.js";
 import { parseEntries } from "../src/coins.js";
 import { createFirebaseAuth } from "../src/firebase.js";
+import { createFcmSender, readServiceAccount } from "../src/push.js";
 import { createRoutes } from "../src/http_routes.js";
 import signInTemplate from "../src/pages/sign_in.html";
 import firebaseWebConfig from "../firebase-web-config.json";
@@ -55,6 +56,8 @@ export class GameHub extends DurableObject {
       adminEmails: String(env.RSLUDO_ADMIN_EMAILS || "").split(",").map((e) => e.trim()).filter(Boolean),
       adminAccounts: String(env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
       passwordHash: "pbkdf2",
+      // Invites on friends' phones: the secret FIREBASE_SERVICE_ACCOUNT (docs/PUSH_SETUP.md).
+      pushSend: createFcmSender({ serviceAccount: readServiceAccount(env.FIREBASE_SERVICE_ACCOUNT) }),
       historyLimit: 5000,
       social: publicUrl ? createFirebaseAuth({
         webConfig,

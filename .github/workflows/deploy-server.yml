@@ -8,6 +8,9 @@ name: Deploy online server
 # CLOUDFLARE_ACCOUNT_ID is only needed when that token can reach more than one
 # Cloudflare account. Without the token this workflow skips the deploy and says so.
 #
+# The repository secret FIREBASE_SERVICE_ACCOUNT lets the server show friends' invites on
+# phones (docs/PUSH_SETUP.md). Without it that part stays off.
+#
 # The repository variable RSLUDO_ADMIN_EMAILS (Settings > Secrets and variables >
 # Actions > Variables) names who may set up cups in the app: the Google sign-in email
 # of each admin, comma-separated. Without it nobody sees the Admin screen.
@@ -70,9 +73,22 @@ jobs:
       - name: Deploy
         if: steps.token.outputs.ready == 'true'
         working-directory: server/cloudflare
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
-          npx wrangler deploy --var "RSLUDO_BUILD:${GITHUB_SHA::7}" --var "RSLUDO_ADMIN_EMAILS:${RSLUDO_ADMIN_EMAILS:-}"
+          secrets=()
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            want=$(jq -r .projectId ../firebase-web-config.json)
+            got=$(jq -r 'select(.private_key and .client_email) | .project_id' <<< "$FIREBASE_SERVICE_ACCOUNT" 2>/dev/null || true)
+            [ "$got" = "$want" ] || { echo "::error::FIREBASE_SERVICE_ACCOUNT must be the whole JSON key file of a service account in the project $want. See docs/PUSH_SETUP.md."; exit 1; }
+            trap 'rm -f "$RUNNER_TEMP/secrets.json"' EXIT
+            (umask 077; jq -n '{FIREBASE_SERVICE_ACCOUNT: env.FIREBASE_SERVICE_ACCOUNT}' > "$RUNNER_TEMP/secrets.json")
+            secrets=(--secrets-file "$RUNNER_TEMP/secrets.json")
+          else
+            echo "::notice title=Invites on phones are off::Add the FIREBASE_SERVICE_ACCOUNT repository secret. See docs/PUSH_SETUP.md."
+          fi
+          npx wrangler deploy "${secrets[@]}" --var "RSLUDO_BUILD:${GITHUB_SHA::7}" --var "RSLUDO_ADMIN_EMAILS:${RSLUDO_ADMIN_EMAILS:-}"
       - name: Check the live server runs this commit
         if: steps.token.outputs.ready == 'true'
         run: |

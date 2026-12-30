@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Firebase app of this build, written by tools/set_firebase_android.py from
+     google-services.json. These values are public: every installed app carries them.
+     Empty: friends' invites on the phone stay off. -->
+<resources>
+    <string name="google_app_id" translatable="false"></string>
+    <string name="google_api_key" translatable="false"></string>
+    <string name="gcm_defaultSenderId" translatable="false"></string>
+    <string name="project_id" translatable="false"></string>
+</resources>

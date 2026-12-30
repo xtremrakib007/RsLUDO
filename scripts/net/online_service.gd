@@ -92,7 +92,7 @@ var friends: Dictionary = {}
 ## Players muted in a match, by player id, for as long as the app runs.
 var muted_players: Dictionary = {}
 ## A friend to invite as soon as the room made for the two of you is ready.
-var _invite_when_ready := ""
+var _invite_when_ready: Dictionary = {}
 ## Tournament of the match being played (empty for casual matches).
 var match_tournament_id := ""
 ## True while this app watches a cup match live (it has no seat; room_snapshot is that match).
@@ -243,6 +243,8 @@ func _handle(message: Dictionary) -> void:
 		room_snapshot = message.room
 		if room_snapshot.get("rejoin_grace_ms") != null:
 			rejoin_grace_ms = int(room_snapshot.rejoin_grace_ms)
+		if not pending_invite.is_empty() and str(pending_invite.get("room_code", "")) == str(room_snapshot.get("code", "-")):
+			pending_invite = {}
 	match kind:
 		"WELCOME":
 			player_id = str(message.get("player_id", ""))
@@ -296,7 +298,7 @@ func _handle(message: Dictionary) -> void:
 			if is_social_sign_in_pending() and (reason.begins_with("SOCIAL") or str(message.get("request", "")).begins_with("SOCIAL")):
 				_finish_social("failed")
 			if str(message.get("request", "")) == "CREATE_ROOM":
-				_invite_when_ready = ""
+				_invite_when_ready = {}
 		"FRIENDS":
 			friends = message
 			friends_changed.emit()
@@ -327,7 +329,9 @@ func _handle(message: Dictionary) -> void:
 			mode_counts = message.get("modes", {}) if message.get("modes") is Dictionary else {}
 			presence_changed.emit(online_count, online_players)
 		"INVITE":
-			pending_invite = message
+			# Already there, through the notification or a link.
+			if str(message.get("room_code", "")) != str(room_snapshot.get("code", "-")):
+				pending_invite = message
 		"SESSION_REPLACED":
 			_want_connection = false
 			_close_detail = "You are now playing on another device."
@@ -339,8 +343,8 @@ func _handle(message: Dictionary) -> void:
 			_set_in_room(str(room_snapshot.get("status", "")) in ["LOBBY", "PLAYING"])
 		"ROOM_CREATED", "ROOM_SNAPSHOT", "PARTY_UPDATE":
 			if kind == "ROOM_CREATED" and not _invite_when_ready.is_empty():
-				invite_player(_invite_when_ready)
-				_invite_when_ready = ""
+				_send(_about("INVITE_PLAYER", _invite_when_ready))
+				_invite_when_ready = {}
 			_set_in_room(str(room_snapshot.get("status", "")) in ["LOBBY", "PLAYING"])
 		"MATCH_COMPLETED":
 			active_match = false
@@ -671,13 +675,13 @@ func friend_requests_waiting() -> int:
 
 ## One-tap invite: to the room you wait in, or to a new 2-player room. False when you
 ## are searching or in a match.
-func invite_friend(target_id: String) -> bool:
+func invite_friend(player: Dictionary) -> bool:
 	if room_snapshot.is_empty() or str(room_snapshot.get("status", "")) == "COMPLETED":
-		_invite_when_ready = target_id
+		_invite_when_ready = player
 		create_room(2)
 		return true
 	if str(room_snapshot.get("status", "")) == "LOBBY" and not bool(room_snapshot.get("quick", false)) and room_snapshot.get("tournament_id") == null:
-		invite_player(target_id)
+		_send(_about("INVITE_PLAYER", player))
 		return true
 	return false
 

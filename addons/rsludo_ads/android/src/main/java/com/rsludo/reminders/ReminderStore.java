@@ -53,7 +53,7 @@ final class ReminderStore {
 			alarms.cancel(alarmIntent(context, Integer.parseInt(key)));
 		}
 		prefs(context).edit().clear().apply();
-		((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancelAll();
+		((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(ReminderReceiver.NOTIFICATION);
 	}
 
 	/** After a phone restart. Reminders whose time passed meanwhile are dropped. */
