@@ -755,7 +755,7 @@ func _render_players(players: Array) -> void:
 		var invite := UIKit.button("INVITE", UIKit.ButtonKind.SECONDARY, 44)
 		invite.custom_minimum_size.x = 104
 		invite.disabled = not can_invite or status != "online"
-		invite.pressed.connect(OnlineService.invite_friend.bind(str(p.get("player_id", ""))))
+		invite.pressed.connect(OnlineService.invite_friend.bind({"player_id": p.get("player_id")}))
 		row.add_child(invite)
 		var more := UIKit.button("MORE", UIKit.ButtonKind.GHOST, 44)
 		more.custom_minimum_size.x = 80
@@ -786,10 +786,11 @@ func _on_message(message: Dictionary) -> void:
 		"INVITE":
 			_show_invite()
 		"INVITE_SENT":
-			show_toast("Invite sent to %s." % str(message.get("display_name", "player")))
+			show_toast(("Your invite is on %s's phone." if bool(message.get("on_phone", false)) else "Invite sent to %s.") % str(message.get("display_name", "player")))
 		"INVITE_DECLINED":
 			show_toast("%s can't play right now." % str(message.get("display_name", "The player")))
 		"ROOM_CREATED", "ROOM_SNAPSHOT", "MATCHMAKING_STATUS", "RESYNC", "PARTY_UPDATE":
+			_show_invite()
 			var room: Dictionary = message.get("room", {})
 			if not room.is_empty() and room.get("tournament_id") == null:
 				_show_room(room)

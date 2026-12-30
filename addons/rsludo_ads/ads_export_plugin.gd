@@ -10,6 +10,7 @@ const AAR := "rsludo_ads/bin/rsludo-ads-%s.aar"
 const DEPENDENCIES := [
 	"com.google.android.gms:play-services-ads:24.9.0",
 	"com.google.android.ump:user-messaging-platform:4.0.0",
+	"com.google.firebase:firebase-messaging:24.1.2",
 ]
 const TEST_APP_ID := "ca-app-pub-3940256099942544~3347511713"
 

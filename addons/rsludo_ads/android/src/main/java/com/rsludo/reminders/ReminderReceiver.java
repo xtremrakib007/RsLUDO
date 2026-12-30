@@ -14,6 +14,8 @@ import org.json.JSONObject;
 /** Shows a reminder when its time comes, and sets the alarms again after a restart. */
 public class ReminderReceiver extends BroadcastReceiver {
 	static final String SHOW = "com.rsludo.reminders.SHOW";
+	/** Its own number, so that a friend's invite (com.rsludo.push) stays when reminders go. */
+	static final int NOTIFICATION = 1;
 	private static final String CHANNEL = "reminders";
 
 	@Override
@@ -52,6 +54,6 @@ public class ReminderReceiver extends BroadcastReceiver {
 			builder.setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
 		}
 		// One reminder at a time: a newer one takes the place of the last.
-		manager.notify(1, builder.build());
+		manager.notify(NOTIFICATION, builder.build());
 	}
 }

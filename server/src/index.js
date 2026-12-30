@@ -8,6 +8,7 @@ const { createGameServer, safeDisplayName } = require("./game_server");
 const { JsonStore } = require("./store");
 const fs = require("node:fs");
 const { createFirebaseAuth } = require("./firebase");
+const { createFcmSender, readServiceAccount } = require("./push");
 const { makeRateLimiter } = require("./game_server");
 const { createRoutes } = require("./http_routes");
 
@@ -64,6 +65,8 @@ function boot() {
     adminAccounts: String(process.env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
     // Only for local end-to-end tests, where every test player shares one address.
     rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
+    // Invites on friends' phones (docs/PUSH_SETUP.md).
+    pushSend: createFcmSender({ serviceAccount: readServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT) }),
     social: createFirebaseAuth({
       webConfig: loadFirebaseConfig(),
       providers: String(process.env.RSLUDO_SIGN_IN_PROVIDERS || "google").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean),

@@ -39,6 +39,7 @@
 <li>Your player name, online results, coins, cup entries and points.</li>
 <li>Your friends, the friend requests waiting for you, and the players you blocked.</li>
 <li>A copy of your saved game, results and coins, so you can continue on another device.</li>
+<li>If you turn on friends' invites in the Android app: an ID that Google Firebase gives the app on your phone, so that an invite can reach it. We remove it when you turn invites off, sign out or delete your account, and stop using it after 60 days without opening the game.</li>
 </ul>
 <h3>Chat and voice</h3>
 <ul>
@@ -60,7 +61,7 @@
 <h2>Who receives data</h2>
 <ul>
 <li><strong>Cloudflare</strong> runs our game server and stores its data.</li>
-<li><strong>Google Firebase</strong> handles Google sign-in and keeps a sign-in record (name, email, profile picture link and ID).</li>
+<li><strong>Google Firebase</strong> handles Google sign-in and keeps a sign-in record (name, email, profile picture link and ID). If you turn on friends' invites, Firebase Cloud Messaging brings them to your phone: it gets the ID of the app on your phone, your friend's player name and the room code.</li>
 <li><strong>Google AdMob</strong> shows ads in the Android app.</li>
 <li><strong>GitHub</strong> hosts the web game and these pages.</li>
 </ul>
