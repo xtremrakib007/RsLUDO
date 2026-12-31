@@ -1,0 +1,89 @@
+# Online play: speed, reliability and scale
+
+What the PRD "Complete Online Multiplayer Responsiveness, Reliability & Scalability" v2.0 asks for, what the code did when it was checked (31 December 2026), what has changed, and what is next.
+
+**No number of concurrent players has been proven yet.** The measurements below are of the code on one test machine. They show where it gets slow; they are not a capacity.
+
+## Why the dice felt slow
+
+| Part | Finding |
+| --- | --- |
+| App | **The cause.** The dice did not move, and made no sound, until the server's answer came back. |
+| Network | The whole round trip was visible. With 800 ms added, the dice moved 814 ms after the tap. |
+| Server | Handling a roll takes about 0.1 ms, also with 5,000 players in memory. |
+| Queue | Everything shares one queue. Once a second it also saves all matches, which holds up rolls (see below). |
+
+Measured with the real game screen and a real local server, 400 ms added each way: tap to moving dice was 814 to 815 ms before and 6 to 7 ms now. The drawing time of a phone comes on top; this has not been measured on a real phone.
+
+## What changed (PRD phase 1: PR-A and PR-B)
+
+```
+tap ──> waiting ──> answered: lands on the server's number
+          │
+          ├─ refused ............ dice put down, short message; if the timer was faster, catch up
+          ├─ 1.5 s .............. "Slow connection. Waiting for the server..."
+          ├─ 3 s and 6 s ........ the same action again (same action_id)
+          ├─ 9 s ................ ask for the match's state, then a new tap is possible
+          └─ connection lost .... dice put down; once back, the same action again,
+                                  but only if the match still waits for that step
+no connection at the tap ──> "Your tap was not sent"; nothing is sent later
+```
+
+- The dice tumbles from the tap and never shows a number of its own. The same tumble goes on into the landing.
+- One roll or move at a time. More taps send nothing.
+- The server used to answer a repeated roll with "not your turn" if that roll had ended the turn. It now gives the first answer again.
+- After a server restart the match may go on from a save up to a second old. The app used to ignore the steps it thought it had already seen; it now follows the server.
+- Old apps work with the new server, and new apps with the old one.
+
+**Rollback:** switch off "Dice rolls at once when tapped" in the admin's live settings. The dice then moves when the answer comes, as before. The retries stay on.
+
+## PRD requirements
+
+| | Requirement | State |
+| --- | --- | --- |
+| FR-001 to 008 | Instant feedback, server's dice, one roll, ids, matching answers, send failure, timeout | Done |
+| FR-009, 010 | Turn and move checks on the server | Already there |
+| FR-011, 012 | Order and recovery | Done: every event has a sequence and the full match state, so a missed one heals with the next. After reconnecting the server sends the state by itself |
+| FR-013 | A separate place for each match | **Not done** (phase 3) |
+| FR-014 | Room lifecycle | Already there |
+| FR-015 | Matchmaking and presence apart from matches | **Not done** (phase 4) |
+| FR-016, 017 | Presence expiry, safe rejoin | Already there (keep-alives, secret tokens stored as hashes) |
+| FR-018 | Rate limits | Per address, player and message type. Per room: not yet |
+| FR-019 | Cups do not hold up matches | **Not done**: same queue |
+| FR-020 | Metrics | Started: roll times, retries and late actions in `/health`. No alerts or dashboard yet |
+| FR-021 | Shutdown | Matches are saved every second, so a restart can lose up to a second. No draining |
+| FR-022 | Android and web alike | Same code; not yet checked on a real phone |
+
+## What stops growth
+
+All players, matches, voice, cups and accounts go through one Cloudflare Durable Object, `GameHub` "main", which does one thing at a time. Cloudflare documents a [soft limit of 1,000 requests per second per object](https://developers.cloudflare.com/durable-objects/platform/limits/), and says the real rate depends on the work done.
+
+`node server/tools/load.js 100 1000 2000 5000`, all players in matches of four, one core, no network:
+
+| Players | Roll or move, p95 | Every second (timers and saving) | Saved each second | One presence update |
+| --- | --- | --- | --- | --- |
+| 100 | 0.05 ms | 0.3 ms | 0.05 MB | 0.6 ms |
+| 1,000 | 0.06 ms | 3 ms | 0.5 MB | 3 ms |
+| 2,000 | 0.07 ms | 5 ms | 1 MB | 4 ms |
+| 5,000 | 0.12 ms | 17 ms | 2.5 MB | 10 ms |
+
+Every roll or move also sends about 7 KB in total to the four players, most of it the full room.
+
+1. **Voice comes first.** An open microphone sends a piece every 80 ms, 12.5 a second. If each counts towards the soft limit, about 80 people talking at once reach it, long before the dice do.
+2. **Saving.** All matches are written again as one document every second, even if only one changed. Accounts and history are also saved as whole documents.
+3. **Presence** is worked out for everyone at each update.
+4. **One queue.** A slow moment anywhere is felt in every match.
+
+## Decision proposed for phases 3 and 4
+
+- **One Durable Object per match**, named by its match id, with its own timer and its own small save. It holds the game rules, chat and voice of that match only.
+- **The hub keeps** accounts, sign-in, friends, matchmaking, presence and cups. It gives each player a short-lived, signed ticket for one seat in one match, and gets the result once at the end, under the match id so it can never be counted twice.
+- **The app** opens a second connection to its match with that ticket. Apps without it stay on the hub, so both ways must run side by side until old apps are gone. A match never moves from one way to the other.
+- **Costs to check first:** connections that stay open keep an object running, and Cloudflare charges for that time ([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)). Its WebSocket Hibernation can lower this, but the turn timers would have to become alarms.
+
+## Next steps
+
+1. Phase 2: per-room limits, saving only what changed, a "server is restarting" message.
+2. Phase 3: the match object as a prototype on a **separate test Worker**, with made-up players. Never on the live server.
+3. Phase 4: move new matches over, a few at a time, behind a live setting.
+4. Phases 5 and 6: alerts and runbooks, then load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.

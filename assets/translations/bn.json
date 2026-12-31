@@ -1028,5 +1028,9 @@
 	"Tap to team up in RS Ludo.": "RS Ludo-তে টিম বানাতে চাপুন।",
 	"You invited them a moment ago. Give them time to answer.": "একটু আগেই ডেকেছেন। উত্তর দেওয়ার সময় দিন।",
 	"The invite did not reach their phone. Send them your invite link instead.": "ডাকটি তার ফোনে পৌঁছায়নি। আমন্ত্রণের লিংক পাঠিয়ে দিন।",
-	"This phone could not be set up for invites.": "এই ফোনে বন্ধুদের ডাক চালু করা যায়নি।"
+	"This phone could not be set up for invites.": "এই ফোনে বন্ধুদের ডাক চালু করা যায়নি।",
+	"Slow connection. Waiting for the server...": "সংযোগ ধীর। সার্ভারের অপেক্ষায়...",
+	"No connection. Your tap was not sent.": "সংযোগ নেই। আপনার ট্যাপ পাঠানো যায়নি।",
+	"Rolling...": "ছক্কা ঘুরছে...",
+	"Dice rolls at once when tapped": "ট্যাপ করলেই ছক্কা ঘুরবে"
 }

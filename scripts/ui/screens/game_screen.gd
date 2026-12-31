@@ -5,7 +5,11 @@ extends MatchScreen
 const AUTO_MOVE_DELAY := 0.3
 const TurnTimerRing := preload("res://scripts/ui/turn_timer_ring.gd")
 ## Server refusals that only mean the timer already played this step; the board resyncs quietly.
-const STALE_ACTION_ERRORS := ["NOT_YOUR_TURN", "ROLL_NOT_ALLOWED", "MOVE_NOT_ALLOWED", "ILLEGAL_MOVE"]
+const STALE_ACTION_ERRORS := ["NOT_YOUR_TURN", "ROLL_NOT_ALLOWED", "MOVE_NOT_ALLOWED", "ILLEGAL_MOVE", "STALE_ACTION"]
+## Online: from here on the timer line says that the answer to your tap is late.
+const SLOW_ANSWER_MS := 1500
+## The dice is put down again when the answer takes longer than this.
+const MAX_TUMBLE_MS := 5000
 
 var board: BoardView
 var board_holder: CenterContainer
@@ -186,7 +190,10 @@ func _roll_turn() -> void:
 	_busy = true
 	_stop_dice_pulse()
 	if _online:
-		OnlineService.roll()
+		if OnlineService.roll():
+			_tumble_until_answer()
+		else:
+			_action_not_sent()
 		return
 	AudioManager.start_dice_roll()
 	var events := local_match.roll()
@@ -216,12 +223,52 @@ func _perform_move(chosen: LudoMove) -> void:
 	_busy = true
 	_set_selectable([] as Array[Vector2i])
 	if _online:
-		OnlineService.move_pawn(chosen.pawn)
+		if not OnlineService.move_pawn(chosen.pawn):
+			_action_not_sent()
 		return
 	var events := local_match.move(chosen)
 	await _play_events(events)
 	_busy = false
 	_after_events()
+
+
+## Online: the dice tumbles from the tap on, so the wait for the server is never a dead
+## moment. It shows no result: only the server's roll makes it land (see ROLLED below).
+func _tumble_until_answer() -> void:
+	if LiveSettings.is_off("instant_dice"):
+		return
+	_hint_label.text = "Rolling..."
+	AudioManager.start_dice_roll()
+	_dice.start_rolling()
+	_dice_pulse = create_tween().set_loops()
+	_dice_pulse.tween_property(_dice, "scale", Vector2(1.2, 1.2), 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_dice_pulse.tween_property(_dice, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
+## Puts a tumbling dice down without a roll: refused, no connection, or no answer for long.
+func _put_dice_down() -> void:
+	if not _dice.is_waiting():
+		return
+	AudioManager.stop_dice_roll()
+	_stop_dice_pulse()
+	var state := local_match.state
+	_dice.stop_rolling(state.last_roll if state.phase == MatchState.Phase.AWAITING_MOVE and state.last_roll > 0 else _dice.value)
+
+
+## Nothing went out, so nothing is pretended: say so. The board is ready for another tap,
+## or carries on by itself when the connection is back.
+func _action_not_sent() -> void:
+	if OnlineService.action_pending():
+		return
+	show_toast("No connection. Your tap was not sent.")
+	_busy = false
+	if local_match.state.phase == MatchState.Phase.AWAITING_ROLL:
+		_start_dice_pulse()
+	elif not _all_same_move(local_match.legal_moves()):
+		var ids: Array[Vector2i] = []
+		for candidate in local_match.legal_moves():
+			ids.append(Vector2i(candidate.seat, candidate.pawn))
+		_set_selectable(ids)
 
 
 ## Decides what the player does next once all animations have finished.
@@ -466,7 +513,8 @@ func _on_online_message(message: Dictionary) -> void:
 			# The timer played this step a moment before the tap arrived: just catch up.
 			OnlineService.request_resync()
 			return
-		if not _draining:
+		if not _draining and not OnlineService.action_pending():
+			_put_dice_down()
 			show_toast(OnlineService.error_text(message))
 			_busy = false
 			_after_events()
@@ -492,20 +540,28 @@ func _drain_online_queue() -> void:
 		var received := int(message.get("_received_ms", -1))
 		if str(message.get("type", "")) == "RESYNC":
 			_apply_room(room, received)
+			# Also when it is behind: after a restart the server goes on from its last save.
+			_last_sequence = OnlineService.sequence_of(room)
 			_sync_board()
+			if not OnlineService.action_pending():
+				_put_dice_down()
 			continue
 		var sequence := int(message.get("sequence", -1))
 		if sequence <= _last_sequence:
 			continue
 		# The board animates from the event data, then syncs to the new snapshot.
 		_apply_room(room, received)
-		_last_sequence = sequence
+		_last_sequence = maxi(_last_sequence, sequence)
 		if message.get("auto", false):
 			_show_timeout_banner(int(message.get("auto_seat", -1)), str(message.get("auto_step", "")))
 		await _play_online_events(message.get("events", []))
 	_draining = false
+	if OnlineService.action_pending():
+		# Someone left while your roll or move is on its way: go on waiting for it.
+		return
 	_busy = false
 	if is_inside_tree():
+		_put_dice_down()
 		_after_events()
 
 
@@ -639,6 +695,8 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	if _timer_label == null:
 		return
+	if _dice.is_waiting() and (OnlineService.action_waited_ms() > MAX_TUMBLE_MS or not _connection_note.is_empty()):
+		_put_dice_down()
 	var shown := turn_ms_shown()
 	if _timer_ring != null:
 		# Hidden while the dice or pawns are still animating the last action.
@@ -649,6 +707,8 @@ func _process(delta: float) -> void:
 		line = offline_text(kept)
 	elif not _connection_note.is_empty():
 		line = _connection_note
+	elif OnlineService.action_waited_ms() > SLOW_ANSWER_MS:
+		line = "Slow connection. Waiting for the server..."
 	elif shown >= 0:
 		var seconds := int(ceil(shown / 1000.0))
 		var seat := local_match.state.current_seat()

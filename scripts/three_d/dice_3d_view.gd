@@ -5,6 +5,10 @@ extends SubViewportContainer
 ## Same small API as the old 2D DiceFace: `value`, `pip_color`, plus roll_to().
 
 const ROLL_TIME := 0.9
+## Landing a dice that has been tumbling since the tap.
+const LAND_TIME := 0.6
+## One turn of the tumble while the server's answer is on its way.
+const WAIT_SPIN_TIME := 0.3
 ## Euler rotation that brings each face to the top. Opposite faces add up to 7.
 const FACE_ROTATIONS := {
 	1: Vector3(0, 0, 0),
@@ -46,14 +50,14 @@ var body_color: Color = Color("f2f0e8"):
 		body_color = c
 		if _body_material != null:
 			_body_material.albedo_color = c
-		if _viewport != null:
+		if _viewport != null and not _waiting:
 			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 var pip_color: Color = Palette.TEXT_DARK:
 	set(c):
 		pip_color = c
 		if _pip_material != null:
 			_pip_material.albedo_color = c
-		if _viewport != null:
+		if _viewport != null and not _waiting:
 			_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 var _viewport: SubViewport
@@ -66,6 +70,7 @@ var _final_rotation: Quaternion
 var _start_rotation: Quaternion
 var _spin_axis: Vector3 = Vector3.UP
 var _spins: float = 3.0
+var _waiting := false
 var _roll_tween: Tween
 var _bounce_tween: Tween
 
@@ -81,25 +86,59 @@ func _ready() -> void:
 	value = value
 
 
-## Tumbles and bounces, then lands with `result` on top.
-func roll_to(result: int) -> void:
-	# Keep the previous face visible until the animation has actually begun.
-	# This avoids the result appearing instantly before the tumble is rendered.
+## Keeps tumbling, without landing on anything, until roll_to() or stop_rolling().
+func start_rolling() -> void:
+	_kill_tweens()
+	_waiting = true
+	_start_rotation = _cube.basis.get_rotation_quaternion()
+	_spin_axis = Vector3(randf_range(-1.0, 1.0), randf_range(0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_roll_tween = create_tween().set_loops()
+	_roll_tween.tween_method(func(angle: float) -> void: _cube.basis = Basis(_start_rotation * Quaternion(_spin_axis, angle)), TAU, 0.0, WAIT_SPIN_TIME)
+
+
+func is_waiting() -> bool:
+	return _waiting
+
+
+## Puts the dice down without a roll, with `face` on top.
+func stop_rolling(face: int) -> void:
+	if not _waiting:
+		return
+	_kill_tweens()
+	_waiting = false
+	value = face
+
+
+func _kill_tweens() -> void:
 	if _roll_tween != null and _roll_tween.is_valid():
 		_roll_tween.kill()
 	if _bounce_tween != null and _bounce_tween.is_valid():
 		_bounce_tween.kill()
+
+
+## Tumbles and bounces, then lands with `result` on top. A dice that is already
+## tumbling (start_rolling) goes on the same way and lands sooner.
+func roll_to(result: int) -> void:
+	# Keep the previous face visible until the animation has actually begun.
+	# This avoids the result appearing instantly before the tumble is rendered.
+	_kill_tweens()
+	var landing := _waiting
+	_waiting = false
 	var target_value := clampi(result, 1, 6)
 	_start_rotation = _cube.basis.get_rotation_quaternion()
 	_final_rotation = Basis.from_euler(FACE_ROTATIONS[target_value]).get_rotation_quaternion()
-	_spin_axis = Vector3(randf_range(-1.0, 1.0), randf_range(0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
-	_spins = randf_range(2.6, 3.4)
+	if landing:
+		_spins = 1.0
+	else:
+		_spin_axis = Vector3(randf_range(-1.0, 1.0), randf_range(0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
+		_spins = randf_range(2.6, 3.4)
 	_holder.position.y = 0.0
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_roll_step(0.0)
 
 	_roll_tween = create_tween()
-	_roll_tween.tween_method(_roll_step, 0.0, 1.0, ROLL_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_roll_tween.tween_method(_roll_step, 0.0, 1.0, LAND_TIME if landing else ROLL_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 	_bounce_tween = create_tween()
 	_bounce_tween.tween_property(_holder, "position:y", 0.9, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

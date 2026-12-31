@@ -11,7 +11,7 @@ const EVENT_STATS = [
   "games_team", "wins_team", "games_online", "wins_online",
 ];
 /** Features that can be switched off while a problem is fixed. */
-const FEATURES = ["voice", "chat", "coin_tables", "cups", "snakes_online", "six_players", "league"];
+const FEATURES = ["voice", "chat", "coin_tables", "cups", "snakes_online", "six_players", "league", "instant_dice"];
 const LIMITS = { title: 32, text: 140, days: 31, target: 50, coins: 5000, daily: 2000, factor: 3 };
 
 const EMPTY = { version: 0, message: null, extra_coins: null, events: {}, daily: null, mission_factor: 1, off: [], newest_build: 0 };
