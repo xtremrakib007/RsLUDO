@@ -415,7 +415,8 @@ test("restored guest sessions do not accept a wrong reconnect token", async () =
   const a = await first.client("Alice");
   await a.send({ type: "CREATE_ROOM", player_count: 2 });
   first.advance(1000);
-  const saved = JSON.stringify(store.data.live);
+  const saved = JSON.stringify([...store.loadItems("session"), ...store.loadItems("room")]);
+  assert.ok(saved.includes(a.ws.last("WELCOME").player_id), "the session is saved");
   assert.ok(!saved.includes(a.ws.last("WELCOME").reconnect_token), "raw reconnect tokens are not written to disk");
   const second = setup({ store });
   const x = await second.client("Mallory", { reconnect_token: "f".repeat(64) });

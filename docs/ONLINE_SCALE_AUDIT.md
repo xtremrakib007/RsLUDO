@@ -11,7 +11,7 @@ What the PRD "Complete Online Multiplayer Responsiveness, Reliability & Scalabil
 | App | **The cause.** The dice did not move, and made no sound, until the server's answer came back. |
 | Network | The whole round trip was visible. With 800 ms added, the dice moved 814 ms after the tap. |
 | Server | Handling a roll takes about 0.1 ms, also with 5,000 players in memory. |
-| Queue | Everything shares one queue. Once a second it also saves all matches, which holds up rolls (see below). |
+| Queue | Everything shares one queue. Once a second it also saved all matches, which held up rolls (much less since phase 2). |
 
 Measured with the real game screen and a real local server, 400 ms added each way: tap to moving dice was 814 to 815 ms before and 6 to 7 ms now. The drawing time of a phone comes on top; this has not been measured on a real phone.
 
@@ -37,21 +37,39 @@ no connection at the tap ──> "Your tap was not sent"; nothing is sent later
 
 **Rollback:** switch off "Dice rolls at once when tapped" in the admin's live settings. The dice then moves when the answer comes, as before. The retries stay on.
 
+## Phase 2: restarts and lost connections (PR-C)
+
+Cloudflare restarts a server without telling it first ([no shutdown hooks](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)), for example a few minutes after each deploy. So nothing can be announced or saved at that moment. Instead:
+
+- **Every roll and move is saved before the players see it**, one small row for that match. Before, everything was saved once a second, and a restart could take back a roll.
+- A finished match, its coins and its place in the history are saved in the same step, so it is never paid twice.
+- Rooms and sessions are separate items (`server/src/live_saver.js`). Only what changed is written; a slow round over all of them catches anything missed.
+- The app says "The server was restarted. Your match goes on."
+- Phones come back at slightly different moments, not all at once, and many phones behind one mobile network address are let in together.
+- A connection the server never greets is tried again after 25 seconds. The app used to wait forever.
+- Someone who comes back too late, or was signed out, is told so and led on. They used to be left on a dead board.
+- One room can send at most 300 messages in 10 seconds. Rolls, moves, leaving, recovery and voice (limited per player) do not count.
+- `/health` counts players who came back to their match (`rejoins`).
+
+Tested by killing the server without warning: 4 times with the live server's own code (`wrangler dev`), and it went on from exactly the step the players had seen each time; a match saved by the version before was taken over; the real app was connected again after 1.1 to 1.4 s (target 5 s), and a roll cut off by the kill was played once. These were local; a real restart also has the time Cloudflare and the phone's network take.
+
+**Rollback:** the version before keeps rooms in another place. Going back to it ends the matches being played and signs guests out of theirs; accounts, coins, friends and history are not affected. Going forward again is safe.
+
 ## PRD requirements
 
 | | Requirement | State |
 | --- | --- | --- |
 | FR-001 to 008 | Instant feedback, server's dice, one roll, ids, matching answers, send failure, timeout | Done |
 | FR-009, 010 | Turn and move checks on the server | Already there |
-| FR-011, 012 | Order and recovery | Done: every event has a sequence and the full match state, so a missed one heals with the next. After reconnecting the server sends the state by itself |
+| FR-011, 012 | Order and recovery | Done: every event has a sequence and the full match state, so a missed one heals with the next. After reconnecting the server sends the state by itself, also after a restart |
 | FR-013 | A separate place for each match | **Not done** (phase 3) |
 | FR-014 | Room lifecycle | Already there |
 | FR-015 | Matchmaking and presence apart from matches | **Not done** (phase 4) |
 | FR-016, 017 | Presence expiry, safe rejoin | Already there (keep-alives, secret tokens stored as hashes) |
-| FR-018 | Rate limits | Per address, player and message type. Per room: not yet |
+| FR-018 | Rate limits | Done: per address, player, message type and room |
 | FR-019 | Cups do not hold up matches | **Not done**: same queue |
-| FR-020 | Metrics | Started: roll times, retries and late actions in `/health`. No alerts or dashboard yet |
-| FR-021 | Shutdown | Matches are saved every second, so a restart can lose up to a second. No draining |
+| FR-020 | Metrics | Started: roll times, retries, late actions and rejoins in `/health`. No alerts or dashboard yet |
+| FR-021 | Shutdown | Done, by saving each step before it is shown. Cloudflare gives no warning, so there is no draining |
 | FR-022 | Android and web alike | Same code; not yet checked on a real phone |
 
 ## What stops growth
@@ -62,15 +80,17 @@ All players, matches, voice, cups and accounts go through one Cloudflare Durable
 
 | Players | Roll or move, p95 | Every second (timers and saving) | Saved each second | One presence update |
 | --- | --- | --- | --- | --- |
-| 100 | 0.05 ms | 0.3 ms | 0.05 MB | 0.6 ms |
-| 1,000 | 0.06 ms | 3 ms | 0.5 MB | 3 ms |
-| 2,000 | 0.07 ms | 5 ms | 1 MB | 4 ms |
-| 5,000 | 0.12 ms | 17 ms | 2.5 MB | 10 ms |
+| 100 | 0.05 → 0.13 ms | 0.3 → 0.5 ms | 0.05 → 0.01 MB | 1 ms |
+| 1,000 | 0.06 → 0.09 ms | 3 → 2 ms | 0.5 → 0.1 MB | 3 ms |
+| 2,000 | 0.07 → 0.12 ms | 5 → 5 ms | 1 → 0.2 MB | 5 ms |
+| 5,000 | 0.12 → 0.19 ms | 17 → 7 ms | 2.5 → 0.6 MB | 14 ms |
+
+Before → after phase 2. A roll now includes preparing its own save, which is why it takes a little longer; the time to write it is not in these numbers.
 
 Every roll or move also sends about 7 KB in total to the four players, most of it the full room.
 
 1. **Voice comes first.** An open microphone sends a piece every 80 ms, 12.5 a second. If each counts towards the soft limit, about 80 people talking at once reach it, long before the dice do.
-2. **Saving.** All matches are written again as one document every second, even if only one changed. Accounts and history are also saved as whole documents.
+2. **Saving.** Matches are saved one by one since phase 2. Accounts, cups and history are still saved as whole documents: the end of each match writes all accounts and the whole history again.
 3. **Presence** is worked out for everyone at each update.
 4. **One queue.** A slow moment anywhere is felt in every match.
 
@@ -83,7 +103,7 @@ Every roll or move also sends about 7 KB in total to the four players, most of i
 
 ## Next steps
 
-1. Phase 2: per-room limits, saving only what changed, a "server is restarting" message.
+1. Phase 4 (part): save accounts and history one by one too, with a backup first.
 2. Phase 3: the match object as a prototype on a **separate test Worker**, with made-up players. Never on the live server.
 3. Phase 4: move new matches over, a few at a time, behind a live setting.
 4. Phases 5 and 6: alerts and runbooks, then load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.

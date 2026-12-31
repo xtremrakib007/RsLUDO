@@ -8,7 +8,7 @@ const LIMITS_MS = [50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000
 const HOUR = 3_600_000;
 
 function createLatency({ clock }) {
-  const fresh = (hour) => ({ hour, counts: LIMITS_MS.map(() => 0), total: 0, retries: 0, stale: 0 });
+  const fresh = (hour) => ({ hour, counts: LIMITS_MS.map(() => 0), total: 0, retries: 0, stale: 0, rejoins: 0 });
   let now = fresh(Math.floor(clock() / HOUR));
   let before = null;
   function current() {
@@ -23,7 +23,8 @@ function createLatency({ clock }) {
     hour.counts[LIMITS_MS.findIndex((limit) => ms <= limit)]++;
     hour.total++;
   }
-  /** "retries": answered again for the same action. "stale": came too late to count. */
+  /** "retries": answered again for the same action. "stale": came too late to count.
+   *  "rejoins": players back in their match after losing the connection. */
   function count(what) { current()[what]++; }
   /** Percentiles as "at most this many ms" (the end of the step they fall in). */
   function summary(hour) {
@@ -33,7 +34,7 @@ function createLatency({ clock }) {
       for (let i = 0; i < LIMITS_MS.length; i++) { seen += hour.counts[i]; if (hour.total && seen >= hour.total * q) return LIMITS_MS[i]; }
       return null;
     };
-    return { rolls: hour.total, p50_ms: at(0.5), p95_ms: at(0.95), p99_ms: at(0.99), retries: hour.retries, stale: hour.stale };
+    return { rolls: hour.total, p50_ms: at(0.5), p95_ms: at(0.95), p99_ms: at(0.99), retries: hour.retries, stale: hour.stale, rejoins: hour.rejoins };
   }
   return { add, count, view: () => { const hour = current(); return { this_hour: summary(hour), last_hour: summary(before) }; } };
 }

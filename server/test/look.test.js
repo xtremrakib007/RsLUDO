@@ -67,5 +67,5 @@ test("look: male and female avatars reach the others and survive a restart", asy
   await b.send({ type: "SET_LOOK", look: "king", avatar: "m" });
   game.flush();
   setup(store).game.flush();
-  assert.ok(store.load("live", null).sessions.some((s) => s.avatar === "m"), "kept by the restarted server");
+  assert.ok(store.loadItems("session").some(([, s]) => JSON.parse(s).avatar === "m"), "kept by the restarted server");
 });

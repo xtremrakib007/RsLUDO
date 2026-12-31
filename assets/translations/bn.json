@@ -1027,5 +1027,11 @@
 	"Slow connection. Waiting for the server...": "সংযোগ ধীর। সার্ভারের অপেক্ষায়...",
 	"No connection. Your tap was not sent.": "সংযোগ নেই। আপনার ট্যাপ পাঠানো যায়নি।",
 	"Rolling...": "ছক্কা ঘুরছে...",
-	"Dice rolls at once when tapped": "ট্যাপ করলেই ছক্কা ঘুরবে"
+	"Dice rolls at once when tapped": "ট্যাপ করলেই ছক্কা ঘুরবে",
+	"The server was restarted. Your match goes on.": "সার্ভার আবার চালু হয়েছে। আপনার ম্যাচ চলছে।",
+	"You were signed out": "আপনি সাইন আউট হয়ে গেছেন",
+	"Your match is over": "আপনার ম্যাচ শেষ",
+	"Sign in again to go back to your match. Your seat is kept for a short time.": "ম্যাচে ফিরতে আবার সাইন ইন করুন। আপনার জায়গা অল্প সময় রাখা থাকবে।",
+	"You were away too long, or the match ended without you.": "আপনি বেশিক্ষণ দূরে ছিলেন, অথবা আপনাকে ছাড়াই ম্যাচ শেষ হয়েছে।",
+	"OK": "ঠিক আছে"
 }

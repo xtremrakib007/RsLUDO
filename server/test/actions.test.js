@@ -84,7 +84,7 @@ test("roll times are counted by the hour, without names", () => {
   for (let i = 0; i < 98; i++) latency.add(90);
   latency.add(700); latency.add(2500);
   for (const bad of [-1, 1.5, "90", null, undefined, 1e9, NaN]) latency.add(bad);
-  assert.deepEqual(latency.view().this_hour, { rolls: 100, p50_ms: 100, p95_ms: 100, p99_ms: 750, retries: 0, stale: 0 });
+  assert.deepEqual(latency.view().this_hour, { rolls: 100, p50_ms: 100, p95_ms: 100, p99_ms: 750, retries: 0, stale: 0, rejoins: 0 });
   now += 3_600_000;
   assert.equal(latency.view().last_hour.rolls, 100);
   assert.equal(latency.view().this_hour.rolls, 0);
