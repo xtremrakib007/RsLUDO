@@ -41,19 +41,21 @@ func test_each_style_routes_to_its_matching_impact_sound() -> void:
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.CANNON), "Cannon", "cannon uses the fuse and boom")
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.TICKLE), "Tickle", "tickle uses the giggles")
 	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.ANVIL), "Anvil", "anvil uses the clang")
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.ARMOR), "Armor", "the armour uses the energy beam")
+	assert_eq(CaptureAnimator.impact_sound_for(CaptureAnimator.Style.SKY_HERO), "Sky Hero", "the flying hero uses the boom")
 
 
 func test_funny_styles_are_in_the_random_pick() -> void:
-	assert_eq(CaptureAnimator.Style.size(), 8, "four weapon captures and four funny ones")
+	assert_eq(CaptureAnimator.Style.size(), 10, "six action captures and four funny ones")
 	assert_eq(CaptureAnimator.STYLE_NAMES.size(), CaptureAnimator.Style.size(), "every style has a name")
 	assert_eq(CaptureAnimator.STAND_OFF.size(), CaptureAnimator.Style.size(), "every style has a stand-off distance")
 	for style in [CaptureAnimator.Style.SNEEZE, CaptureAnimator.Style.CANNON, CaptureAnimator.Style.TICKLE, CaptureAnimator.Style.ANVIL]:
 		assert_true(CaptureAnimator.is_funny(style), "style %d is a funny capture" % style)
-	for style in [CaptureAnimator.Style.SNIPER, CaptureAnimator.Style.SWORD, CaptureAnimator.Style.HAMMER, CaptureAnimator.Style.KICK]:
+	for style in [CaptureAnimator.Style.SNIPER, CaptureAnimator.Style.SWORD, CaptureAnimator.Style.HAMMER, CaptureAnimator.Style.KICK, CaptureAnimator.Style.ARMOR, CaptureAnimator.Style.SKY_HERO]:
 		assert_false(CaptureAnimator.is_funny(style), "style %d is a weapon capture" % style)
 
 
-const BARE_HANDED := [CaptureAnimator.Style.KICK, CaptureAnimator.Style.SNEEZE, CaptureAnimator.Style.CANNON, CaptureAnimator.Style.ANVIL]
+const BARE_HANDED := [CaptureAnimator.Style.KICK, CaptureAnimator.Style.SNEEZE, CaptureAnimator.Style.CANNON, CaptureAnimator.Style.ANVIL, CaptureAnimator.Style.ARMOR, CaptureAnimator.Style.SKY_HERO]
 
 
 func test_each_weapon_style_has_its_own_prop() -> void:
@@ -129,6 +131,9 @@ func test_prop_shows_only_during_the_capture_sequence() -> void:
 		assert_true(victim.position.distance_to(board.base_position(1, 0)) < 1.0, "style %d: opponent landed in base" % style)
 		assert_eq(attacker.prop, PawnToken.Prop.NONE, "style %d: prop gone afterwards" % style)
 		assert_eq(attacker.arm_raise, 0.0, "style %d: arm back down" % style)
+		assert_eq(attacker.costume, PawnToken.Costume.NONE, "style %d: costume off afterwards" % style)
+		assert_eq(attacker.modulate.a, 1.0, "style %d: attacker fully shown" % style)
+		assert_eq([attacker.arm_aim, attacker.prop_charge], [0.0, 0.0], "style %d: arm and hammer back to normal" % style)
 		assert_eq(attacker.kick, 0.0, "style %d: both feet back on the ground" % style)
 		assert_eq(attacker.lean, 0.0, "style %d: attacker standing straight" % style)
 		assert_eq(attacker.face, PawnToken.Face.NORMAL, "style %d: attacker's face back to normal" % style)
@@ -194,6 +199,47 @@ func test_funny_captures_play_their_gag_without_any_splatter() -> void:
 				assert_true(seen["anvil"], "anvil: an anvil drops")
 				assert_true(seen["pancake"], "anvil: flattened like a pancake")
 		assert_true(victim.position.distance_to(board.base_position(1, 0)) < 1.0, "style %d: opponent ends in its base" % style)
+		await _wait_seconds(1.0)
+	board.queue_free()
+	await tree.process_frame
+
+
+func test_hero_captures_show_their_lightning_beam_and_dive() -> void:
+	var board := BoardView.new()
+	board.size = Vector2(600, 600)
+	tree.root.add_child(board)
+	await tree.process_frame
+	var attacker := board.pawn_node(0, 0)
+	var victim := board.pawn_node(1, 0)
+	var wanted := {
+		CaptureAnimator.Style.HAMMER: [CaptureEffect.Kind.STORM, CaptureEffect.Kind.LIGHTNING, CaptureEffect.Kind.ZAP],
+		CaptureAnimator.Style.ARMOR: [CaptureEffect.Kind.CHARGE, CaptureEffect.Kind.ENERGY_BEAM],
+		CaptureAnimator.Style.SKY_HERO: [CaptureEffect.Kind.TRAIL, CaptureEffect.Kind.SHOCKWAVE],
+	}
+	for style in wanted:
+		_place_on_track(board, attacker, victim)
+		var kinds := {}
+		var seen := {"charge": 0.0, "lift": 0.0, "costume": PawnToken.Costume.NONE}
+		var sample := func() -> void:
+			for kind in _effect_kinds(board):
+				kinds[kind] = true
+			seen["charge"] = maxf(seen["charge"], attacker.prop_charge)
+			seen["lift"] = maxf(seen["lift"], attacker.lift)
+			if attacker.costume != PawnToken.Costume.NONE:
+				seen["costume"] = attacker.costume
+		await _run_capture(board, attacker, victim, style, sample)
+		for kind in wanted[style]:
+			assert_true(kinds.has(kind), "style %d: shows effect %d" % [style, kind])
+		assert_false(kinds.has(CaptureEffect.Kind.BLOOD_SPLATTER), "style %d: no red splatter" % style)
+		match style:
+			CaptureAnimator.Style.HAMMER:
+				assert_true(seen["charge"] > 0.9, "the hammer holds the lightning")
+			CaptureAnimator.Style.ARMOR:
+				assert_eq(seen["costume"], PawnToken.Costume.ARMOR)
+				assert_true(seen["lift"] > board.cell_size() * 0.6, "hovers")
+			_:
+				assert_eq(seen["costume"], PawnToken.Costume.CAPE)
+				assert_true(seen["lift"] > board.cell_size() * 3.0, "flies up high")
 		await _wait_seconds(1.0)
 	board.queue_free()
 	await tree.process_frame

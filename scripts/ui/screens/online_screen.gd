@@ -529,7 +529,7 @@ func _fill_seats(row: GridContainer, room: Dictionary, show_ready: bool) -> void
 			var ready := bool(p.get("ready", false))
 			mark = "READY" if ready else "NOT READY"
 			tint = Color("7ff0bd") if ready else Palette.TEXT_MUTED
-		row.add_child(LobbyKit.seat_spot(int(p.get("seat", 0)), "You" if me else str(p.get("display_name", "Player")), mark, tint, AppState.token_look if me else str(p.get("look", "classic"))))
+		row.add_child(LobbyKit.seat_spot(int(p.get("seat", 0)), "You" if me else str(p.get("display_name", "Player")), mark, tint, AppState.my_look() if me else OnlineService.look_of(p)))
 	# Up to four stand side by side; five and six take two rows of three.
 	var total := seats.size() + free_seats
 	row.columns = clampi(total, 1, 4) if total <= 4 else 3

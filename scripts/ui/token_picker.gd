@@ -10,6 +10,7 @@ var _title: Label
 var _action: Button
 var _tiles: Dictionary = {}
 var _notes: Dictionary = {}
+var _pawns: Dictionary = {}
 
 
 static func open(host: Node) -> TokenPicker:
@@ -26,10 +27,12 @@ func _fill() -> void:
 	_coins = UIKit.label("", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	box.add_child(_coins)
 	var holder := CenterContainer.new()
-	_preview = PawnPreview.new(AppState.avatar_seat, picked)
+	_preview = PawnPreview.new(AppState.avatar_seat, AppState.my_look())
 	_preview.custom_minimum_size = Vector2(150, 160)
 	holder.add_child(_preview)
 	box.add_child(holder)
+	box.add_child(AvatarSwitch.new())
+	AppState.token_changed.connect(func() -> void: pick(picked))
 	_title = UIKit.title("", 24, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	box.add_child(_title)
 	var grid := GridContainer.new()
@@ -56,7 +59,8 @@ func _tile(id: String) -> Button:
 	stack.offset_top = 6
 	stack.offset_bottom = -8
 	stack.add_theme_constant_override("separation", 0)
-	var pawn := PawnPreview.new(AppState.avatar_seat, id)
+	var pawn := PawnPreview.new(AppState.avatar_seat, Rewards.look_with(id, AppState.avatar))
+	_pawns[id] = pawn
 	pawn.custom_minimum_size = Vector2(0, 60)
 	pawn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(pawn)
@@ -75,9 +79,10 @@ func pick(id: String) -> void:
 	picked = id
 	var entry := Rewards.token(id)
 	_coins.text = "You have %d coins" % AppState.coins
-	_preview.look = id
-	_title.text = str(entry.title)
+	_preview.look = Rewards.look_with(id, AppState.avatar)
+	_title.text = Rewards.token_title(id, AppState.avatar)
 	for token_id in _tiles:
+		(_pawns[token_id] as PawnPreview).look = Rewards.look_with(token_id, AppState.avatar)
 		var style := UIKit.glass_style(18, 4)
 		if token_id == id:
 			style.border_color = Palette.GOLD_TOP

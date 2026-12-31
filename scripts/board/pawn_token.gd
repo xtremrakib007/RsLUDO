@@ -11,16 +11,24 @@ extends Node2D
 enum Prop { NONE, SNIPER, SWORD, HAMMER, WAND, FEATHER }
 ## Cartoon faces for the funny captures. NORMAL is the everyday face.
 enum Face { NORMAL, INHALE, SNEEZE, LAUGH, WORRIED }
+## Put on during two of the captures: a suit of armour, or a flying hero's cape.
+enum Costume { NONE, ARMOR, CAPE }
 
 var seat: int = 0:
 	set(value):
 		seat = value
 		queue_redraw()
-## The token the player wears (Rewards.TOKENS id). Unknown ids look like Classic.
+## The token the player wears (Rewards.TOKENS id), with "_m" or "_f" after it when the
+## player chose a male or female avatar. Unknown ids look like Classic.
 var look: String = "classic":
 	set(value):
 		look = value
+		_avatar = look.right(1) if look.ends_with("_m") or look.ends_with("_f") else ""
+		_wears = look.trim_suffix("_" + _avatar) if not _avatar.is_empty() else look
 		queue_redraw()
+var _wears: String = "classic"
+## "m", "f", or empty: hair then goes by the seat, some of each.
+var _avatar: String = ""
 ## Roughly half a board square. The figure is about 2 x radius tall.
 var radius: float = 20.0:
 	set(value):
@@ -44,6 +52,15 @@ var prop: int = Prop.NONE
 var prop_scale: float = 1.0
 ## Extra rotation of the held prop (for swings), radians.
 var prop_angle: float = 0.0
+## The hammer crackles with lightning: 0 = not at all, 1 = fully charged.
+var prop_charge: float = 0.0
+## Turns the raised arm away from its usual angle, radians (negative is up).
+var arm_aim: float = 0.0
+## What the pawn has put on for a capture (Costume).
+var costume: int = Costume.NONE:
+	set(value):
+		costume = value
+		queue_redraw()
 ## 0 = standing, 1 = front leg kicked straight out (kick-out capture).
 var kick: float = 0.0
 ## Body squash from the feet (hit reactions, landing).
@@ -81,6 +98,8 @@ var fly_height: float = 0.0
 const HAIR_COLORS := [Color("5a2e1a"), Color("1d1d26"), Color("c47a2c"), Color("2b1a12"), Color("3a2016"), Color("7a3b1e")]
 const PANTS_COLOR := Color("34405e")
 const SHOE_COLOR := Color("2a2230")
+const ARMOR_LIGHT := Color("c3cddd")
+const ARMOR_GLOW := Color("6ff3ff")
 
 
 func _ready() -> void:
@@ -92,7 +111,7 @@ func _process(delta: float) -> void:
 	if highlighted:
 		lift = absf(sin(_time * 4.5)) * radius * 0.3
 		queue_redraw()
-	elif _walking() or absf(lift) > 0.01 or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or face != Face.NORMAL or absf(lean) > 0.001 or squash.distance_to(Vector2.ONE) > 0.01:
+	elif _walking() or absf(lift) > 0.01 or costume != Costume.NONE or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or face != Face.NORMAL or absf(lean) > 0.001 or squash.distance_to(Vector2.ONE) > 0.01:
 		# Static pawns do not redraw every frame. Only animated poses need a fresh draw.
 		queue_redraw()
 
@@ -154,11 +173,12 @@ func kick_foot_position() -> Vector2:
 
 ## Standing normally, as in the pictures. Hopping, facing and leaning only move the picture.
 func is_resting() -> bool:
-	return not (_walking() or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or dizzy or knocked_out or climb_t > 0.0 or face != Face.NORMAL)
+	return not (_walking() or arm_raise > 0.01 or kick > 0.01 or prop != Prop.NONE or costume != Costume.NONE or dizzy or knocked_out or climb_t > 0.0 or face != Face.NORMAL)
 
 
 func _blinking() -> bool:
-	return not model and fmod(_time + seat * 1.3, 3.7) < 0.12
+	# The extra second: a pawn that is drawn only once must not be caught with its eyes shut.
+	return not model and fmod(_time + seat * 1.3 + 1.0, 3.7) < 0.12
 
 
 ## Shows the ready-made picture instead of drawing the figure, if there is one.
@@ -218,7 +238,7 @@ func _front_arm_angle() -> float:
 		return -PI * 0.5 + sin(climb_t * TAU * 3.0) * 0.5
 	var swing := -cos(walk_t * PI) * 0.55 * _stride() if _walking() else 0.0
 	var down := PI * 0.5 + swing
-	return lerpf(down, -PI * 0.15, clampf(arm_raise, 0.0, 1.0))
+	return lerpf(down, -PI * 0.15 + arm_aim, clampf(arm_raise, 0.0, 1.0))
 
 
 func _back_arm_angle() -> float:
@@ -243,6 +263,10 @@ func _draw() -> void:
 	var skin := Palette.skin_tone(seat)
 	var skin_dark := skin.darkened(0.18)
 	var line_width := maxf(1.2, r * 0.06)
+	var armored := costume == Costume.ARMOR
+	if armored:
+		skin = ARMOR_LIGHT
+		skin_dark = ARMOR_LIGHT.darkened(0.25)
 
 	if highlighted:
 		var pulse := 0.5 + 0.5 * sin(_time * 6.0)
@@ -263,8 +287,10 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 	draw_set_transform_matrix(body_xf)
-	if look == "hero":
+	if costume == Costume.CAPE or (_wears == "hero" and not armored):
 		_draw_cape(r)
+	if armored and lift > r * 0.1:
+		_draw_jets(r)
 
 	# Back arm, back leg, then front leg (so the front leg overlaps).
 	_draw_arm(_shoulder(false), _back_arm_angle(), shirt_dark, skin_dark, false)
@@ -276,20 +302,39 @@ func _draw() -> void:
 		Vector2(-r * 0.32, -r * 0.6), Vector2(-r * 0.36, -r * 1.05), Vector2(-r * 0.22, -r * 1.2),
 		Vector2(r * 0.22, -r * 1.2), Vector2(r * 0.38, -r * 1.05), Vector2(r * 0.34, -r * 0.6),
 	])
+	var dress := _avatar == "f" and not armored
+	if dress:
+		# A narrow waist and a tunic that widens below the belt.
+		torso = PackedVector2Array([
+			Vector2(-r * 0.46, -r * 0.36), Vector2(-r * 0.25, -r * 0.66), Vector2(-r * 0.34, -r * 1.05), Vector2(-r * 0.2, -r * 1.2),
+			Vector2(r * 0.2, -r * 1.2), Vector2(r * 0.36, -r * 1.05), Vector2(r * 0.27, -r * 0.66), Vector2(r * 0.48, -r * 0.36),
+		])
 	draw_colored_polygon(torso, shirt)
-	draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.32, -r * 0.6), Vector2(-r * 0.36, -r * 1.05), Vector2(-r * 0.22, -r * 1.2), Vector2(-r * 0.12, -r * 1.2), Vector2(-r * 0.16, -r * 0.6)]), shirt_dark)
+	var shade := PackedVector2Array([Vector2(-r * 0.32, -r * 0.6), Vector2(-r * 0.36, -r * 1.05), Vector2(-r * 0.22, -r * 1.2), Vector2(-r * 0.12, -r * 1.2), Vector2(-r * 0.16, -r * 0.6)])
+	if dress:
+		shade = PackedVector2Array([Vector2(-r * 0.46, -r * 0.36), Vector2(-r * 0.25, -r * 0.66), Vector2(-r * 0.34, -r * 1.05), Vector2(-r * 0.2, -r * 1.2), Vector2(-r * 0.12, -r * 1.2), Vector2(-r * 0.12, -r * 0.66), Vector2(-r * 0.24, -r * 0.36)])
+	draw_colored_polygon(shade, shirt_dark)
 	draw_line(Vector2(r * 0.18, -r * 1.05), Vector2(r * 0.2, -r * 0.7), shirt_light, r * 0.07, true)
-	draw_rect(Rect2(Vector2(-r * 0.33, -r * 0.68), Vector2(r * 0.67, r * 0.1)), Color("3a2a1e"))
+	if dress:
+		draw_rect(Rect2(Vector2(-r * 0.27, -r * 0.7), Vector2(r * 0.55, r * 0.09)), shirt_light)
+	else:
+		draw_rect(Rect2(Vector2(-r * 0.33, -r * 0.68), Vector2(r * 0.67, r * 0.1)), Color("3a2a1e"))
 	draw_rect(Rect2(Vector2(-r * 0.05, -r * 0.69), Vector2(r * 0.1, r * 0.12)), Color("e2b23a"))
 	var torso_outline := torso.duplicate()
 	torso_outline.append(torso[0])
 	draw_polyline(torso_outline, outline, line_width, true)
 	draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.14, -r * 1.2), Vector2(0, -r * 1.06), Vector2(r * 0.14, -r * 1.2)]), shirt_light)
+	if armored:
+		_draw_chest_plate(r, line_width)
+	elif costume == Costume.CAPE:
+		_draw_star(Vector2(r * 0.03, -r * 0.92), r * 0.17, Color("ffdc5a"))
 
 	# Neck and head.
 	draw_rect(Rect2(Vector2(-r * 0.08, -r * 1.3), Vector2(r * 0.16, r * 0.14)), skin_dark)
 	var head_at := Vector2(0, -r * 1.62)
-	match look:
+	match "armor" if armored else _wears:
+		"armor":
+			_draw_helmet(head_at, r * 0.4, line_width)
 		"robot":
 			_draw_robot_head(head_at, r * 0.4, line_width)
 		"panda":
@@ -320,7 +365,7 @@ func _draw() -> void:
 ## What the King, Ninja, Wizard, Hero and Astronaut wear over the everyday head.
 func _draw_headwear(c: Vector2, h: float, skin: Color, line_width: float) -> void:
 	var team := Palette.seat_color(seat)
-	match look:
+	match _wears:
 		"king":
 			var gold := Color("ffcf3f")
 			var crown := PackedVector2Array([
@@ -336,6 +381,10 @@ func _draw_headwear(c: Vector2, h: float, skin: Color, line_width: float) -> voi
 			draw_circle(c + Vector2(h * 0.55, -h * 0.72), h * 0.1, Color("2e86de"))
 		"ninja":
 			var cloth := Color("23263a")
+			if _avatar == "f":
+				# A long ponytail out of the back of the hood.
+				var hair: Color = HAIR_COLORS[seat % HAIR_COLORS.size()]
+				draw_polyline(PackedVector2Array([c + Vector2(-h * 0.8, -h * 0.5), c + Vector2(-h * 1.5, -h * 0.1), c + Vector2(-h * 1.55, h * 0.9), c + Vector2(-h * 1.3, h * 1.5)]), hair, h * 0.4, true)
 			# Hood, with a slit left open for the eyes.
 			draw_circle(c, h * 1.12, cloth)
 			draw_colored_polygon(_ellipse(c + Vector2(h * 0.28, h * 0.02), h * 0.76, h * 0.3), skin)
@@ -354,7 +403,8 @@ func _draw_headwear(c: Vector2, h: float, skin: Color, line_width: float) -> voi
 			draw_colored_polygon(_ellipse(c + Vector2(0, -h * 0.52), h * 1.45, h * 0.24), cloth.darkened(0.15))
 			_draw_star(c + Vector2(h * 0.05, -h * 1.28), h * 0.26, Color("ffdc5a"))
 			# A short white beard.
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-h * 0.35, h * 0.62), c + Vector2(h * 0.85, h * 0.55), c + Vector2(h * 0.35, h * 1.45)]), Color("f2f4fb"))
+			if _avatar != "f":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-h * 0.35, h * 0.62), c + Vector2(h * 0.85, h * 0.55), c + Vector2(h * 0.35, h * 1.45)]), Color("f2f4fb"))
 		"hero":
 			# Eye mask in a dark shade of the seat's colour.
 			var mask := team.darkened(0.45)
@@ -376,6 +426,8 @@ func _draw_headwear(c: Vector2, h: float, skin: Color, line_width: float) -> voi
 func _draw_cape(r: float) -> void:
 	var team := Palette.seat_color(seat)
 	var flow := r * (0.55 if _walking() else 0.18)
+	if costume == Costume.CAPE:
+		flow = r * (0.3 + 0.12 * sin(_time * 22.0))
 	var cape := PackedVector2Array([Vector2(-r * 0.2, -r * 1.2), Vector2(r * 0.2, -r * 1.2), Vector2(r * 0.42, -r * 0.3), Vector2(-r * 0.6 - flow, -r * 0.12), Vector2(-r * 0.45, -r * 0.8)])
 	draw_colored_polygon(cape, team.lerp(Color("ffcf3f"), 0.75))
 	cape.append(cape[0])
@@ -385,6 +437,8 @@ func _draw_cape(r: float) -> void:
 func _draw_robot_head(c: Vector2, h: float, line_width: float) -> void:
 	var metal := Color("b9c4d8")
 	var team := Palette.seat_color(seat)
+	if _avatar == "f":
+		_draw_bow(c + Vector2(-h * 0.7, -h * 1.05), h)
 	draw_line(c + Vector2(0, -h * 0.9), c + Vector2(0, -h * 1.5), Color("6d7890"), h * 0.14, true)
 	draw_circle(c + Vector2(0, -h * 1.6), h * 0.22, team.lightened(0.15))
 	for side in [-1.0, 1.0]:
@@ -404,6 +458,8 @@ func _draw_panda_head(c: Vector2, h: float, line_width: float) -> void:
 	draw_circle(c + Vector2(h * 0.75, -h * 0.85), h * 0.42, black)
 	draw_circle(c, h * 1.1, Color("f7f7fb"))
 	draw_arc(c, h * 1.1, 0.0, TAU, 32, Color("8b8fa3"), line_width, true)
+	if _avatar == "f":
+		_draw_bow(c + Vector2(-h * 0.45, -h * 1.0), h)
 	# Dark eye patches, a nose and a smile, looking the way the pawn faces.
 	draw_colored_polygon(_ellipse(c + Vector2(-h * 0.18, h * 0.02), h * 0.27, h * 0.33), black)
 	draw_colored_polygon(_ellipse(c + Vector2(h * 0.58, h * 0.02), h * 0.27, h * 0.33), black)
@@ -417,16 +473,18 @@ func _draw_token_eyes(a: Vector2, b: Vector2, h: float, color: Color, line_width
 	var pen := maxf(line_width, h * 0.1)
 	for e in [a, b]:
 		if knocked_out or dizzy:
-			var x_color := Color.WHITE if look == "panda" else color
+			var x_color := Color.WHITE if _wears == "panda" else color
 			draw_line(e + Vector2(-1, -1) * h * 0.13, e + Vector2(1, 1) * h * 0.13, x_color, pen, true)
 			draw_line(e + Vector2(-1, 1) * h * 0.13, e + Vector2(1, -1) * h * 0.13, x_color, pen, true)
 		elif face in [Face.LAUGH, Face.SNEEZE, Face.INHALE]:
-			draw_arc(e + Vector2(0, h * 0.06), h * 0.14, PI * 1.1, PI * 1.9, 8, Color.WHITE if look == "panda" else color, pen, true)
+			draw_arc(e + Vector2(0, h * 0.06), h * 0.14, PI * 1.1, PI * 1.9, 8, Color.WHITE if _wears == "panda" else color, pen, true)
 		elif whites:
 			draw_circle(e, h * 0.17, Color.WHITE)
 			draw_circle(e + Vector2(h * 0.05, -h * 0.08 if face == Face.WORRIED else h * 0.02), h * 0.1, color)
 		else:
 			draw_circle(e, h * (0.21 if face == Face.WORRIED else 0.16), color)
+		if _avatar == "f" and not (knocked_out or dizzy):
+			_draw_lashes(e, h, Color.WHITE if _wears == "panda" else color, pen * 0.7)
 
 
 func _draw_leg(side: float, r: float) -> void:
@@ -453,12 +511,14 @@ func _draw_leg(side: float, r: float) -> void:
 	elif side < 0.0 and kick > 0.0:
 		# Lean back on the standing leg.
 		foot += Vector2(-r * 0.08 * kick, 0.0)
-	var pants := PANTS_COLOR if side > 0 else PANTS_COLOR.darkened(0.2)
+	var cloth := Palette.seat_color(seat).darkened(0.3) if costume == Costume.ARMOR else PANTS_COLOR
+	var pants := cloth if side > 0 else cloth.darkened(0.2)
 	draw_line(hip, knee, pants, r * 0.2, true)
 	draw_line(knee, foot, pants, r * 0.18, true)
 	draw_circle(knee, r * 0.09, pants)
 	var shoe := PackedVector2Array([foot + Vector2(-r * 0.09, -r * 0.06), foot + Vector2(r * 0.2, -r * 0.05), foot + Vector2(r * 0.22, r * 0.04), foot + Vector2(-r * 0.1, r * 0.04)])
-	draw_colored_polygon(shoe, SHOE_COLOR if side > 0 else SHOE_COLOR.lightened(0.1))
+	var leather := ARMOR_LIGHT.darkened(0.15) if costume == Costume.ARMOR else SHOE_COLOR
+	draw_colored_polygon(shoe, leather if side > 0 else leather.lightened(0.1))
 
 
 func _draw_arm(shoulder: Vector2, angle: float, sleeve: Color, skin: Color, front: bool) -> void:
@@ -475,9 +535,13 @@ func _draw_arm(shoulder: Vector2, angle: float, sleeve: Color, skin: Color, fron
 func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, outline: Color, line_width: float) -> void:
 	var hair: Color = HAIR_COLORS[seat % HAIR_COLORS.size()]
 	# Back hair (ponytail / long hair) behind the head.
-	if seat == 1:
+	if _avatar == "f":
+		_draw_long_hair(centre, head_r, hair)
+	elif _avatar == "m":
+		pass
+	elif seat == 1:
 		draw_circle(centre + Vector2(-head_r * 1.0, head_r * 0.1), head_r * 0.38, hair)
-	if seat == 3:
+	elif seat == 3:
 		for i in 5:
 			draw_circle(centre + Vector2(-head_r * 0.9 + i * head_r * 0.15, -head_r * 0.2 + (i % 2) * head_r * 0.2), head_r * 0.35, hair)
 	# Ear, face with a shaded side.
@@ -486,7 +550,35 @@ func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, o
 	draw_arc(centre, head_r * 0.92, PI * 0.55, PI * 1.25, 16, skin_dark, head_r * 0.15, true)
 	draw_arc(centre, head_r, 0.0, TAU, 32, skin_dark.darkened(0.3), line_width, true)
 	# Hair styles per colour.
-	match seat:
+	var style := seat
+	if _avatar == "f":
+		style = 10 + seat
+		draw_circle(centre + Vector2(-head_r * 0.85, head_r * 0.42), head_r * 0.1, Color("ffcf3f"))
+	elif _avatar == "m" and seat in [1, 4, 5]:
+		style = 20 + seat
+	match style:
+		10, 11, 12, 13, 14, 15:
+			# A fringe swept to one side; the long hair is behind the head.
+			draw_arc(centre, head_r * 0.92, PI * 0.98, PI * 1.98, 18, hair, head_r * 0.4, true)
+			draw_colored_polygon(PackedVector2Array([centre + Vector2(-head_r * 0.95, -head_r * 0.6), centre + Vector2(head_r * 0.35, -head_r * 0.85), centre + Vector2(-head_r * 0.25, -head_r * 0.42), centre + Vector2(-head_r * 0.9, head_r * 0.1)]), hair)
+			if style == 13:
+				for i in 5:
+					draw_circle(centre + Vector2(-head_r * 0.8 + i * head_r * 0.38, -head_r * 0.85 - (i % 2) * head_r * 0.12), head_r * 0.3, hair)
+			elif style == 14:
+				draw_circle(centre + Vector2(-head_r * 0.15, -head_r * 1.25), head_r * 0.38, hair)
+				draw_arc(centre + Vector2(-head_r * 0.15, -head_r * 1.0), head_r * 0.24, PI, TAU, 8, Palette.seat_color(seat).lightened(0.25), head_r * 0.12, true)
+		21:
+			# Short hair with a side parting.
+			draw_arc(centre, head_r * 0.92, PI * 0.97, PI * 1.97, 18, hair, head_r * 0.38, true)
+			draw_colored_polygon(PackedVector2Array([centre + Vector2(-head_r * 0.5, -head_r * 0.95), centre + Vector2(head_r * 0.6, -head_r * 1.2), centre + Vector2(head_r * 0.98, -head_r * 0.45), centre + Vector2(head_r * 0.1, -head_r * 0.6)]), hair)
+		24:
+			# Short hair and a trimmed beard.
+			draw_arc(centre, head_r * 0.9, PI * 1.0, PI * 1.97, 18, hair, head_r * 0.34, true)
+			draw_arc(centre, head_r * 0.88, PI * 0.12, PI * 0.8, 16, hair, head_r * 0.26, true)
+		25:
+			# Hair combed up at the front.
+			draw_arc(centre, head_r * 0.92, PI * 0.98, PI * 1.9, 18, hair, head_r * 0.36, true)
+			draw_colored_polygon(PackedVector2Array([centre + Vector2(-head_r * 0.5, -head_r * 0.9), centre + Vector2(head_r * 0.2, -head_r * 1.5), centre + Vector2(head_r * 0.95, -head_r * 1.35), centre + Vector2(head_r * 0.8, -head_r * 0.6)]), hair)
 		0:
 			draw_arc(centre, head_r * 0.9, PI * 1.05, PI * 1.98, 16, hair, head_r * 0.4, true)
 			for i in 4:
@@ -530,14 +622,17 @@ func _draw_head(centre: Vector2, head_r: float, skin: Color, skin_dark: Color, o
 			draw_circle(e, head_r * 0.17, Color.WHITE)
 			draw_circle(e + Vector2(head_r * 0.06, head_r * 0.02), head_r * 0.1, Palette.TEXT_DARK)
 			draw_circle(e + Vector2(head_r * 0.1, -head_r * 0.04), head_r * 0.035, Color.WHITE)
+		if _avatar == "f" and not blink:
+			_draw_lashes(e, head_r, Palette.TEXT_DARK, line_width * 0.8)
 		# Eyebrows: angry while attacking.
 		var tilt := 0.12 if arm_raise > 0.5 else -0.04
-		draw_line(e + Vector2(-head_r * 0.14, -head_r * (0.26 + tilt)), e + Vector2(head_r * 0.14, -head_r * (0.26 - tilt)), hair, line_width * 1.1, true)
+		var brow := 0.36 if _avatar == "f" else 0.26
+		draw_line(e + Vector2(-head_r * 0.14, -head_r * (brow + tilt)), e + Vector2(head_r * 0.14, -head_r * (brow - tilt)), hair, line_width * (0.7 if _avatar == "f" else 1.1), true)
 	draw_circle(centre + Vector2(head_r * 0.42, head_r * 0.3), head_r * 0.08, skin_dark)
 	if arm_raise > 0.5:
 		draw_arc(centre + Vector2(head_r * 0.3, head_r * 0.52), head_r * 0.18, 0.1, PI - 0.1, 8, Palette.TEXT_DARK, line_width, true)
 	else:
-		draw_arc(centre + Vector2(head_r * 0.3, head_r * 0.45), head_r * 0.2, 0.3, PI - 0.3, 8, Color("8a3a3a"), line_width, true)
+		draw_arc(centre + Vector2(head_r * 0.3, head_r * 0.45), head_r * 0.2, 0.3, PI - 0.3, 8, Color("d8365c") if _avatar == "f" else Color("8a3a3a"), line_width * (1.25 if _avatar == "f" else 1.0), true)
 	draw_circle(centre + Vector2(head_r * 0.62, head_r * 0.35), head_r * 0.1, Color(1.0, 0.45, 0.45, 0.35))
 
 
@@ -586,6 +681,114 @@ func _draw_funny_face(centre: Vector2, head_r: float, eye_y: float, hair: Color,
 			draw_circle(mouth + Vector2(0, head_r * 0.04), head_r * 0.08, Color("5a1f24"))
 
 
+## The hair behind the head of a female avatar, one style for each colour.
+func _draw_long_hair(c: Vector2, h: float, hair: Color) -> void:
+	if _wears == "astronaut":
+		# Short enough for the helmet.
+		draw_circle(c + Vector2(-h * 0.35, h * 0.2), h * 0.9, hair)
+		return
+	match seat:
+		1:
+			# A high ponytail.
+			draw_polyline(PackedVector2Array([c + Vector2(-h * 0.7, -h * 0.7), c + Vector2(-h * 1.35, -h * 0.55), c + Vector2(-h * 1.5, h * 0.3), c + Vector2(-h * 1.3, h * 1.1)]), hair, h * 0.45, true)
+			draw_circle(c + Vector2(-h * 1.3, h * 1.1), h * 0.2, hair)
+		2:
+			# Two plaits with ribbons.
+			for side in [-1.0, 1.0]:
+				for i in 4:
+					draw_circle(c + Vector2(side * h * (0.95 + 0.06 * i), h * (0.1 + 0.36 * i)), h * (0.3 - 0.035 * i), hair)
+				draw_circle(c + Vector2(side * h * 1.12, h * 1.4), h * 0.15, Palette.seat_color(seat).darkened(0.3))
+		3:
+			# Long curls.
+			for i in 12:
+				var side := -1.0 if i % 2 == 0 else 1.0
+				draw_circle(c + Vector2(side * h * (0.85 + 0.12 * ((i / 2) % 2)), h * (-0.5 + 0.3 * (i / 2))), h * 0.36, hair)
+		4:
+			draw_circle(c + Vector2(-h * 0.3, h * 0.05), h * 0.95, hair)
+		_:
+			# Long and straight, or with a wave at the ends.
+			var wave := 0.25 if seat == 0 else 0.0
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-h * 0.7, -h * 0.9), c + Vector2(h * 0.7, -h * 0.9), c + Vector2(h * 1.12, h * 0.1), c + Vector2(h * (1.0 + wave), h * 1.25), c + Vector2(h * 0.5, h * 1.1), c + Vector2(-h * 0.5, h * 1.1), c + Vector2(-h * (1.1 + wave), h * 1.35), c + Vector2(-h * 1.18, h * 0.1)]), hair)
+
+
+## Eyelashes at the outer corner of an eye.
+func _draw_lashes(e: Vector2, h: float, color: Color, pen: float) -> void:
+	pen = minf(pen, h * 0.07)
+	draw_arc(e, h * 0.19, PI * 1.15, PI * 1.9, 8, color, pen, true)
+	draw_line(e + Vector2(h * 0.15, -h * 0.1), e + Vector2(h * 0.29, -h * 0.19), color, pen, true)
+
+
+## A pink ribbon bow, for the tokens without hair.
+func _draw_bow(at: Vector2, h: float) -> void:
+	var pink := Color("ff5f9e")
+	for side in [-1.0, 1.0]:
+		draw_colored_polygon(PackedVector2Array([at, at + Vector2(side * h * 0.5, -h * 0.32), at + Vector2(side * h * 0.5, h * 0.28)]), pink)
+	draw_circle(at, h * 0.15, pink.darkened(0.2))
+
+
+## The armour's front: a silver plate with a glowing six-sided light.
+func _draw_chest_plate(r: float, line_width: float) -> void:
+	draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.24, -r * 1.13), Vector2(r * 0.3, -r * 1.13), Vector2(r * 0.24, -r * 0.78), Vector2(r * 0.03, -r * 0.7), Vector2(-r * 0.18, -r * 0.78)]), ARMOR_LIGHT)
+	var at := Vector2(r * 0.05, -r * 0.95)
+	var glow := 0.75 + 0.25 * sin(_time * 14.0)
+	draw_circle(at, r * 0.21, Color(ARMOR_GLOW, 0.35 * glow))
+	var light := PackedVector2Array()
+	for i in 6:
+		light.append(at + Vector2.from_angle(i * TAU / 6.0) * r * 0.12)
+	draw_colored_polygon(light, ARMOR_GLOW.lerp(Color.WHITE, 0.4 * glow))
+	light.append(light[0])
+	draw_polyline(light, Color("3c4a63"), line_width * 0.7, true)
+
+
+## The armour's helmet: the player's colour over a silver jaw, one long lit visor and a fin.
+func _draw_helmet(c: Vector2, h: float, line_width: float) -> void:
+	var team := Palette.seat_color(seat)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-h * 0.75, -h * 0.75), c + Vector2(-h * 0.55, -h * 1.55), c + Vector2(h * 0.5, -h * 0.95)]), team.darkened(0.35))
+	draw_circle(c, h * 1.08, team.darkened(0.12))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-h * 0.35, h * 0.3), c + Vector2(h * 1.02, h * 0.3), c + Vector2(h * 0.75, h * 0.85), c + Vector2(h * 0.25, h * 1.1), c + Vector2(-h * 0.2, h * 0.95)]), ARMOR_LIGHT)
+	draw_circle(c + Vector2(-h * 0.7, h * 0.1), h * 0.26, ARMOR_LIGHT.darkened(0.2))
+	draw_arc(c, h * 1.08, 0.0, TAU, 32, team.darkened(0.6), line_width, true)
+	draw_line(c + Vector2(-h * 0.3, h * 0.0), c + Vector2(h * 1.0, h * 0.0), Color("141a2c"), h * 0.42, true)
+	draw_line(c + Vector2(-h * 0.18, h * 0.0), c + Vector2(h * 0.92, h * 0.0), ARMOR_GLOW, h * 0.2, true)
+	draw_line(c + Vector2(h * 0.3, h * 0.6), c + Vector2(h * 0.7, h * 0.6), Color("56617a"), line_width, true)
+
+
+## Flames under the armour's boots while it hovers.
+func _draw_jets(r: float) -> void:
+	for side: float in [-1.0, 1.0]:
+		var at := Vector2(side * r * 0.12 + r * 0.04, r * 0.02)
+		var length := r * (0.55 + 0.14 * sin(_time * 50.0 + side))
+		draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.12, 0), at + Vector2(r * 0.12, 0), at + Vector2(0, length)]), Color(0.35, 0.8, 1.0, 0.8))
+		draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.06, 0), at + Vector2(r * 0.06, 0), at + Vector2(0, length * 0.6)]), Color.WHITE)
+
+
+## A steel war hammer with gold bands. Charged, it glows and small bolts run over it.
+func _draw_hammer(r: float) -> void:
+	var line := maxf(1.0, r * 0.03)
+	if prop_charge > 0.01:
+		draw_circle(Vector2(r * 0.78, 0), r * 0.62 * prop_charge, Color(0.35, 0.7, 1.0, 0.22))
+		draw_circle(Vector2(r * 0.78, 0), r * 0.46 * prop_charge, Color(0.6, 0.88, 1.0, 0.35))
+	draw_line(Vector2(-r * 0.14, 0), Vector2(r * 0.65, 0), Color("6b4226"), r * 0.11, true)
+	for i in 4:
+		draw_line(Vector2(r * (0.02 + i * 0.13), -r * 0.05), Vector2(r * (0.07 + i * 0.13), r * 0.05), Color("a87446"), line, true)
+	draw_circle(Vector2(-r * 0.15, 0), r * 0.075, Color("e2b23a"))
+	var head := PackedVector2Array([Vector2(r * 0.6, -r * 0.34), Vector2(r * 0.68, -r * 0.42), Vector2(r * 0.92, -r * 0.42), Vector2(r * 1.0, -r * 0.34), Vector2(r * 1.0, r * 0.34), Vector2(r * 0.92, r * 0.42), Vector2(r * 0.68, r * 0.42), Vector2(r * 0.6, r * 0.34)])
+	draw_colored_polygon(head, Color("8f9db4").lerp(Color("e4f6ff"), prop_charge * 0.7))
+	draw_rect(Rect2(Vector2(r * 0.86, -r * 0.34), Vector2(r * 0.14, r * 0.68)), Color(1, 1, 1, 0.25))
+	for y: float in [-0.29, 0.21]:
+		draw_rect(Rect2(Vector2(r * 0.6, r * y), Vector2(r * 0.4, r * 0.08)), Color("e2b23a"))
+	head.append(head[0])
+	draw_polyline(head, Color("3f4a60"), line * 1.3, true)
+	if prop_charge > 0.4:
+		var frame := int(_time * 18.0)
+		for i in 3:
+			var bolt := PackedVector2Array()
+			for k in 5:
+				var jag := fposmod(sin(float(frame * 7 + i * 31 + k * 13)) * 4375.85, 1.0) - 0.5
+				bolt.append(Vector2(r * (0.55 + 0.25 * i + jag * 0.3), r * (-0.6 + 0.3 * k)))
+			draw_polyline(bolt, Color(0.8, 0.96, 1.0, 0.9), line * 1.4, true)
+
+
 func _ellipse(centre: Vector2, rx: float, ry: float) -> PackedVector2Array:
 	var points := PackedVector2Array()
 	for i in 16:
@@ -606,10 +809,7 @@ func _draw_prop(r: float) -> void:
 			draw_line(Vector2(r * 0.1, -r * 0.18), Vector2(r * 0.1, r * 0.18), Color("f6c026"), r * 0.08, true)
 			draw_line(Vector2(-r * 0.1, 0), Vector2(r * 0.08, 0), Color("8a4b1f"), r * 0.11, true)
 		Prop.HAMMER:
-			draw_line(Vector2(-r * 0.08, 0), Vector2(r * 0.65, 0), Color("c98a45"), r * 0.1, true)
-			draw_rect(Rect2(Vector2(r * 0.6, -r * 0.28), Vector2(r * 0.34, r * 0.56)), Color("e8413c"))
-			draw_rect(Rect2(Vector2(r * 0.6, -r * 0.28), Vector2(r * 0.34, r * 0.1)), Color("f6c026"))
-			draw_rect(Rect2(Vector2(r * 0.6, r * 0.18), Vector2(r * 0.34, r * 0.1)), Color("f6c026"))
+			_draw_hammer(r)
 		Prop.FEATHER:
 			# A long tickling feather: a thin quill with a soft pink vane.
 			draw_line(Vector2(-r * 0.06, 0), Vector2(r * 1.0, -r * 0.04), Color("f4efe6"), r * 0.04, true)

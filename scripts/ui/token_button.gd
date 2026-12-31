@@ -9,7 +9,7 @@ var _name: Label
 func _init(compact: bool = false) -> void:
 	name = "TokenButton"
 	focus_mode = Control.FOCUS_NONE
-	_preview = PawnPreview.new(AppState.avatar_seat, AppState.token_look)
+	_preview = PawnPreview.new(AppState.avatar_seat, AppState.my_look())
 	if compact:
 		custom_minimum_size = Vector2(66, 66)
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -55,7 +55,7 @@ static func small() -> TokenButton:
 func _refresh() -> void:
 	_preview.wear_token()
 	if _name != null:
-		_name.text = str(Rewards.token(AppState.token_look).title)
+		_name.text = Rewards.token_title(AppState.token_look, AppState.avatar)
 
 
 func _open_picker() -> void:

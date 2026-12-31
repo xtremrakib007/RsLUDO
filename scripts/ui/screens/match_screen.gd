@@ -111,7 +111,7 @@ func _setup_match(default_mode_id: String) -> void:
 	# On this phone your own seat wears your token; online the room says who wears what.
 	var you := _config.player_at_seat(_config.owner_seat)
 	if you != null and not _is_online():
-		you.look = AppState.token_look
+		you.look = AppState.my_look()
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)

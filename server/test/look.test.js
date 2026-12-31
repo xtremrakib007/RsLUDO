@@ -52,3 +52,20 @@ test("look: only short plain names are taken", async () => {
     assert.equal(a.ws.last("ERROR").reason, "INVALID_LOOK");
   }
 });
+
+test("look: male and female avatars reach the others and survive a restart", async () => {
+  const store = new MemoryStore();
+  const { game, client } = setup(store);
+  const a = await client("Ana"), b = await client("Ben");
+  await a.send({ type: "CREATE_ROOM", player_count: 2 });
+  await b.send({ type: "JOIN_ROOM", code: a.ws.last("ROOM_CREATED").room.code });
+  await b.send({ type: "SET_LOOK", look: "classic", avatar: "f" });
+  const avatars = () => a.ws.last("ROOM_SNAPSHOT").room.players.map((p) => p.avatar);
+  assert.deepEqual(avatars(), [undefined, "f"]);
+  await b.send({ type: "SET_LOOK", look: "king", avatar: "<b>" });
+  assert.deepEqual(avatars(), [undefined, undefined], "anything else counts as not chosen");
+  await b.send({ type: "SET_LOOK", look: "king", avatar: "m" });
+  game.flush();
+  setup(store).game.flush();
+  assert.ok(store.load("live", null).sessions.some((s) => s.avatar === "m"), "kept by the restarted server");
+});
