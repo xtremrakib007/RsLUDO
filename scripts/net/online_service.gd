@@ -29,6 +29,8 @@ const CONNECT_TIMEOUT_MS := 15000
 const ACTION_RETRY_MS := 3000
 ## After this many tries the app asks the server how the match stands instead.
 const ACTION_TRIES := 3
+## An open connection the server has not greeted after this long is tried again.
+const WELCOME_TIMEOUT_MS := 10000
 const SOCIAL_POLL_MS := 3000
 const SOCIAL_TIMEOUT_MS := 10 * 60 * 1000
 ## Saved games are sent to the server at most this often (every turn would be too many requests).
@@ -189,7 +191,10 @@ func _process(_delta: float) -> void:
 				_handle(parsed)
 		if _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 			now = Time.get_ticks_msec()
-			if now - _last_rx_ms > SILENCE_LIMIT_MS:
+			if not _connected_once and now - _connect_started_ms > CONNECT_TIMEOUT_MS + WELCOME_TIMEOUT_MS:
+				# For example refused because too many phones came at once.
+				_drop_socket()
+			elif now - _last_rx_ms > SILENCE_LIMIT_MS:
 				# The network went away without closing the socket (common on phones).
 				_drop_socket()
 			elif now >= _next_ping_ms:
@@ -208,7 +213,7 @@ func _process(_delta: float) -> void:
 		# may be back any moment, and the server keeps rooms and matches meanwhile.
 		if _want_connection:
 			_retry_attempt += 1
-			_retry_at_ms = Time.get_ticks_msec() + retry_delay_ms(_retry_attempt)
+			_retry_at_ms = Time.get_ticks_msec() + _retry_wait_ms(_retry_attempt)
 			var what := "Connection lost. Reconnecting" if was_connected else "Can't reach the online server yet. Trying again"
 			connection_changed.emit(false, "%s (attempt %d)..." % [what, _retry_attempt])
 		elif was_connected or _want_connection:
@@ -221,6 +226,12 @@ func _process(_delta: float) -> void:
 ## Wait before reconnect attempt `attempt` (1, 2, ...): 1 s, 2 s, 4 s ... up to 15 s.
 static func retry_delay_ms(attempt: int) -> int:
 	return mini(1000 * (1 << clampi(attempt - 1, 0, 10)), MAX_RETRY_DELAY_MS)
+
+
+## The same wait, a little different on every phone: after a server restart they would
+## otherwise all come back in the same moment, again and again.
+static func _retry_wait_ms(attempt: int) -> int:
+	return int(retry_delay_ms(attempt) * randf_range(0.6, 1.4))
 
 
 ## Closes the current socket without giving up: the next poll sees it closed and retries.
@@ -488,7 +499,7 @@ func _open_socket() -> Error:
 	if err != OK and _want_connection:
 		# Could not even start (for example no network yet): try again shortly.
 		_retry_attempt += 1
-		_retry_at_ms = Time.get_ticks_msec() + retry_delay_ms(_retry_attempt)
+		_retry_at_ms = Time.get_ticks_msec() + _retry_wait_ms(_retry_attempt)
 	return err
 
 

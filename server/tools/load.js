@@ -15,6 +15,8 @@ const rules = require("../src/rules");
 class CountingStore {
   constructor() { this.docs = new Map(); this.bytes = 0; }
   load(name, fallback) { return this.docs.has(name) ? JSON.parse(this.docs.get(name)) : fallback; }
+  loadItems() { return []; }
+  saveItems(kind, puts) { for (const [, text] of puts) this.bytes += text.length; }
   save(name, value) { const text = JSON.stringify(value); this.docs.set(name, text); this.bytes += text.length; }
 }
 class Socket {
@@ -76,7 +78,9 @@ async function measure(playerCount, actions = 2000) {
   for (let i = 0; i < 10; i++) {
     now += 1;
     // Something changed since the last second, as in a real busy hour.
-    game._internals.rooms.values().next().value.created_at++;
+    // (about one roll or move every three seconds in each match).
+    let n = 0;
+    for (const room of game._internals.rooms.values()) if ((n++ + i) % 3 === 0) { room.created_at++; game._internals.saver.saveRoom(room); }
     const started = performance.now();
     game.tick();
     ticks.push(performance.now() - started);

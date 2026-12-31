@@ -75,3 +75,36 @@ func test_your_own_line_shows_how_long_the_seat_is_kept() -> void:
 	assert_true(str(screen.get("_timer_label").text).begins_with("Connection lost. Reconnecting"), "the turn line says the seat is kept")
 	await _close(screen)
 	assert_eq(OnlineService.seat_kept_ms_left(), -1, "nothing to show outside a match")
+
+
+func _welcome(extra: Dictionary) -> void:
+	var message := {"type": "WELCOME", "in_room": true}
+	message.merge(extra, true)
+	OnlineService.message_received.emit(message)
+
+
+func test_a_match_that_ended_without_you_does_not_leave_a_dead_board() -> void:
+	var nav := SceneRouter.navigation_enabled
+	SceneRouter.navigation_enabled = false
+	for signed_out: bool in [false, true]:
+		var screen := await _open(0)
+		_welcome({"restarted": true})
+		assert_false(screen.has_node("MatchGone"), "still in the match: play on")
+		_welcome({"in_room": false, "auth_error": "SESSION_EXPIRED" if signed_out else null})
+		_welcome({"in_room": false})
+		await tree.process_frame
+		assert_true(screen.has_node("MatchGone"), "told what happened")
+		var button := screen.find_child("MatchGoneOk", true, false) as Button
+		assert_eq(button.text, "SIGN IN" if signed_out else "OK", "and what to do")
+		assert_true(screen.get("_busy"), "nothing to tap on the old board")
+		await _close(screen)
+	SceneRouter.navigation_enabled = nav
+
+
+func test_phones_do_not_all_come_back_in_the_same_moment() -> void:
+	var waits := {}
+	for i in 50:
+		var wait: int = OnlineService.call("_retry_wait_ms", 1)
+		assert_true(wait >= 600 and wait <= 1400, "about a second, got %d" % wait)
+		waits[wait] = true
+	assert_true(waits.size() > 10, "spread out")

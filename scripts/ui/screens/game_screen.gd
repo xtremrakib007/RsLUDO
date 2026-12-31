@@ -495,13 +495,20 @@ func _apply_online_snapshot(snapshot: Dictionary) -> void:
 
 func _on_online_connection(connected: bool, detail: String) -> void:
 	_connection_note = "" if connected else detail
-	if connected:
+	# The server sends players their match by itself; people watching ask for it.
+	if connected and _watching:
 		OnlineService.request_resync()
 
 
 func _on_online_message(message: Dictionary) -> void:
 	if not _online: return
 	var kind := str(message.get("type", ""))
+	if kind == "WELCOME" and not _watching:
+		if bool(message.get("restarted", false)):
+			show_toast("The server was restarted. Your match goes on.")
+		elif message.has("in_room") and not bool(message.in_room):
+			_match_is_gone(str(message.get("auth_error", "")) == "SESSION_EXPIRED")
+		return
 	if message.get("room") is Dictionary:
 		_update_away(message.room, Time.get_ticks_msec(), true)
 		if kind == "ROOM_SNAPSHOT" and not _draining:
@@ -526,6 +533,22 @@ func _on_online_message(message: Dictionary) -> void:
 			_drain_online_queue()
 	elif kind == "SESSION_REPLACED":
 		show_toast("You signed in on another device.")
+
+
+## Back online, but this match no longer has a seat for you. Without this the board would
+## stay there, dead.
+func _match_is_gone(signed_out: bool) -> void:
+	if local_match.state.phase == MatchState.Phase.GAME_OVER or has_node("MatchGone"):
+		return
+	_busy = true
+	_put_dice_down()
+	var popup := PopupCard.new()
+	popup.name = "MatchGone"
+	popup.box.add_child(UIKit.title("You were signed out" if signed_out else "Your match is over", 30, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER))
+	popup.box.add_child(UIKit.label("Sign in again to go back to your match. Your seat is kept for a short time." if signed_out else "You were away too long, or the match ended without you.", 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
+	popup.add_button("SIGN IN" if signed_out else "OK", UIKit.ButtonKind.PRIMARY, popup.close).name = "MatchGoneOk"
+	popup.closed.connect(SceneRouter.goto.bind("account" if signed_out else "online"))
+	add_child(popup)
 
 
 ## Plays queued server messages one at a time so animations never overlap.

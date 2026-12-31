@@ -9,6 +9,8 @@ export class SqlStore {
   constructor(sql) {
     this.sql = sql;
     sql.exec("CREATE TABLE IF NOT EXISTS docs (name TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (name, part))");
+    // Rooms and sessions: one row each, so a roll writes one small row.
+    sql.exec("CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID");
   }
 
   load(name, fallback) {
@@ -29,6 +31,16 @@ export class SqlStore {
     for (let i = 0, part = 0; i < text.length || part === 0; i += CHUNK, part++) {
       this.sql.exec("INSERT INTO docs (name, part, data) VALUES (?, ?, ?)", name, part, text.slice(i, i + CHUNK));
     }
+  }
+
+  loadItems(kind) {
+    return this.sql.exec("SELECT id, data FROM items WHERE kind = ?", kind).toArray().map((r) => [r.id, r.data]);
+  }
+
+  /** puts: [[id, text]], gone: [id]. */
+  saveItems(kind, puts, gone) {
+    for (const [id, text] of puts) this.sql.exec("INSERT INTO items (kind, id, data) VALUES (?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET data = excluded.data", kind, id, text);
+    for (const id of gone) this.sql.exec("DELETE FROM items WHERE kind = ? AND id = ?", kind, id);
   }
 
   get(key) { return this.load("meta:" + key, null); }

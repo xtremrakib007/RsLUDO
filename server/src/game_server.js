@@ -12,6 +12,7 @@ const { createMatchChat, cleanText } = require("./chat");
 const { createFriends } = require("./friends");
 const snakes = require("./snakes");
 const coins = require("./coins");
+const { createLiveSaver } = require("./live_saver");
 const { createLatency } = require("./latency");
 const { createLeague } = require("./league");
 const { createLiveSettings } = require("./live_settings");
@@ -25,7 +26,9 @@ const OPEN = 1;
 // one public address (home Wi-Fi, mobile carriers), so only HELLO, REGISTER and
 // LOGIN count per address, plus a high per-address ceiling against floods.
 const RATE_WINDOWS = {
-  HELLO: [60, 60_000], CREATE_ROOM: [10, 10 * 60_000], JOIN_ROOM: [20, 60_000], QUICK_MATCH: [20, 60_000],
+  // Per address, and a mobile network can put thousands of phones behind one: after a
+  // restart they all come back at once.
+  HELLO: [600, 60_000], CREATE_ROOM: [10, 10 * 60_000], JOIN_ROOM: [20, 60_000], QUICK_MATCH: [20, 60_000],
   REGISTER: [20, 60 * 60_000], SOCIAL_SIGN_IN_START: [10, 10 * 60_000], LOGIN: [30, 10 * 60_000], CHANGE_PASSWORD: [5, 10 * 60_000], DELETE_ACCOUNT: [5, 10 * 60_000],
   PING: [20, 60_000], EMAIL_CONTINUE: [30, 10 * 60_000],
   CREATE_PARTY: [10, 10 * 60_000], PARTY_SEARCH: [20, 60_000],
@@ -33,6 +36,7 @@ const RATE_WINDOWS = {
   PUSH_ON: [20, 10 * 60_000], PUSH_OFF: [20, 10 * 60_000], FRIENDS: [60, 60_000], FRIEND_REQUEST: [30, 10 * 60_000], BLOCK_PLAYER: [30, 10 * 60_000], REPORT_PLAYER: [10, 10 * 60_000],
   DEFAULT: [40, 10_000],
 };
+const ROOM_FREE = new Set(["ROLL_REQUEST", "MOVE_REQUEST", "RESYNC_REQUEST", "PING", "VOICE_DATA", "LEAVE_ROOM", "FORFEIT", "HELLO"]);
 const IP_LIMITED = new Set(["HELLO", "REGISTER", "LOGIN", "EMAIL_CONTINUE"]);
 const ERROR_TEXT = {
   RATE_LIMITED: "Too many requests. Please wait and try again.",
@@ -309,34 +313,29 @@ function createGameServer(options = {}) {
   // --- live state (survives restarts) -------------------------------------
   // Sessions in a room, guests' identities and every open room and match in progress
   // are written to the store, so a restart or redeploy does not lose games.
-  let lastLive = "";
-  function liveSnapshot() {
-    const roomsOut = [...rooms.values()].map(({ action_results, ...room }) => room);
-    const sessionsOut = [...players.values()].map((p) => ({
-      id: p.id, token_hash: p.token_hash, name: p.name, account_id: p.account_id,
-      room_id: p.room_id, seat: p.seat, disconnected_at: p.connected ? clock() : p.disconnected_at,
-      ...(p.bot ? { bot: true } : {}),
-      ...(p.look ? { look: p.look } : {}),
-      ...(p.avatar ? { avatar: p.avatar } : {}),
-      ...((p.blocked_players || []).length ? { blocked_players: p.blocked_players } : {}),
-      ...(p.chat_muted_until > clock() ? { chat_muted_until: p.chat_muted_until } : {}),
-    }));
-    return { version: 1, saved_at: clock(), sessions: sessionsOut, rooms: roomsOut };
-  }
-  function persistLive(force = false) {
-    const snap = liveSnapshot();
-    const key = JSON.stringify({ ...snap, saved_at: 0, sessions: snap.sessions.map(({ disconnected_at, ...s }) => s) });
-    if (!force && key === lastLive) return;
-    lastLive = key;
-    store.save("live", snap);
-  }
+  const saver = createLiveSaver({
+    store, rooms, players,
+    views: {
+      room: ({ action_results, ...room }) => room,
+      session: (p) => ({
+        id: p.id, token_hash: p.token_hash, name: p.name, account_id: p.account_id, room_id: p.room_id, seat: p.seat,
+        ...(p.bot ? { bot: true } : {}),
+        ...(p.look ? { look: p.look } : {}),
+        ...(p.avatar ? { avatar: p.avatar } : {}),
+        ...((p.blocked_players || []).length ? { blocked_players: p.blocked_players } : {}),
+        ...(p.chat_muted_until > clock() ? { chat_muted_until: p.chat_muted_until } : {}),
+      }),
+    },
+  });
   function restoreLive() {
-    const saved = store.load("live", null);
-    if (!saved || !Array.isArray(saved.sessions) || !Array.isArray(saved.rooms)) return;
+    const items = { rooms: saver.load("room"), sessions: saver.load("session") };
+    // Servers before 2027 kept everything in one document. When there is one, that server ran last.
+    const old = store.load("live", null);
+    const saved = old && Array.isArray(old.sessions) && Array.isArray(old.rooms) ? old : items;
     const now = clock();
     for (const s of saved.sessions) {
       if (!s || typeof s.id !== "string" || typeof s.token_hash !== "string") continue;
-      const session = { id: s.id, token: null, token_hash: s.token_hash, name: safeDisplayName(s.name), account_id: s.account_id || null, ws: null, connected: false, room_id: s.room_id || null, seat: s.seat ?? null, disconnected_at: now };
+      const session = { id: s.id, token: null, token_hash: s.token_hash, name: safeDisplayName(s.name), account_id: s.account_id || null, ws: null, connected: false, room_id: s.room_id || null, seat: s.seat ?? null, disconnected_at: now, restored: true };
       if (session.account_id && !accounts.get(session.account_id)) session.account_id = null;
       if (Array.isArray(s.blocked_players)) session.blocked_players = s.blocked_players;
       if (LOOK.test(s.look || "")) session.look = s.look;
@@ -364,7 +363,8 @@ function createGameServer(options = {}) {
       if (p.room_id && (!room || !findMember(room, p.id))) { p.room_id = null; p.seat = null; }
     }
     dropFreeBots();
-    lastLive = "";
+    saver.saveAll();
+    if (old) store.save("live", null);
   }
 
   // --- presence ----------------------------------------------------------
@@ -470,6 +470,7 @@ function createGameServer(options = {}) {
     return out;
   }
   function broadcast(room, message) {
+    saver.roomChanged(room);
     const payload = { ...message, room: snapshot(room) };
     for (const m of room.seats) if (m) {
       const p = players.get(m.id);
@@ -761,9 +762,9 @@ function createGameServer(options = {}) {
     const paying = room.entry ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
     for (const accountId of paying) addCoinMove(accountId, { id: room.match_id + ":entry", kind: "entry", coins: -room.entry });
     if (paying.length) accounts.saveAccounts();
+    saver.saveRoom(room, true);
     broadcast(room, { type: "MATCH_STARTED", match_id: room.match_id, sequence: 0 });
     paying.forEach(sendAccount);
-    persistLive(true);
     schedulePresence();
   }
 
@@ -778,6 +779,8 @@ function createGameServer(options = {}) {
     const message = { type: "MATCH_EVENT", events, sequence: room.state.sequence, ...extra };
     setTurnDeadline(room, events);
     planBot(room, events);
+    // Saved before anyone sees it, so no restart can take back a roll the players saw.
+    saver.saveRoom(room);
     broadcast(room, message);
     if (room.state.phase === 2) completeMatch(room);
     return message;
@@ -834,9 +837,10 @@ function createGameServer(options = {}) {
     room.completed_at = clock();
     room.turn_deadline = null;
     room.bot_due = null;
+    // Together with the coins and the history above: a restart never pays a match twice.
+    saver.saveRoom(room, true);
     broadcast(room, { type: "MATCH_COMPLETED", result: publicResult(result) });
     for (const row of result.players) if (row.account_id) sendAccount(row.account_id);
-    persistLive(true);
     if (room.tournament_id) onTournamentMatchDone(room, result);
     schedulePresence();
   }
@@ -1092,7 +1096,7 @@ function createGameServer(options = {}) {
       session.name = safeDisplayName("");
       sendTo(session, { type: "ACCOUNT_DELETED", player_id: session.id });
     }
-    persistLive(true);
+    saver.saveAll();
     for (const t of touched) notifyTournament(t);
     schedulePresence();
   }
@@ -1107,6 +1111,7 @@ function createGameServer(options = {}) {
     if (room) {
       const m = findMember(room, session.id);
       if (m) {
+        if (room.status === "PLAYING" && m.absent_since != null) latency.count("rejoins");
         m.absent_since = null;
         // Back on their own turn: a fresh full timer, so they can take it themselves.
         if (room.status === "PLAYING" && room.state.phase !== 2 && currentMember(room) === m) {
@@ -1116,6 +1121,7 @@ function createGameServer(options = {}) {
       sendRoom(room);
       send(ws, { type: "RESYNC", room: snapshot(room) });
     }
+    saver.sessionChanged(session);
     if (session.account_id) {
       for (const t of tournaments.values()) if (T.isActiveFor(t, session.account_id)) send(ws, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, session.account_id) });
     }
@@ -1128,9 +1134,11 @@ function createGameServer(options = {}) {
     const ip = ws.clientIp || "unknown";
     if (rateLimits) {
       const who = ws.player && !IP_LIMITED.has(msg.type) ? "player:" + ws.player.id : "ip:" + ip;
-      if (!consumeRateLimit(ip + ":ALL", 1200, 10_000)) return fail(ws, "RATE_LIMITED");
-      // Voice frames are limited per player in chat.js, so they do not use up the shared budget.
+      // Voice frames are limited per player in chat.js, so they do not use up the shared budgets.
+      if (!(ws.player && msg.type === "VOICE_DATA") && !consumeRateLimit(ip + ":ALL", 1200, 10_000)) return fail(ws, "RATE_LIMITED");
       if (ws.player && msg.type !== "VOICE_DATA" && !consumeRateLimit("player:" + ws.player.id + ":ALL", 120, 10_000)) return fail(ws, "RATE_LIMITED");
+      // One room cannot keep the server busy for all others. Rolls, moves and keep-alives always pass.
+      if (ws.player && ws.player.room_id && !ROOM_FREE.has(msg.type) && !consumeRateLimit("room:" + ws.player.room_id, 300, 10_000)) return fail(ws, "RATE_LIMITED", { request: msg.type });
       const [limit, windowMs] = RATE_WINDOWS[msg.type] || RATE_WINDOWS.DEFAULT;
       if (!consumeRateLimit(who + ":" + msg.type, limit, windowMs)) return fail(ws, "RATE_LIMITED", { request: msg.type });
     }
@@ -1181,8 +1189,11 @@ function createGameServer(options = {}) {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: accountView(accounts.get(session.account_id)), auth_error: authError,
       in_room: !!(session.room_id && rooms.has(session.room_id)),
+      // First time back in a match that was taken over from before a restart.
+      ...(session.restored && (rooms.get(session.room_id) || {}).status === "PLAYING" ? { restarted: true } : {}),
       turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, coin_entries: coinEntries(), live_settings: live.view(), social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
+    session.restored = false;
     afterIdentity(ws, session);
   }
 
@@ -1774,7 +1785,7 @@ function createGameServer(options = {}) {
   Object.assign(COMMANDS, chat.commands);
   const friends = createFriends({
     store, clock, players, rooms, accounts, send, sendTo, sessionForAccount, playerStatus, isAdmin, accountView, reachable: push.reaches,
-    schedulePresence, persistLive, roomChanged: sendRoom, history: () => history, chatHistory: (roomId) => chat._history.get(roomId),
+    schedulePresence, persistLive: saver.saveAll, roomChanged: sendRoom, history: () => history, chatHistory: (roomId) => chat._history.get(roomId),
   });
   Object.assign(COMMANDS, friends.commands);
 
@@ -2001,7 +2012,7 @@ function createGameServer(options = {}) {
     for (const [key, bucket] of rateBuckets) if (now - bucket.started_at > 60 * 60_000) rateBuckets.delete(key);
     for (const [key, pending] of socialPending) if (now - pending.created_at > SOCIAL_PENDING_TTL_MS) socialPending.delete(key);
     friends.tick();
-    persistLive();
+    saver.tick();
   }
 
   // --- admin ---------------------------------------------------------------
@@ -2124,18 +2135,18 @@ function createGameServer(options = {}) {
   }
   ensureQuickCup();
   resumeTournamentsAfterRestart();
-  persistLive(true);
+  saver.saveAll();
 
   /** Writes everything to the store now (call before the process exits). */
   function flush() {
-    persistLive(true);
+    saver.saveAll();
     persistTournaments();
     persistCloud();
     store.save("history", history);
     accounts.saveAccounts();
   }
 
-  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, liveSettings: () => live.view(), _internals: { players, rooms, tournaments, accounts, history: () => history } };
+  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, liveSettings: () => live.view(), _internals: { players, rooms, saver, tournaments, accounts, history: () => history } };
 }
 
 module.exports = { createGameServer, safeDisplayName, makeRateLimiter, PROTOCOL_VERSION };
