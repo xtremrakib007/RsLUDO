@@ -44,7 +44,7 @@ const DICE_STYLES := [
 ## keeps the seat's colour, so every pawn can still be told apart. Looks only.
 const TOKENS := [
 	{"id": "classic", "title": "Classic", "price": 0},
-	{"id": "king", "title": "King", "price": 500},
+	{"id": "king", "title": "King", "title_f": "Queen", "price": 500},
 	{"id": "ninja", "title": "Ninja", "price": 800},
 	{"id": "wizard", "title": "Wizard", "price": 800},
 	{"id": "hero", "title": "Hero", "price": 1000},
@@ -151,6 +151,17 @@ static func token(token_id: String) -> Dictionary:
 		if entry.id == token_id:
 			return entry
 	return TOKENS[0]
+
+
+## A token worn by a male ("m") or female ("f") avatar, as PawnToken.look takes it.
+static func look_with(token_id: String, avatar: String) -> String:
+	return "%s_%s" % [token_id, avatar] if avatar in ["m", "f"] else token_id
+
+
+## The token's name; a few differ for a female avatar.
+static func token_title(token_id: String, avatar: String) -> String:
+	var entry := token(token_id)
+	return str(entry.get("title_f", entry.title) if avatar == "f" else entry.title)
 
 
 ## What the places win at a coin table where everyone pays `entry` (server/src/coins.js

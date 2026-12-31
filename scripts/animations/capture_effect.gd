@@ -3,7 +3,7 @@ extends Node2D
 ## One short visual effect drawn in code. `progress` runs 0 -> 1 (tweened by
 ## CaptureAnimator) and the animator frees it afterwards. Stylized action, no gore.
 
-enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST, BLOOD_SPLATTER, TRACER, MUZZLE_FLASH, SMOKE, CASING, GLINT, GUST, LEAVES, CANNON, ANVIL, LAUGH }
+enum Kind { BEAM, SLASH, SPARKLES, BURST, CONFETTI, POOF, CHARGE, FLASH, SHOCKWAVE, DEBRIS, SPEEDLINES, DUST, BLOOD_SPLATTER, TRACER, MUZZLE_FLASH, SMOKE, CASING, GLINT, GUST, LEAVES, CANNON, ANVIL, LAUGH, STORM, LIGHTNING, ZAP, ENERGY_BEAM, TRAIL }
 
 var kind: int = Kind.BURST
 var from_point: Vector2 = Vector2.ZERO
@@ -103,6 +103,92 @@ func _draw() -> void:
 			_draw_anvil()
 		Kind.LAUGH:
 			_draw_laugh()
+		Kind.STORM:
+			_draw_storm()
+		Kind.LIGHTNING:
+			_draw_lightning()
+		Kind.ZAP:
+			_draw_zap()
+		Kind.ENERGY_BEAM:
+			_draw_energy_beam()
+		Kind.TRAIL:
+			_draw_trail()
+
+
+## The sky darkens over the whole board (from_point to to_point) and clouds gather at the top.
+func _draw_storm() -> void:
+	var strength := clampf(progress * 6.0, 0.0, 1.0) * _fade(0.75)
+	draw_rect(Rect2(from_point, to_point - from_point), Color(0.02, 0.03, 0.12, 0.5 * strength))
+	var at := Vector2(angle, from_point.y)
+	for i in 9:
+		var p := at + Vector2((i - 4) * size_px * 0.42 + sin(progress * 5.0 + i) * size_px * 0.06, (i % 2) * size_px * 0.16)
+		draw_circle(p, size_px * (0.36 + 0.1 * _rand(i, 40)), Color(0.2, 0.23, 0.36, 0.9 * strength))
+	for i in 7:
+		draw_circle(at + Vector2((i - 3) * size_px * 0.42, -size_px * 0.1), size_px * 0.26, Color(0.36, 0.41, 0.56, 0.8 * strength))
+
+
+## A jagged bolt between two points. It takes a new shape a few times a second.
+func _bolt(a: Vector2, b: Vector2, shape: int, sway: float, width: float, alpha: float) -> PackedVector2Array:
+	var points := PackedVector2Array([a])
+	var side := (b - a).orthogonal().normalized()
+	var count := clampi(int(a.distance_to(b) / maxf(size_px * 0.28, 1.0)), 3, 14)
+	for i in range(1, count):
+		points.append(a.lerp(b, float(i) / count) + side * (_rand(i, shape) - 0.5) * sway)
+	points.append(b)
+	draw_polyline(points, Color(0.3, 0.6, 1.0, 0.35 * alpha), width * 4.0, true)
+	draw_polyline(points, Color(0.55, 0.85, 1.0, 0.9 * alpha), width * 1.8, true)
+	draw_polyline(points, Color(1, 1, 1, alpha), width * 0.8, true)
+	return points
+
+
+## Lightning striking from the sky, with side branches and a glow where it lands.
+func _draw_lightning() -> void:
+	var fade := _fade(0.6)
+	var shape := 50 + int(progress * 5.0)
+	var main := _bolt(from_point, to_point, shape, size_px * 0.7, size_px * 0.09, fade)
+	for i in range(1, main.size() - 1, 2):
+		var out := Vector2((1.0 if i % 4 == 1 else -1.0) * size_px * (0.4 + 0.4 * _rand(i, shape + 1)), size_px * 0.5)
+		_bolt(main[i], main[i] + out, shape + i, size_px * 0.3, size_px * 0.04, fade * 0.8)
+	draw_circle(to_point, size_px * 0.5, Color(0.5, 0.8, 1.0, 0.35 * fade))
+	draw_circle(to_point, size_px * 0.2, Color(1, 1, 1, 0.9 * fade))
+
+
+## Small bolts running out along the ground in every direction.
+func _draw_zap() -> void:
+	var fade := _fade(0.45)
+	var shape := 80 + int(progress * 6.0)
+	var reach := size_px * (0.5 + 1.3 * clampf(progress * 3.0, 0.0, 1.0))
+	for i in 7:
+		var a := i * TAU / 7.0 + _rand(i, 81) * 0.5
+		var tip := to_point + Vector2(cos(a), sin(a) * 0.55) * reach * (0.7 + 0.5 * _rand(i, 82))
+		_bolt(to_point, tip, shape + i * 3, size_px * 0.4, size_px * 0.05, fade)
+
+
+## The armour's energy beam: a steady bright line with rings running along it.
+func _draw_energy_beam() -> void:
+	var tip := from_point.lerp(to_point, clampf(progress * 6.0, 0.0, 1.0))
+	var fade := _fade(0.75)
+	var width := size_px * 0.26 * (1.0 + 0.12 * sin(progress * 70.0)) * (0.4 + 0.6 * fade)
+	draw_line(from_point, tip, Color(color, 0.22 * fade), width * 2.8, true)
+	draw_line(from_point, tip, Color(color, 0.85 * fade), width * 1.3, true)
+	draw_line(from_point, tip, Color(1, 1, 1, fade), width * 0.6, true)
+	var across := (to_point - from_point).orthogonal().normalized() * width
+	for i in 4:
+		var p := from_point.lerp(tip, fposmod(progress * 4.0 + i * 0.25, 1.0))
+		draw_line(p - across, p + across, Color(1, 1, 1, 0.7 * fade), maxf(1.0, width * 0.16), true)
+	draw_circle(from_point, width * 1.1, Color(1, 1, 1, 0.9 * fade))
+	draw_circle(tip, width * (1.5 + 0.3 * sin(progress * 90.0)), Color(color.lightened(0.5), 0.8 * fade))
+
+
+## The streak left behind by something very fast.
+func _draw_trail() -> void:
+	var fade := 1.0 - progress
+	var side := (to_point - from_point).orthogonal().normalized()
+	for i in 3:
+		var offset := side * size_px * (i - 1) * 0.36
+		var width := size_px * (0.2 if i == 1 else 0.1) * fade
+		var c := Color(color if i == 1 else Color.WHITE, 0.6 * fade)
+		draw_colored_polygon(PackedVector2Array([from_point + offset, to_point + offset + side * maxf(width, 0.5), to_point + offset - side * maxf(width, 0.5)]), c)
 
 
 func _draw_beam() -> void:

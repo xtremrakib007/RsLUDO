@@ -585,7 +585,10 @@ func update_display_name(name: String) -> void:
 ## Tells the server which token your pawns wear, so other players see it too.
 func send_look() -> void:
 	if is_connected_to_server():
-		_send({"type": "SET_LOOK", "look": AppState.token_look})
+		_send({"type": "SET_LOOK", "look": AppState.token_look, "avatar": AppState.avatar})
+## How a player in a room looks: the token, and the male or female avatar if they chose one.
+static func look_of(player: Dictionary) -> String:
+	return Rewards.look_with(str(player.get("look", "classic")), str(player.get("avatar", "")))
 func request_account() -> void: _send({"type": "ACCOUNT"})
 
 ## Starts sign-in with Google (or Facebook, Microsoft, phone, as the server offers)
@@ -947,11 +950,11 @@ func enter_match(room: Dictionary, watch: bool = false) -> bool:
 		var player := config.player_at_seat(seat)
 		if player != null:
 			player.display_name = str(data.get("display_name", "Guest"))
-			player.look = str(data.get("look", "classic"))
+			player.look = look_of(data)
 		if str(data.get("player_id", "")) == player_id:
 			local_seat = seat
 			if player != null and not watch:
-				player.look = AppState.token_look
+				player.look = AppState.my_look()
 	if watch:
 		local_seat = -1
 	elif local_seat < 0:

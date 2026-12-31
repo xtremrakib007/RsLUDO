@@ -20,7 +20,9 @@ var sfx_enabled := true
 var sfx_volume := DEFAULT_SFX_VOLUME
 const MAX_AUDIO_VOICES := 8
 ## Capture sounds made with layered noise, filters and decaying tones (see _build_realistic_stream).
-const REALISTIC_EFFECTS := ["capture_start", "capture_sniper", "capture_bolt", "capture_hit", "capture_kick", "capture_whoosh", "capture_slash", "capture_bonk", "capture_fall"]
+const REALISTIC_EFFECTS := ["capture_start", "capture_sniper", "capture_bolt", "capture_hit", "capture_kick", "capture_whoosh", "capture_slash", "capture_bonk", "capture_fall", "capture_thunder", "capture_energy", "capture_boom"]
+## Longer capture sounds, made ahead with the winning ones so an attack never waits.
+const LONG_CAPTURE_EFFECTS := ["capture_thunder", "capture_energy", "capture_boom"]
 ## Cartoon capture sounds for the funny attacks (see _build_funny_stream): voices,
 ## whistles, clangs and boings, all synthesized here and made as loud as the rest.
 const FUNNY_EFFECTS := ["capture_sneeze", "capture_cannon", "capture_giggle", "capture_clang", "capture_whistle", "capture_fall_whistle", "capture_boing", "capture_squeak", "capture_pop"]
@@ -153,8 +155,17 @@ func play_capture_impact(style_name: String) -> void:
 			_play("capture_giggle", randf_range(0.97, 1.06))
 		"Anvil":
 			_play("capture_clang", randf_range(0.96, 1.04))
+		"Armor":
+			_play("capture_energy", randf_range(0.98, 1.02))
+		"Sky Hero":
+			_play("capture_boom", randf_range(0.96, 1.04))
 		_:
 			_play("capture_hit", randf_range(0.96, 1.04))
+
+
+## Lightning striking close by.
+func play_capture_thunder() -> void:
+	_play("capture_thunder", randf_range(0.95, 1.05))
 
 
 ## Working a rifle bolt: lift, pull back, push forward, lock.
@@ -245,7 +256,7 @@ func play_firework_boom() -> void:
 ## Makes the long winning sounds in the background while a match is on, so the
 ## result screen opens without a pause.
 func prepare_victory() -> void:
-	for effect in PARTY_EFFECTS:
+	for effect in PARTY_EFFECTS + LONG_CAPTURE_EFFECTS:
 		if _cache.has(effect) or _preparing.has(effect):
 			continue
 		_preparing[effect] = WorkerThreadPool.add_task(func() -> void:
@@ -431,6 +442,12 @@ func _build_realistic_stream(effect: String) -> AudioStreamWAV:
 			duration = 0.7
 		"capture_fall":
 			duration = 0.45
+		"capture_thunder":
+			duration = 1.8
+		"capture_energy":
+			duration = 1.0
+		"capture_boom":
+			duration = 1.0
 	var frames := int(SAMPLE_RATE * duration)
 	var out := PackedFloat32Array()
 	out.resize(frames)
@@ -506,6 +523,28 @@ func _build_realistic_stream(effect: String) -> AudioStreamWAV:
 				phase += TAU * (80.0 - 35.0 * minf(t / 0.25, 1.0)) * dt
 				lp += 0.08 * (n - lp)
 				v = sin(phase) * exp(-t * 12.0) * 0.9 + lp * exp(-t * 14.0) * 1.0
+			"capture_thunder":
+				# A tearing crack, then a rumble that rolls away.
+				var crackle := 1.0 if rng.randf() < 0.05 else 0.25
+				lp += 0.035 * (n - lp)
+				lp2 += 0.3 * (n - lp2)
+				v = hp * crackle * exp(-t * 14.0) * 1.3 + lp2 * exp(-t * 18.0) * 1.2
+				v += lp * (1.0 - exp(-t * 30.0)) * exp(-t * 2.2) * 3.2 * (0.7 + 0.3 * sin(t * 23.0) * sin(t * 9.0))
+			"capture_energy":
+				# Charging for 0.35 s with a rising hum, then a bright steady beam.
+				if t < 0.35:
+					phase += TAU * lerpf(180.0, 900.0, pow(t / 0.35, 2.0)) * dt
+					v = (sin(phase) + 0.3 * sin(phase * 2.0)) * (t / 0.35) * 0.45
+				else:
+					var c := t - 0.35
+					phase += TAU * (420.0 + 500.0 * exp(-c * 9.0)) * dt
+					lp += 0.3 * (n - lp)
+					v = (sin(phase) + 0.45 * sin(phase * 1.51) + 0.25 * sin(phase * 3.02)) * exp(-c * 4.5) * 0.7 + lp * exp(-c * 6.0) * 0.9
+			"capture_boom":
+				# A sonic boom: a punch, a deep drop and air rushing after it.
+				phase += TAU * (42.0 + 95.0 * exp(-t * 14.0)) * dt
+				lp += 0.07 * (n - lp)
+				v = sin(phase) * exp(-t * 5.0) * 1.1 + n * exp(-t * 45.0) * 0.8 + lp * exp(-t * 4.0) * 1.3
 		out[i] = v
 	if effect == "capture_sniper":
 		out = _add_echo(out, [0.13, 0.29, 0.52], [0.38, 0.22, 0.12])

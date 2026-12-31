@@ -68,7 +68,7 @@ func _player_row(index: int, player: LudoPlayer) -> Control:
 	var row_card := UIKit.card(Palette.PANEL, 20, 10)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	var preview := PawnPreview.new(player.seat, AppState.token_look if player.seat == _config.owner_seat else "classic")
+	var preview := PawnPreview.new(player.seat, AppState.my_look() if player.seat == _config.owner_seat else "classic")
 	preview.custom_minimum_size = Vector2(46, 54)
 	row.add_child(preview)
 	var fields := VBoxContainer.new()

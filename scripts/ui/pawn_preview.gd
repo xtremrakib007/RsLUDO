@@ -29,7 +29,7 @@ func _ready() -> void:
 
 ## Shows the token you wear now.
 func wear_token() -> void:
-	look = AppState.token_look
+	look = AppState.my_look()
 
 
 func _place() -> void:

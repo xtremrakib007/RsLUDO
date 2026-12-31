@@ -193,7 +193,7 @@ func _top_bar() -> Control:
 		ring.draw_circle(c, r * 0.8, Color("24397a"))
 	)
 	ring.clip_contents = true
-	var avatar := PawnPreview.new(AppState.avatar_seat, AppState.token_look)
+	var avatar := PawnPreview.new(AppState.avatar_seat, AppState.my_look())
 	avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	avatar.offset_top = 6
 	ring.add_child(avatar)

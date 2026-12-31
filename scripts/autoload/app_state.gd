@@ -64,6 +64,9 @@ var board_theme: String = "classic"
 ## Tokens you own and the one your pawns wear (see Rewards.TOKENS).
 var owned_tokens: Array = ["classic"]
 var token_look: String = "classic"
+## Male ("m") or female ("f") avatar, for every token. Empty until the player chooses:
+## the hair then goes by the colour you play.
+var avatar: String = ""
 ## Coin-table entries and prizes already booked, by id, newest last (see book_coin_moves).
 var booked_moves: Array = []
 var event_week: int = -1
@@ -401,6 +404,20 @@ func use_token(token_id: String) -> bool:
 	return true
 
 
+## Chooses the male ("m") or female ("f") avatar.
+func use_avatar(kind: String) -> void:
+	if kind == avatar or not (kind in ["m", "f"]):
+		return
+	avatar = kind
+	_save_profile()
+	token_changed.emit()
+
+
+## How your pawns look: your token with your avatar (see PawnToken.look).
+func my_look() -> String:
+	return Rewards.look_with(token_look, avatar)
+
+
 func dice_colors() -> Array[Color]:
 	var style := Rewards.dice_style(dice_style)
 	return [Color(str(style.body)), Color(str(style.pip))] as Array[Color]
@@ -562,7 +579,7 @@ func _rewards_data() -> Dictionary:
 	return {
 		"coins": coins, "stats": stats.duplicate(), "daily_last_day": daily_last_day, "daily_streak": daily_streak,
 		"claimed_achievements": claimed_achievements.duplicate(), "owned_dice": owned_dice.duplicate(), "dice_style": dice_style,
-		"owned_tokens": owned_tokens.duplicate(), "token_look": token_look,
+		"owned_tokens": owned_tokens.duplicate(), "token_look": token_look, "avatar": avatar,
 		"owned_boards": owned_boards.duplicate(), "board_theme": board_theme,
 		"booked_moves": booked_moves.duplicate(),
 		"event_week": event_week, "event_progress": event_progress, "event_claimed": event_claimed, "event_id": event_id,
@@ -599,6 +616,8 @@ func _apply_rewards_data(data: Dictionary) -> void:
 		token_look = str(data.get("token_look", "classic"))
 	if not ("classic" in owned_tokens):
 		owned_tokens.push_front("classic")
+	if data.has("avatar"):
+		avatar = str(data.avatar) if str(data.avatar) in ["m", "f"] else ""
 	if not (token_look in owned_tokens):
 		token_look = "classic"
 	booked_moves = _strings(data.get("booked_moves"))
