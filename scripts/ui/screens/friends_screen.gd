@@ -17,7 +17,6 @@ func build() -> void:
 	_list.add_theme_constant_override("separation", 12)
 	content.add_child(_list)
 	OnlineService.friends_changed.connect(_render)
-	InviteAlerts.changed.connect(_render)
 	OnlineService.account_changed.connect(func(_account: Dictionary) -> void: _render())
 	OnlineService.presence_changed.connect(func(_count: int, _players: Array) -> void: _refresh_wanted = true)
 	OnlineService.connection_changed.connect(func(connected: bool, _detail: String) -> void:
@@ -69,8 +68,6 @@ func _render() -> void:
 			for r in requests:
 				_request_row(r)
 		var friends := sorted_friends(data.get("friends", []))
-		if InviteAlerts.should_offer():
-			_alerts_card()
 		_section("YOUR FRIENDS (%d)" % friends.size())
 		if friends.is_empty():
 			_note("No friends yet. Add people you played with below, or tap a name in the match chat.")
@@ -97,23 +94,6 @@ func _sign_in_card() -> void:
 	var button := UIKit.button("SIGN IN", UIKit.ButtonKind.PRIMARY, 60)
 	button.pressed.connect(SceneRouter.goto.bind("account"))
 	box.add_child(button)
-	card.add_child(box)
-	_list.add_child(card)
-
-
-## Android app only, once: may friends reach this phone while the game is closed?
-func _alerts_card() -> void:
-	var card := UIKit.card(Palette.PANEL, 20, 18)
-	card.name = "InviteAlertsOffer"
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	box.add_child(UIKit.label("Get your friends' invites on your phone, also when RS Ludo is closed? You can turn this off in Settings.", 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
-	var yes := UIKit.button("GET INVITES", UIKit.ButtonKind.PRIMARY, 56)
-	yes.pressed.connect(InviteAlerts.turn_on)
-	box.add_child(yes)
-	var no := UIKit.button("NO THANKS", UIKit.ButtonKind.GHOST, 48)
-	no.pressed.connect(InviteAlerts.not_now)
-	box.add_child(no)
 	card.add_child(box)
 	_list.add_child(card)
 

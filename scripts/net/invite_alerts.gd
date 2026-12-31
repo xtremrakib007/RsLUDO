@@ -2,7 +2,8 @@ extends Node
 ## Friends' invites on the phone while the game is closed (autoload "InviteAlerts").
 ##
 ## Only in the Android app, through the RsLudoPush plugin (in addons/rsludo_ads);
-## elsewhere everything here does nothing. Off until the player says yes. While on and
+## elsewhere everything here does nothing. On from the start, as soon as Android lets
+## them through (Reminders asks for both); one switch in Settings turns them off. While on and
 ## signed in, the server knows this phone's Firebase token and a friend can invite it;
 ## tapping the notification opens rsludo://join/<code>, which InviteLinks picks up.
 
@@ -12,9 +13,8 @@ signal changed
 const PLUGIN_NAME := "RsLudoPush"
 const STATE_PATH := "user://invite_alerts.cfg"
 
-var enabled := false
-## The question on the Friends screen was answered (or put off); it is asked only once.
-var asked := false
+## What the player wants. active() also needs Android to let them through.
+var enabled := true
 var _token := ""
 var _plugin: Object = null
 var _path := STATE_PATH
@@ -23,6 +23,7 @@ var _path := STATE_PATH
 func _ready() -> void:
 	_load()
 	OnlineService.message_received.connect(_on_message)
+	Reminders.changed.connect(_on_notifications_answered)
 	if Engine.has_singleton(PLUGIN_NAME):
 		use_plugin(Engine.get_singleton(PLUGIN_NAME))
 
@@ -46,21 +47,14 @@ func active() -> bool:
 	return enabled and available() and bool(_plugin.call("allowed"))
 
 
-## Is it time to offer them? Once, to someone who has friends.
-func should_offer() -> bool:
-	return available() and not enabled and not asked and OnlineService.is_signed_in() \
-		and not (OnlineService.friends.get("friends", []) as Array).is_empty()
-
-
 func turn_on() -> void:
-	asked = true
+	enabled = true
 	_save()
 	if available():
 		_plugin.call("askPermission")
 
 
 func turn_off() -> void:
-	asked = true
 	enabled = false
 	_save()
 	if _plugin != null:
@@ -69,12 +63,6 @@ func turn_off() -> void:
 		# So that it also ends when the server cannot be told now.
 		_plugin.call("deleteToken")
 	_token = ""
-	changed.emit()
-
-
-func not_now() -> void:
-	asked = true
-	_save()
 	changed.emit()
 
 
@@ -108,9 +96,13 @@ func _on_token_ready(token: String) -> void:
 	_set_token.call_deferred(token)
 
 
-func _set_allowed(allowed: bool) -> void:
-	enabled = allowed
-	_save()
+## Android's answer to the reminders' question counts for invites too.
+func _on_notifications_answered() -> void:
+	refresh()
+	changed.emit()
+
+
+func _set_allowed(_allowed: bool) -> void:
 	refresh()
 	changed.emit()
 
@@ -125,12 +117,10 @@ func _set_token(token: String) -> void:
 func _load() -> void:
 	var file := ConfigFile.new()
 	if file.load(_path) == OK:
-		enabled = bool(file.get_value("invites", "enabled", false))
-		asked = bool(file.get_value("invites", "asked", false))
+		enabled = bool(file.get_value("invites", "enabled", true))
 
 
 func _save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("invites", "enabled", enabled)
-	file.set_value("invites", "asked", asked)
 	file.save(_path)

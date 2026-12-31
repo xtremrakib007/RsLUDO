@@ -37,7 +37,7 @@ func build() -> void:
 	effects.toggled.connect(_set_effects)
 	var effects_box := VBoxContainer.new()
 	effects_box.add_child(effects)
-	effects_box.add_child(UIKit.label("Moving lights, shining buttons and more sparkles and confetti. Phones start with this off for the smoothest play.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
+	effects_box.add_child(UIKit.label("Moving lights, shining buttons and more sparkles and confetti. Turn this off if the game stutters on your phone.", 17, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_LEFT, true))
 	content.add_child(_setting_card(effects_box))
 	if Reminders.available() or InviteAlerts.available():
 		_add_notifications_section()

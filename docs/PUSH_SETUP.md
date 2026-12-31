@@ -33,9 +33,10 @@ These values are in every installed app, so they are not secret.
 
 ## How it works
 
-- `scripts/net/invite_alerts.gd` (autoload `InviteAlerts`): the question on the Friends
-  screen, the switch in Settings, and telling the server this phone's token (`PUSH_ON`,
-  `PUSH_OFF`).
+- `scripts/net/invite_alerts.gd` (autoload `InviteAlerts`): the switch in
+  Settings, and telling the server this phone's token (`PUSH_ON`,
+  `PUSH_OFF`). Invites are on from the start; Android 13 and newer ask the player once, on
+  Home (`Reminders.ask_first`), and that answer counts for reminders and invites.
 - `addons/rsludo_ads/android/src/main/java/com/rsludo/push`: the permission, the token and
   the notification. The words come from the game, in the player's language. Nothing is shown
   while the game is on the screen, because it shows the invite itself.
