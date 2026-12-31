@@ -27,14 +27,30 @@ After a sleep the clocks go on as they were, and chat and voice are still set. A
 `server/cloudflare/match_lab` is a Worker of its own, `rsludo-match-lab`, with its own storage. It opens at most 60 matches a day, because the free plan's daily allowance is shared with the live game.
 
 ```bash
-LAB_KEY=... node server/tools/match_lab.js https://rsludo-match-lab.<account>.workers.dev 6 30
+cd server/cloudflare/match_lab
+npx wrangler deploy --secrets-file lab.json   # {"LAB_KEY": "any long random text"}; never commit this file
+curl -H "Authorization: Bearer $LAB_KEY" -d '{"matches":6,"seconds":36}' https://rsludo-match-lab.<account>.workers.dev/lab/play
 ```
 
-It plays made-up matches, restarts one without warning, keeps one busy, and checks that nobody misses a step and every result arrives once.
+It plays made-up matches (`server/tools/match_lab.js`), restarts one without warning, keeps one busy, leaves one alone, and checks that nobody misses a step and every result arrives once. The made-up players run in the same Worker but ask for a place in western Europe, and the matches for one in eastern North America. GitHub does not deploy this Worker: its Cloudflare token only reaches the live one, which is good.
 
-## Results
+## Results (31 December 2026, on Cloudflare)
 
-Being measured.
+Three runs of 7 matches with 4 players each, all checks passed. "The others" are 5 matches played at the same time. Times include the trip across the Atlantic.
+
+| Roll or move in the others | p50 | p95 | Slowest |
+| --- | --- | --- | --- |
+| Quiet | 107 to 119 ms | 124 to 134 ms | 159 ms |
+| While one match restarts | 107 to 119 ms | 124 to 134 ms | 160 ms |
+| While one match is kept busy | 107 to 118 ms | 133 ms | 163 ms |
+| (the busy one itself) | 492 to 785 ms | 669 to 889 ms | 889 ms |
+
+- **Restart:** all four players were back after 0.3 to 0.4 s, at the very step they had seen (target: 5 s).
+- **Sleep:** in the match nobody played, turns played themselves on time, it started again up to 3 times, and the connections stayed.
+- **Results:** each arrived once.
+- **Cost:** Cloudflare counted 3.6 GB-s for these matches so far (its numbers arrive late). Kept awake for the whole time they would have needed about 80. Each step writes about one row.
+
+**What this does not show:** how many players the service can carry (phase 6), phones on real networks, or the real app. No app has played on it yet.
 
 ## Before live matches can use it (phase 4)
 

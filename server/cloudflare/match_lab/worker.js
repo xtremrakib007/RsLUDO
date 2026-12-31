@@ -1,13 +1,14 @@
 // TEST Worker for matches on their own (docs/MATCH_ROOMS.md). Not the live server.
 //
+//   POST /lab/play {"matches":6,"seconds":36}  plays made-up matches and reports (../../tools/match_lab.js)
 //   POST /lab/matches {"count":2,"players":4}  opens matches; answers with a ticket per seat
-//   GET  /lab/results                          what was handed over, and how often twice
 //   WS   /match/<id>                           a seat in one match: HELLO with the ticket
 //
 // Everything but /match needs the header "Authorization: Bearer <LAB_KEY>".
 import { DurableObject } from "cloudflare:workers";
 import crypto from "node:crypto";
 import rules from "../../src/rules.js";
+import { playMatches } from "../../tools/match_lab.js";
 import { MatchRoom } from "../match_room.js";
 
 export class LabMatch extends MatchRoom {
@@ -51,19 +52,39 @@ function allowed(request, env) {
   return !!env.LAB_KEY && crypto.timingSafeEqual(got, want);
 }
 
-async function openMatches(env, { count = 1, players = 4, ...flags }) {
-  if (!(count >= 1 && count <= 50) || !rules.PLAYER_COUNTS.includes(players)) return Response.json({ error: "count 1 to 50, players 2 to 6" }, { status: 400 });
-  if (!(await env.KEEPER.getByName("main").reserve(count))) return Response.json({ error: "enough matches for today" }, { status: 429 });
-  const matches = await Promise.all(Array.from({ length: count }, async () => {
+/** Where made-up players live, and where their matches do: apart, so one cannot hold up the other. */
+const PLAYERS_IN = "weur", MATCHES_IN = "enam";
+
+export class LabPlayers extends DurableObject {
+  async play(matches, seconds) {
+    const { env } = this, match = (id) => env.MATCH.getByName(id);
+    return playMatches({
+      open: (count) => openMatches(env, { count }),
+      connect: async (id) => {
+        const { webSocket } = await match(id).fetch("https://lab/match/" + id, { headers: { Upgrade: "websocket" } });
+        webSocket.accept();
+        return webSocket;
+      },
+      crash: (id) => match(id).crash().catch(() => {}),
+      burn: (id, ms) => match(id).burn(ms),
+      starts: (id) => match(id).starts(),
+      results: () => env.KEEPER.getByName("main").results(),
+    }, matches, seconds);
+  }
+}
+
+async function openMatches(env, { count = 1, players = 4 }) {
+  if (!(count >= 1 && count <= 50) || !rules.PLAYER_COUNTS.includes(players)) throw Error("count 1 to 50, players 2 to 6");
+  if (!(await env.KEEPER.getByName("main").reserve(count))) throw Error("enough matches for today");
+  return Promise.all(Array.from({ length: count }, async () => {
     const match_id = crypto.randomUUID();
     const seats = rules.seatsFor(players).map((seat, i) => ({ id: crypto.randomUUID(), name: "Test " + (i + 1), seat, ticket: crypto.randomBytes(32).toString("hex") }));
-    await env.MATCH.getByName(match_id).create({
-      match_id, quick_game: !!flags.quick_game, kill_game: !!flags.kill_game,
+    await env.MATCH.getByName(match_id, { locationHint: MATCHES_IN }).create({
+      match_id,
       players: seats.map(({ ticket, ...p }) => ({ ...p, ticket_hash: crypto.createHash("sha256").update(ticket).digest("hex") })),
     });
     return { match_id, seats };
   }));
-  return Response.json({ matches });
 }
 
 export default {
@@ -73,13 +94,12 @@ export default {
     // Straight to the match: nothing shared is asked on the way.
     if (area === "match" && /^[0-9a-f-]{36}$/.test(id || "")) return env.MATCH.getByName(id).fetch(request);
     if (!allowed(request, env)) return new Response("Not found", { status: 404 });
-    if (area === "lab" && id === "results") return Response.json(await env.KEEPER.getByName("main").results());
     if (request.method === "POST" && area === "lab") {
       const body = await request.json().catch(() => ({}));
-      if (id === "matches") return openMatches(env, body);
-      if (id === "crash") { await env.MATCH.getByName(String(body.match_id)).crash().catch(() => {}); return Response.json({ ok: true }); }
-      if (id === "starts") return Response.json({ starts: await env.MATCH.getByName(String(body.match_id)).starts() });
-      if (id === "burn") { await env.MATCH.getByName(String(body.match_id)).burn(Math.min(200, Number(body.ms) || 0)); return Response.json({ ok: true }); }
+      try {
+        if (id === "matches") return Response.json({ matches: await openMatches(env, body) });
+        if (id === "play") return new Response((await env.PLAYERS.getByName("main", { locationHint: PLAYERS_IN }).play(Math.min(20, body.matches || 6), Math.min(60, body.seconds || 36))).join("\n") + "\n");
+      } catch (e) { return new Response("Failed: " + e.message + "\n", { status: 500 }); }
     }
     return new Response("Not found", { status: 404 });
   },
