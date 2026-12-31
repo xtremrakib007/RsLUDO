@@ -1,0 +1,158 @@
+"use strict";
+// One match on its own: the same game server (rules, bots, timers, chat, voice), but with a
+// single room, its own store and its own clock. PROTOTYPE: only the test Worker in
+// server/cloudflare/match_lab uses it. The design is in docs/MATCH_ROOMS.md.
+//
+// It may lose its memory at any moment: put to sleep between two actions while the players
+// stay connected, or restarted, which cuts them off. Everything it needs is in the store
+// before a player sees it, and it never keeps a timer running: `nextDue()` says when it
+// wants to be woken.
+const { createGameServer } = require("./game_server");
+
+const COMMANDS = new Set([
+  "ROLL_REQUEST", "MOVE_REQUEST", "RESYNC_REQUEST", "FORFEIT", "LEAVE_ROOM", "PING",
+  "CHAT_SEND", "CHAT_HISTORY", "EMOTE", "VOICE_STATE", "VOICE_DATA",
+]);
+/** These change nothing that has to be kept. */
+const KEEPS_NOTHING = new Set(["PING", "VOICE_DATA", "EMOTE", "CHAT_HISTORY", "RESYNC_REQUEST"]);
+const RECONNECT_MS = 90_000;
+const SILENCE_MS = 40_000;
+/** How long a finished match can still be looked at. */
+const COMPLETED_TTL_MS = 10 * 60_000;
+/** Waits between tries to hand over the result. */
+const RETRY_MS = [2_000, 5_000, 15_000, 60_000, 5 * 60_000];
+
+/** Only this match's own documents reach the store; the game server's other ones stay empty. */
+function matchStore(store, live) {
+  return {
+    load(name, fallback) {
+      if (name === "live_settings") return live || fallback;
+      return name === "history" ? store.load("history", fallback) : fallback;
+    },
+    save(name, value) { if (name === "history") store.save("history", value); },
+    loadItems: (kind) => store.loadItems(kind),
+    saveItems: (kind, puts, gone) => store.saveItems(kind, puts, gone),
+  };
+}
+
+/**
+ * `store`: this match's own. `deliver(result)`: hands the result to whoever counts wins and
+ * coins; resolves once it is safely there, and may be called again with the same result.
+ * `sockets`: [{ ws, id, last_rx }] that stayed connected while it was asleep.
+ */
+function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...options }) {
+  const reconnectMs = options.reconnectMs ?? RECONNECT_MS;
+  const silenceMs = options.silenceMs ?? SILENCE_MS;
+  const completedTtlMs = options.completedTtlMs ?? COMPLETED_TTL_MS;
+  let setup = store.load("setup", null);
+  let handover = store.load("handover", { done: false, tries: 0, next_at: 0 });
+  let delivering = false;
+  let game = null;
+
+  function run() {
+    game = createGameServer({
+      ...options, reconnectMs, silenceMs, completedTtlMs, clock,
+      store: matchStore(store, setup.live_settings),
+      autoTournaments: false, social: null, pushSend: null,
+      onlyMatch: { commands: COMMANDS, sockets },
+    });
+    const { players, chat } = game._internals;
+    for (const { ws, last_rx } of sockets) Object.assign(ws, { lastRx: last_rx || clock(), sendsPings: true });
+    chat.restore(setup.match_id, store.load("chat", {}), (id) => !!(players.get(id) || {}).connected);
+  }
+  const theRoom = () => (game ? game._internals.rooms.get(setup.match_id) : null);
+
+  /**
+   * Opens the match. Asked again for the same match it changes nothing, so whoever opens
+   * matches can safely retry. `players`: [{ id, name, ticket_hash, account_id, seat, look, avatar, party, bot, blocked_players }].
+   */
+  function create(next) {
+    if (setup) {
+      if (setup.match_id !== next.match_id) throw Error("OTHER_MATCH");
+      return { created: false };
+    }
+    const { players, live_settings, ...room } = next;
+    setup = { match_id: next.match_id, live_settings: live_settings || null };
+    store.save("setup", setup);
+    store.saveItems("session", players.map((p) => [p.id, JSON.stringify({
+      id: p.id, token_hash: p.ticket_hash, name: p.name, account_id: null, room_id: next.match_id, seat: p.seat,
+      look: p.look, avatar: p.avatar, bot: p.bot, blocked_players: p.blocked_players,
+    })]), []);
+    const seats = players.map((p) => ({ id: p.id, account_id: p.account_id || null, seat: p.seat, ready: true, idle_turns: 0, ...(p.party ? { party: p.party } : {}) }));
+    store.saveItems("room", [[next.match_id, JSON.stringify({
+      code: "", host_id: players[0].id, ...room, id: next.match_id, status: "LOBBY", player_count: seats.length, seats, state: null, created_at: clock(), turn_deadline: null,
+    })]], []);
+    run();
+    game._internals.startMatch(theRoom());
+    game._internals.saver.tick();
+    return { created: true };
+  }
+
+  /** The finished match, until it is handed over. */
+  function result() { return setup && !handover.done ? store.load("history", [])[0] || null : null; }
+  function saveHandover(change) { handover = { ...handover, ...change }; store.save("handover", handover); }
+  async function handOver() {
+    const finished = result();
+    if (!finished || delivering || clock() < handover.next_at) return;
+    delivering = true;
+    // Written first: if this stops halfway, the next wake-up tries again.
+    saveHandover({ tries: handover.tries + 1, next_at: clock() + RETRY_MS[Math.min(handover.tries, RETRY_MS.length - 1)] });
+    try {
+      await deliver(finished);
+      saveHandover({ done: true });
+    } catch (e) {
+      console.error("result not handed over yet:", String((e && e.message) || e));
+    } finally { delivering = false; }
+  }
+
+  function connect(ws, ip) {
+    const conn = game.connect(ws, ip);
+    return {
+      async message(raw) {
+        await conn.message(raw);
+        const type = (/"type"\s*:\s*"([A-Z_]+)"/.exec(String(raw).slice(0, 4000)) || [])[1];
+        if (KEEPS_NOTHING.has(type)) return;
+        if (type === "CHAT_SEND" || type === "VOICE_STATE") store.save("chat", game._internals.chat.dump(setup.match_id));
+        game._internals.saver.tick();
+        await handOver();
+      },
+      close() { conn.close(); game._internals.saver.tick(); },
+    };
+  }
+
+  /** Plays whatever is due: bots, time that ran out, players gone too long. */
+  async function tick() {
+    if (!game) return;
+    game.tick();
+    await handOver();
+  }
+
+  /** When to wake up next, or null when there is nothing left to do. */
+  function nextDue() {
+    const room = theRoom();
+    const due = [];
+    if (result()) due.push(handover.next_at);
+    if (room && room.status === "PLAYING") {
+      due.push(room.turn_deadline);
+      if (room.bot_due != null) due.push(room.bot_due);
+      for (const m of room.seats) {
+        const p = game._internals.players.get(m.id);
+        if (!p || p.bot || (room.state.forfeited || []).includes(m.seat)) continue;
+        if (m.absent_since != null) due.push(m.absent_since + reconnectMs);
+        if (p.connected && p.ws && p.ws.sendsPings) due.push(p.ws.lastRx + silenceMs);
+      }
+    } else if (room) due.push(room.completed_at + completedTtlMs + 1);
+    return due.length ? Math.min(...due) : null;
+  }
+
+  if (setup) run();
+  return {
+    create, connect, tick, nextDue, result,
+    get exists() { return !!setup; },
+    /** True once nothing is left to play, show or hand over: the store can be emptied. */
+    get over() { return !!setup && !theRoom() && !result(); },
+    get game() { return game; },
+  };
+}
+
+module.exports = { createMatchRoom, COMMANDS };

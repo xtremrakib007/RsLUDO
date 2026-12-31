@@ -1,0 +1,20 @@
+{
+  // The TEST Worker for matches on their own (docs/MATCH_ROOMS.md). Not the live server:
+  // another name, another address and its own storage. Made-up players only.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "rsludo-match-lab",
+  "main": "worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "MATCH", "class_name": "LabMatch" },
+      { "name": "KEEPER", "class_name": "LabKeeper" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LabMatch", "LabKeeper"] }],
+  "vars": {
+    // The free plan's daily allowance is shared with the live game, so a day here ends early.
+    "LAB_MATCHES_PER_DAY": "60"
+  }
+}

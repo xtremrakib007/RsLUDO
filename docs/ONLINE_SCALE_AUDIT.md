@@ -62,7 +62,7 @@ Tested by killing the server without warning: 4 times with the live server's own
 | FR-001 to 008 | Instant feedback, server's dice, one roll, ids, matching answers, send failure, timeout | Done |
 | FR-009, 010 | Turn and move checks on the server | Already there |
 | FR-011, 012 | Order and recovery | Done: every event has a sequence and the full match state, so a missed one heals with the next. After reconnecting the server sends the state by itself, also after a restart |
-| FR-013 | A separate place for each match | **Not done** (phase 3) |
+| FR-013 | A separate place for each match | Prototype on a test Worker: [Matches on their own](MATCH_ROOMS.md). Not used by the live game |
 | FR-014 | Room lifecycle | Already there |
 | FR-015 | Matchmaking and presence apart from matches | **Not done** (phase 4) |
 | FR-016, 017 | Presence expiry, safe rejoin | Already there (keep-alives, secret tokens stored as hashes) |
@@ -97,13 +97,18 @@ Every roll or move also sends about 7 KB in total to the four players, most of i
 ## Decision proposed for phases 3 and 4
 
 - **One Durable Object per match**, named by its match id, with its own timer and its own small save. It holds the game rules, chat and voice of that match only.
-- **The hub keeps** accounts, sign-in, friends, matchmaking, presence and cups. It gives each player a short-lived, signed ticket for one seat in one match, and gets the result once at the end, under the match id so it can never be counted twice.
+- **The hub keeps** accounts, sign-in, friends, matchmaking, presence and cups. It gives each player a secret ticket for one seat in one match, and gets the result once at the end, under the match id so it can never be counted twice.
 - **The app** opens a second connection to its match with that ticket. Apps without it stay on the hub, so both ways must run side by side until old apps are gone. A match never moves from one way to the other.
-- **Costs to check first:** connections that stay open keep an object running, and Cloudflare charges for that time ([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)). Its WebSocket Hibernation can lower this, but the turn timers would have to become alarms.
+- **Costs to check first:** connections that stay open keep an object running, and Cloudflare charges for that time ([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)). The prototype uses WebSocket Hibernation and alarms, so a match is only billed while it works.
+
+## The free plan's daily limits
+
+The Cloudflare account looks like it is on the Workers **Free** plan. All its Workers share, per day: 100,000 requests, 13,000 GB-s and 100,000 rows written ([limits](https://developers.cloudflare.com/durable-objects/platform/pricing/)). Past a limit, the online game can fail for everyone until 00:00 UTC. The last week used up to about 9,000 rows and 2,000 GB-s a day.
+
+Every roll and move now writes a row. At an assumed 300 steps a match, about **300 matches a day** would reach the limit. The Paid plan starts at $5 a month and includes 50 million rows. It is needed before opening the game to the public.
 
 ## Next steps
 
 1. Phase 4 (part): save accounts and history one by one too, with a backup first.
-2. Phase 3: the match object as a prototype on a **separate test Worker**, with made-up players. Never on the live server.
-3. Phase 4: move new matches over, a few at a time, behind a live setting.
-4. Phases 5 and 6: alerts and runbooks, then load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.
+2. Phase 4: move new matches over, a few at a time, behind a live setting.
+3. Phases 5 and 6: alerts and runbooks, then load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.

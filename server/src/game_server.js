@@ -54,6 +54,7 @@ const ERROR_TEXT = {
   IN_TOURNAMENT: "You are ready for a cup match. Play it first.",
   INVALID_ROOM_CODE: "Room codes are 8 letters or numbers.",
   ROOM_UNAVAILABLE: "That room is full, already playing, or no longer exists.",
+  TICKET_INVALID: "This match is not open for you.",
   ROOM_NOT_FOUND: "You are not in a room.",
   HOST_ONLY: "Only the room host can start the match.",
   PLAYERS_NOT_READY: "Every seat must be filled and ready.",
@@ -226,6 +227,9 @@ function createGameServer(options = {}) {
   const ADMIN_ACCOUNTS = new Set((options.adminAccounts || []).map(String));
   const ADMIN_EMAILS = new Set((options.adminEmails || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   const rateLimits = options.rateLimits ?? true;
+  // Set when this server runs one match only (match_room.js): { commands, sockets }. Only its
+  // own players get in, and only what a match needs is answered.
+  const onlyMatch = options.onlyMatch || null;
 
   const accounts = new AccountService(store, clock, { passwordHash: options.passwordHash });
   const HISTORY_LIMIT = options.historyLimit ?? 20_000;
@@ -346,14 +350,23 @@ function createGameServer(options = {}) {
       players.set(session.id, session);
       tokens.set(session.token_hash, session.id);
     }
+    // Connections that stayed open while a match on its own was asleep.
+    for (const { ws, id: playerId } of (onlyMatch && onlyMatch.sockets) || []) {
+      const session = players.get(playerId);
+      if (session) Object.assign(session, { ws, connected: true, restored: false });
+      ws.player = session || null;
+    }
     for (const r of saved.rooms) {
       if (!r || typeof r.id !== "string" || !Array.isArray(r.seats)) continue;
       const room = { ...r, action_results: new Map() };
       if (room.status === "PLAYING") {
         if (!room.state) continue;
         // Everyone gets a fresh turn timer and the full reconnect grace after downtime.
-        setTurnDeadline(room, [], now, true);
-        for (const m of room.seats) if (m) m.absent_since = now;
+        // A match on its own also wakes from sleep: then nobody lost their connection, and
+        // the clocks simply go on.
+        const cut = room.seats.filter((m) => m && !isBot(m) && !(onlyMatch && (m.absent_since != null || !isAway(room, m) || rules.isOut(room.state, m.seat))));
+        if (cut.length || !onlyMatch) setTurnDeadline(room, [], now, true);
+        for (const m of cut) m.absent_since = now;
       }
       rooms.set(room.id, room);
     }
@@ -402,7 +415,7 @@ function createGameServer(options = {}) {
     });
   }
   function schedulePresence() {
-    if (presenceTimer) return;
+    if (presenceTimer || onlyMatch) return;
     presenceTimer = setTimeout(() => { presenceTimer = null; broadcastPresence(); }, options.presenceDelayMs ?? 500);
     if (presenceTimer.unref) presenceTimer.unref();
   }
@@ -415,7 +428,7 @@ function createGameServer(options = {}) {
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(p && p.account_id), party: !!m.party, bot: !!(p && p.bot), look: (p && p.look) || "classic", ...(p && p.avatar ? { avatar: p.avatar } : {}) };
+    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(m.account_id || (p && p.account_id)), party: !!m.party, bot: !!(p && p.bot), look: (p && p.look) || "classic", ...(p && p.avatar ? { avatar: p.avatar } : {}) };
     // Mid-match: how long a player who lost their connection still has to come back.
     if (room.status === "PLAYING" && !view.connected && !seatOut && m.absent_since != null) {
       view.away_ms_left = Math.max(0, RECONNECT_MS - (clock() - m.absent_since));
@@ -747,7 +760,7 @@ function createGameServer(options = {}) {
 
   function startMatch(room) {
     room.status = "PLAYING";
-    room.match_id = id();
+    room.match_id = (onlyMatch && room.match_id) || id();
     room.started_at = clock();
     room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team, quick: !!room.quick_game, kill: !!room.kill_game, snakes: room.snakes_game ? snakes.BOARDS[pickBoard(snakes.BOARDS.length)] : null });
     // A little extra for the apps to open the board.
@@ -1146,7 +1159,7 @@ function createGameServer(options = {}) {
       if (msg.type === "HELLO") return hello(ws, msg);
       const session = ws.player;
       if (!session) return fail(ws, "AUTH_REQUIRED");
-      const handler = COMMANDS[msg.type];
+      const handler = onlyMatch && !onlyMatch.commands.has(msg.type) ? null : COMMANDS[msg.type];
       if (!handler) return fail(ws, "UNKNOWN_COMMAND");
       await handler(ws, session, msg);
     } catch (e) {
@@ -1160,7 +1173,16 @@ function createGameServer(options = {}) {
   function hello(ws, msg) {
     let session = null;
     let authError = null;
-    if (msg.session_token) {
+    if (onlyMatch) {
+      // The ticket for a seat works like a guest's reconnect token: only its hash is kept here.
+      session = players.get(tokens.get(sha256(String(msg.reconnect_token || ""))));
+      if (!session || session.bot) {
+        fail(ws, "TICKET_INVALID");
+        ws.close(4401, "TICKET_INVALID");
+        return;
+      }
+      session.token = msg.reconnect_token;
+    } else if (msg.session_token) {
       const account = accounts.resolveSession(msg.session_token);
       if (account) {
         session = sessionForAccount(account.id);
@@ -1168,7 +1190,7 @@ function createGameServer(options = {}) {
         session.name = account.display_name;
       } else authError = "SESSION_EXPIRED";
     }
-    if (!session && typeof msg.reconnect_token === "string") {
+    if (!session && !onlyMatch && typeof msg.reconnect_token === "string") {
       const existing = players.get(tokens.get(sha256(msg.reconnect_token)));
       if (existing && !existing.account_id) {
         session = existing;
@@ -2146,7 +2168,7 @@ function createGameServer(options = {}) {
     accounts.saveAccounts();
   }
 
-  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, liveSettings: () => live.view(), _internals: { players, rooms, saver, tournaments, accounts, history: () => history } };
+  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, liveSettings: () => live.view(), _internals: { players, rooms, saver, chat, startMatch, tournaments, accounts, history: () => history } };
 }
 
 module.exports = { createGameServer, safeDisplayName, makeRateLimiter, PROTOCOL_VERSION };

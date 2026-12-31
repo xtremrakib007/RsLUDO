@@ -202,7 +202,14 @@ function createMatchChat(hooks) {
     if (room) broadcastVoice(room);
   }
 
-  return { commands, playerGone, _history: history, _voice: voice };
+  /** What a match kept on its own needs to carry on after being put to sleep (match_room.js). */
+  function dump(roomId) { return { messages: history.get(roomId) || [], voice: [...(voice.get(roomId) || [])] }; }
+  function restore(roomId, saved, isHere) {
+    history.set(roomId, saved.messages || []);
+    voice.set(roomId, new Map((saved.voice || []).filter(([playerId]) => isHere(playerId))));
+  }
+
+  return { commands, playerGone, dump, restore, _history: history, _voice: voice };
 }
 
 module.exports = { createMatchChat, cleanText, EMOTES, MAX_TEXT };
