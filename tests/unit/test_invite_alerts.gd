@@ -56,32 +56,31 @@ func _forget() -> void:
 		DirAccess.remove_absolute(PATH)
 
 
-func test_off_until_the_player_says_yes() -> void:
+func test_on_until_the_player_turns_them_off() -> void:
 	_forget()
+	OnlineService.account = {"account_id": "me", "display_name": "Me"}
 	var plugin := FakePlugin.new()
 	var node := _node(plugin)
-	assert_false(node.active(), "off at first")
-	assert_false(node.should_offer(), "guests are not asked")
-	OnlineService.account = {"account_id": "me", "display_name": "Me"}
-	assert_false(node.should_offer(), "nor players without friends")
-	OnlineService.friends = _friends(false)
-	assert_true(node.should_offer(), "offered to someone with friends")
-	node.turn_on()
-	await tree.process_frame
-	assert_false(node.active(), "Android said no")
-	assert_false(node.should_offer(), "not asked again")
+	assert_true(node.enabled, "on from the start")
+	assert_false(node.active(), "but Android has not allowed it yet")
+	assert_eq(node.get("_token"), "", "so nothing leaves the phone")
 	plugin.is_allowed = true
-	node.turn_on()
+	node.call("_on_notifications_answered")
 	await tree.process_frame
-	await tree.process_frame
-	assert_true(node.active(), "Android said yes")
+	assert_true(node.active(), "Android's answer to the reminders counts here too")
 	assert_eq(node.get("_token"), "phone-token", "the phone's token is known")
 	assert_eq(plugin.texts[0], "%s invited you")
-	var again := _node(plugin)
-	again.call("_load")
-	assert_true(again.active(), "remembered at the next start")
 	node.turn_off()
 	assert_eq([node.active(), node.get("_token"), plugin.deleted], [false, "", 1], "off again")
+	var again := _node(plugin)
+	again.call("_load")
+	again.refresh()
+	await tree.process_frame
+	assert_eq([again.active(), again.get("_token")], [false, ""], "off stays off after a restart")
+	again.turn_on()
+	await tree.process_frame
+	await tree.process_frame
+	assert_eq([again.active(), again.get("_token")], [true, "phone-token"], "until the player turns them on")
 	again.free()
 	node.free()
 	plugin.free()

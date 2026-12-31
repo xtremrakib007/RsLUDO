@@ -10,11 +10,13 @@ class FakePlugin:
 	signal permission_answered(allowed: bool)
 	var is_allowed := false
 	var planned: Array[Dictionary] = []
+	var questions := 0
 
 	func allowed() -> bool:
 		return is_allowed
 
 	func askPermission() -> void:
+		questions += 1
 		permission_answered.emit(is_allowed)
 
 	func cancelAll() -> void:
@@ -119,35 +121,59 @@ func test_reminders_come_in_the_evening_one_a_day() -> void:
 	assert_false(str(streak[1].title).contains("streak"), "which is over after three days away")
 
 
-func test_reminders_are_off_until_the_player_says_yes() -> void:
-	var saved := _keep()
+func test_reminders_are_on_until_the_player_turns_them_off() -> void:
+	var path := "user://reminders_test.cfg"
+	DirAccess.remove_absolute(path)
 	var node := RemindersScript.new()
-	node.set("_path", "user://reminders_test.cfg")
-	assert_false(node.should_offer(), "never offered where the phone cannot show them")
-	node.turn_on()
-	assert_false(node.active(), "nothing happens without the Android app")
-	node.asked = false
+	node.set("_path", path)
+	node.ask_first()
+	assert_false(node.active() or node.asked, "nothing happens without the Android app")
 	var plugin := FakePlugin.new()
 	node.use_plugin(plugin)
-	assert_true(plugin.planned.is_empty(), "off at first")
-	AppState.daily_streak = 1
-	assert_false(node.should_offer(), "not on the first day")
-	AppState.daily_streak = 2
-	assert_true(node.should_offer(), "offered on the second")
-	node.turn_on()
+	assert_true(node.enabled, "on from the start")
+	assert_true(plugin.planned.is_empty(), "but nothing is planned before Android allows it")
+	node.ask_first()
 	await tree.process_frame
-	assert_false(node.enabled, "Android said no")
-	assert_false(node.should_offer(), "and is not asked again")
+	assert_eq(plugin.questions, 1, "Android asks")
+	assert_false(node.active(), "Android said no")
+	node.ask_first()
+	assert_eq(plugin.questions, 1, "and is not asked again and again")
 	plugin.is_allowed = true
-	node.turn_on()
-	await tree.process_frame
-	assert_true(node.active(), "Android said yes")
+	node.refresh()
+	assert_true(node.active(), "allowed later in the phone's settings")
 	assert_eq(plugin.planned.size(), 3, "reminders are planned")
 	node.refresh()
 	assert_eq(plugin.planned.size(), 3, "planning again replaces them")
 	node.turn_off()
 	assert_true(plugin.planned.is_empty(), "turning them off forgets them")
-	DirAccess.remove_absolute("user://reminders_test.cfg")
+	var again := RemindersScript.new()
+	again.set("_path", path)
+	again.call("_load")
+	again.use_plugin(plugin)
+	again.ask_first()
+	await tree.process_frame
+	assert_false(again.active(), "off stays off after a restart")
+	assert_eq(plugin.questions, 1, "without another question")
+	again.turn_on()
+	await tree.process_frame
+	assert_true(again.active(), "until the player turns them on")
+	DirAccess.remove_absolute(path)
+	again.free()
 	node.free()
 	plugin.free()
-	_restore(saved)
+
+
+func test_full_effects_are_on_until_the_player_turns_them_off() -> void:
+	var before := Fx.full()
+	var file := FileAccess.get_file_as_bytes(Fx.SETTINGS_PATH) if FileAccess.file_exists(Fx.SETTINGS_PATH) else PackedByteArray()
+	DirAccess.remove_absolute(Fx.SETTINGS_PATH)
+	Fx.reset_cache()
+	assert_true(Fx.full(), "on at first, on every device")
+	Fx.set_full(false)
+	Fx.reset_cache()
+	assert_false(Fx.full(), "the player's choice is kept")
+	if file.is_empty():
+		DirAccess.remove_absolute(Fx.SETTINGS_PATH)
+		Fx.reset_cache()
+	else:
+		Fx.set_full(before)

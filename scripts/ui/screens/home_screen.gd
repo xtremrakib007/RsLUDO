@@ -38,6 +38,7 @@ func build() -> void:
 		_offer_tutorial()
 	else:
 		_offer_daily_bonus()
+		Reminders.ask_first.call_deferred()
 	AppUpdates.changed.connect(offer_update)
 	offer_update()
 	LiveSettings.changed.connect(_on_live_settings)
@@ -65,7 +66,9 @@ func _offer_tutorial() -> void:
 	popup.box.add_child(pawns)
 	popup.box.add_child(UIKit.label("Learn on a real board in one minute and get %d coins." % Rewards.TUTORIAL_COINS, 20, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
 	popup.add_button("SHOW ME HOW", UIKit.ButtonKind.PRIMARY, SceneRouter.goto.bind("tutorial")).name = "StartLesson"
-	popup.add_button("I KNOW LUDO", UIKit.ButtonKind.GHOST, popup.close).name = "SkipLesson"
+	popup.add_button("I KNOW LUDO", UIKit.ButtonKind.GHOST, func() -> void:
+		popup.close()
+		Reminders.ask_first()).name = "SkipLesson"
 	popup.closed.connect(func() -> void:
 		AppState.skip_tutorial()
 		_offer_daily_bonus())
@@ -510,26 +513,3 @@ func _claim_daily_bonus() -> void:
 	if is_instance_valid(_nav):
 		var rewards_count := AppState.claimable_count()
 		LobbyKit.set_badge(_nav.find_child("NavRewards", true, false).get_node("Badge") as Label, LobbyKit.count_text(rewards_count))
-	if Reminders.should_offer():
-		_offer_reminders()
-
-
-## Asks once whether the phone may remind the player, right after a bonus was claimed.
-func _offer_reminders() -> void:
-	var popup := PopupCard.new()
-	popup.name = "ReminderOffer"
-	popup.box.add_child(UIKit.title("Keep your streak?", 30, Palette.GOLD_TOP, HORIZONTAL_ALIGNMENT_CENTER))
-	popup.box.add_child(UIKit.label("We can remind you in the evening when your daily bonus is waiting. One reminder a day at most, and you can turn it off in Settings.", 18, Palette.TEXT, HORIZONTAL_ALIGNMENT_CENTER, true))
-	var yes := UIKit.button("REMIND ME", UIKit.ButtonKind.PRIMARY, 60)
-	yes.name = "RemindMe"
-	yes.pressed.connect(func() -> void:
-		Reminders.turn_on()
-		popup.close())
-	popup.box.add_child(yes)
-	var no := UIKit.button("NO THANKS", UIKit.ButtonKind.GHOST, 50)
-	no.name = "NoThanks"
-	no.pressed.connect(func() -> void:
-		Reminders.not_now()
-		popup.close())
-	popup.box.add_child(no)
-	add_child(popup)

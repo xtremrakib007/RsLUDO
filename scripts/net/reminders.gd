@@ -4,8 +4,8 @@ extends Node
 ##
 ## Only in the Android app, through the RsLudoReminders plugin (in addons/rsludo_ads);
 ## elsewhere everything here does nothing. The phone shows them itself: no server knows
-## about them. They are off until the player says yes, and one switch in Settings turns
-## them off again. At most one a day, in the early evening, and only for the first week.
+## about them. They are on from the start, as soon as Android lets them through: newer
+## phones ask the player once (ask_first). One switch in Settings turns them off. At most one a day, in the early evening, and only for the first week.
 
 ## They were turned on or off.
 signal changed
@@ -18,8 +18,9 @@ const DAY_S := 86400
 ## Not sooner than this after leaving the app.
 const SOONEST_S := 2 * 3600
 
-var enabled := false
-## The question on the Home screen was answered (or put off); it is asked only once.
+## What the player wants. active() also needs Android to let them through.
+var enabled := true
+## Android's own question was shown; the game asks for it by itself only once.
 var asked := false
 var _plugin: Object = null
 var _path := STATE_PATH
@@ -54,13 +55,16 @@ func active() -> bool:
 	return available() and enabled and bool(_plugin.call("allowed"))
 
 
-## Is it time to offer reminders? Once, after the player has come back a second day.
-func should_offer() -> bool:
-	return available() and not enabled and not asked and AppState.daily_streak >= 2
+## The first time on Home: on newer phones Android asks whether RS Ludo may show
+## notifications. The answer counts for friends' invites too.
+func ask_first() -> void:
+	if available() and enabled and not asked:
+		turn_on()
 
 
 func turn_on() -> void:
 	asked = true
+	enabled = true
 	_save()
 	if available():
 		_plugin.call("askPermission")
@@ -74,19 +78,13 @@ func turn_off() -> void:
 	changed.emit()
 
 
-func not_now() -> void:
-	asked = true
-	_save()
-
-
 func _on_permission_answered(allowed: bool) -> void:
 	# Android answers on its own thread.
 	_set_allowed.call_deferred(allowed)
 
 
-func _set_allowed(allowed: bool) -> void:
-	enabled = allowed
-	_save()
+func _set_allowed(_allowed: bool) -> void:
+	# After a no, they start by themselves if the player allows them in the phone's settings.
 	refresh()
 	changed.emit()
 
@@ -128,7 +126,7 @@ static func plan(second_of_day: int, claimed_today: bool, last_day: int, streak:
 func _load() -> void:
 	var file := ConfigFile.new()
 	if file.load(_path) == OK:
-		enabled = bool(file.get_value("reminders", "enabled", false))
+		enabled = bool(file.get_value("reminders", "enabled", true))
 		asked = bool(file.get_value("reminders", "asked", false))
 
 

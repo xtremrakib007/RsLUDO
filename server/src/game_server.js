@@ -12,11 +12,14 @@ const { createMatchChat, cleanText } = require("./chat");
 const { createFriends } = require("./friends");
 const snakes = require("./snakes");
 const coins = require("./coins");
+const { createLatency } = require("./latency");
 const { createLeague } = require("./league");
 const { createLiveSettings } = require("./live_settings");
 const { createPush } = require("./push");
 
 const PROTOCOL_VERSION = 2;
+/** The random id an app gives each roll and move. */
+const ACTION_ID = /^[a-f0-9-]{16,64}$/i;
 const OPEN = 1;
 // Limits count per player once a connection has said HELLO. Many players can share
 // one public address (home Wi-Fi, mobile carriers), so only HELLO, REGISTER and
@@ -300,6 +303,7 @@ function createGameServer(options = {}) {
 
   /** Invites on the phones of friends whose app is closed; does nothing without options.pushSend. */
   const push = createPush({ send: options.pushSend || null, accounts, clock, allow: consumeRateLimit });
+  const latency = createLatency({ clock });
   const league = createLeague({ store, clock, accounts, addCoinMove, sendAccount });
 
   // --- live state (survives restarts) -------------------------------------
@@ -1138,7 +1142,10 @@ function createGameServer(options = {}) {
       if (!handler) return fail(ws, "UNKNOWN_COMMAND");
       await handler(ws, session, msg);
     } catch (e) {
-      fail(ws, String((e && e.message) || "REQUEST_FAILED"), { request: msg.type });
+      const about = { request: msg.type };
+      // Which action it was, so the app can match the answer to the tap it is waiting for.
+      if (typeof msg.action_id === "string" && ACTION_ID.test(msg.action_id)) about.action_id = msg.action_id;
+      fail(ws, String((e && e.message) || "REQUEST_FAILED"), about);
     }
   }
 
@@ -1845,17 +1852,26 @@ function createGameServer(options = {}) {
 
   function matchAction(ws, session, msg, apply) {
     const room = rooms.get(session.room_id);
+    const actionId = String(msg.action_id || "");
+    const actionKey = session.id + ":" + actionId;
+    // Asked again: the same answer, also when that roll already ended the turn or the match.
+    if (room && room.action_results.has(actionKey)) {
+      latency.count("retries");
+      send(ws, { ...room.action_results.get(actionKey), room: snapshot(room), duplicate: true });
+      return;
+    }
     if (!room || room.status !== "PLAYING") throw Error("MATCH_NOT_ACTIVE");
     const member = findMember(room, session.id);
     if (!member || member.seat !== rules.currentSeat(room.state)) throw Error("NOT_YOUR_TURN");
-    const actionId = String(msg.action_id || "");
-    if (!/^[a-f0-9-]{16,64}$/i.test(actionId)) throw Error("INVALID_ACTION_ID");
-    const actionKey = session.id + ":" + actionId;
-    if (room.action_results.has(actionKey)) { send(ws, { ...room.action_results.get(actionKey), room: snapshot(room), duplicate: true }); return; }
+    if (!ACTION_ID.test(actionId)) throw Error("INVALID_ACTION_ID");
+    // Sent again without an answer: only good for the step it was meant for. Without this,
+    // a roll from before a restart could roll the player's next turn.
+    if (msg.sequence !== undefined && msg.sequence !== room.state.sequence) { latency.count("stale"); throw Error("STALE_ACTION"); }
     const events = apply(room.state);
     member.idle_turns = 0;
-    const accepted = applyEvents(room, events);
-    room.action_results.set(actionKey, { type: accepted.type, events: accepted.events, sequence: accepted.sequence });
+    latency.add(msg.last_ms);
+    const accepted = applyEvents(room, events, { action_id: actionId });
+    room.action_results.set(actionKey, { type: accepted.type, events: accepted.events, sequence: accepted.sequence, action_id: actionId });
     if (room.action_results.size > 5000) room.action_results.delete(room.action_results.keys().next().value);
   }
 
@@ -2090,6 +2106,7 @@ function createGameServer(options = {}) {
       connected_players: [...players.values()].filter((p) => p.connected && !p.bot).length,
       open_tournaments: [...tournaments.values()].filter((t) => t.status === "REGISTRATION" || t.status === "IN_PROGRESS").length,
       phone_invites: push.enabled,
+      roll_response: latency.view(),
       live_cup_matches: [...rooms.values()].filter((r) => r.status === "PLAYING" && r.tournament_id).length,
     };
   }

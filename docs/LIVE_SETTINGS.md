@@ -8,7 +8,7 @@ Open the game, sign in with the admin's Google account, then open **Admin** and 
 | Extra coins | Every match pays 2 or 3 times the coins for 1, 2 or 7 days. Online coins also count on the leaderboard. Cup prizes and coin tables never change. |
 | Weekly challenge | Replaces this or next week's challenge: title, goal, how many and the coins. A changed goal starts at zero for everyone, and players who already claimed the old one can earn the new one. |
 | Daily bonus and missions | The seven daily amounts, and mission coins 1, 2 or 3 times. |
-| Switch a feature off | For when something is broken: voice chat, match chat, coin tables, joining cups, Snakes & Ladders online, 5 and 6 players online, weekly league (no points are counted while it is off). Matches being played go on. |
+| Switch a feature off | For when something is broken: voice chat, match chat, coin tables, joining cups, Snakes & Ladders online, 5 and 6 players online, weekly league (no points are counted while it is off), and the dice that rolls at once when tapped (off: it moves when the server answers, as before). Matches being played go on. |
 | Ask players to update | Type the build number that is out on Google Play. Players with an older one are asked once per launch to update; they can still play. 0 asks nobody. Set it only after Google has approved the build. |
 
 New screens, new games and other new code still need an app update through Google Play: Google does not allow apps to change their code any other way.

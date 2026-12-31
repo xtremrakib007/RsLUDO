@@ -25,6 +25,10 @@ const HEARTBEAT_MS := 20000
 const SILENCE_LIMIT_MS := 50000
 ## Give up on a connection attempt that has not opened after this long and try again.
 const CONNECT_TIMEOUT_MS := 15000
+## A roll or move without an answer for this long is sent again, with the same action id.
+const ACTION_RETRY_MS := 3000
+## After this many tries the app asks the server how the match stands instead.
+const ACTION_TRIES := 3
 const SOCIAL_POLL_MS := 3000
 const SOCIAL_TIMEOUT_MS := 10 * 60 * 1000
 ## Saved games are sent to the server at most this often (every turn would be too many requests).
@@ -125,6 +129,15 @@ var rejoin_grace_ms := 90000
 var _offline_since_ms := -1
 
 
+## The roll or move the server has not answered yet ({} when none). Only one at a time:
+## {id, message, sequence, first_ms, sent_ms, tries, resend, check}.
+var _pending: Dictionary = {}
+## Tap to answer of the last roll (ms), sent with the next one; -1 when there is none.
+var _last_roll_ms := -1
+## Tests: takes the messages instead of the network, which then counts as connected.
+var send_hook := Callable()
+
+
 func _ready() -> void:
 	AppState.token_changed.connect(send_look)
 	_load_profile()
@@ -147,6 +160,7 @@ func _notification(what: int) -> void:
 func _process(_delta: float) -> void:
 	_poll_social()
 	_flush_cloud()
+	_poll_action(Time.get_ticks_msec())
 	for old in _closing_sockets.duplicate():
 		old.poll()
 		if old.get_ready_state() == WebSocketPeer.STATE_CLOSED:
@@ -245,6 +259,7 @@ func _handle(message: Dictionary) -> void:
 			rejoin_grace_ms = int(room_snapshot.rejoin_grace_ms)
 		if not pending_invite.is_empty() and str(pending_invite.get("room_code", "")) == str(room_snapshot.get("code", "-")):
 			pending_invite = {}
+	_answer_action(kind, message)
 	match kind:
 		"WELCOME":
 			player_id = str(message.get("player_id", ""))
@@ -763,10 +778,14 @@ func party_cancel() -> void: _send({"type": "PARTY_CANCEL"})
 func set_ready(ready: bool) -> void: _send({"type": "SET_READY", "ready": ready})
 func start_match() -> void: _send({"type": "START_MATCH"})
 func request_resync() -> void: _send({"type": "RESYNC_REQUEST"})
-func roll() -> void: _send({"type": "ROLL_REQUEST", "action_id": _action_id()})
-func move_pawn(pawn_index: int) -> void: _send({"type": "MOVE_REQUEST", "action_id": _action_id(), "pawn_index": pawn_index})
-func leave_room() -> void: _send({"type": "LEAVE_ROOM"})
+## Both return false when nothing was sent: no connection, or one is still waiting for its answer.
+func roll() -> bool: return _act({"type": "ROLL_REQUEST"})
+func move_pawn(pawn_index: int) -> bool: return _act({"type": "MOVE_REQUEST", "pawn_index": pawn_index})
+func leave_room() -> void:
+	_pending = {}
+	_send({"type": "LEAVE_ROOM"})
 func forfeit() -> void:
+	_pending = {}
 	active_match = false
 	_set_in_room(false)
 	_send({"type": "FORFEIT"})
@@ -861,7 +880,118 @@ func _action_id() -> String:
 	return Crypto.new().generate_random_bytes(16).hex_encode()
 
 
+# --- One roll or move at a time ---------------------------------------------
+# tap -> waiting -> answered (MATCH_EVENT or ERROR with the same action id)
+#           |-- no answer: the same action again, up to ACTION_TRIES, then ask how the match stands
+#           '-- connection lost: after RESYNC the same action again, if the match still waits for it
+# The server answers a repeated action id with its first result, so nothing is rolled twice.
+
+func _act(message: Dictionary) -> bool:
+	if not _pending.is_empty() or not (is_connected_to_server() or send_hook.is_valid()):
+		return false
+	var now := Time.get_ticks_msec()
+	message["action_id"] = _action_id()
+	var first := message.duplicate()
+	if message.type == "ROLL_REQUEST" and _last_roll_ms >= 0:
+		first["last_ms"] = _last_roll_ms
+		_last_roll_ms = -1
+	_pending = {"id": message.action_id, "message": message, "sequence": _room_sequence(), "first_ms": now, "sent_ms": now, "tries": 1, "resend": false, "check": false}
+	_send(first)
+	return true
+
+
+## True while a roll or move waits for the server's answer.
+func action_pending() -> bool:
+	return not _pending.is_empty()
+
+
+## How long the player has been waiting for that answer (ms), 0 when nothing is waiting.
+func action_waited_ms() -> int:
+	return 0 if _pending.is_empty() else Time.get_ticks_msec() - int(_pending.first_ms)
+
+
+func _room_sequence() -> int:
+	return sequence_of(room_snapshot)
+
+
+## How many steps a room's match has played, or -1 without a match.
+static func sequence_of(room: Dictionary) -> int:
+	var state: Variant = room.get("state")
+	return int(state.get("sequence", -1)) if state is Dictionary else -1
+
+
+func _poll_action(now: int) -> void:
+	if _pending.is_empty():
+		return
+	if not is_connected_to_server() and not send_hook.is_valid():
+		_pending.resend = true
+		return
+	if now - int(_pending.sent_ms) < ACTION_RETRY_MS:
+		return
+	if int(_pending.tries) < ACTION_TRIES:
+		_send_action_again()
+	else:
+		_pending.sent_ms = now
+		_pending.check = true
+		request_resync()
+
+
+## The step it was meant for goes along, so a late copy can never play a later turn.
+func _send_action_again() -> void:
+	_pending.tries = int(_pending.tries) + 1
+	_pending.sent_ms = Time.get_ticks_msec()
+	_pending.resend = false
+	var again: Dictionary = _pending.message.duplicate()
+	again["sequence"] = _pending.sequence
+	_send(again)
+
+
+## Ends the wait when this message answers the roll or move, or makes it pointless.
+func _answer_action(kind: String, message: Dictionary) -> void:
+	if _pending.is_empty():
+		return
+	var about := str(message.get("action_id", ""))
+	match kind:
+		"ERROR":
+			# Older servers only say which kind of request it was.
+			if about == _pending.id or (about.is_empty() and str(message.get("request", "")) == _pending.message.type):
+				_pending = {}
+		"MATCH_EVENT":
+			if about == _pending.id:
+				if int(_pending.tries) == 1 and _pending.message.type == "ROLL_REQUEST":
+					_last_roll_ms = action_waited_ms()
+				_pending = {}
+			elif not bool(message.get("duplicate", false)) and not _only_forfeits(message.get("events", [])):
+				# The turn timer played it first, or an older server that sends no action id.
+				_pending = {}
+		"RESYNC":
+			if str(room_snapshot.get("status", "")) != "PLAYING" or _room_sequence() != int(_pending.sequence) or bool(_pending.check):
+				_pending = {}
+			elif bool(_pending.resend):
+				_send_action_again()
+		"WELCOME":
+			if message.has("in_room") and not bool(message.in_room):
+				_pending = {}
+			else:
+				_pending.sent_ms = Time.get_ticks_msec()
+		"MATCH_STARTED", "MATCH_COMPLETED", "LEFT_ROOM", "ROOM_CLOSED", "SESSION_REPLACED":
+			_pending = {}
+
+
+## Another player leaving does not answer your roll.
+static func _only_forfeits(events: Variant) -> bool:
+	if not events is Array or (events as Array).is_empty():
+		return false
+	for event in events:
+		if not event is Dictionary or str(event.get("type", "")) != "PLAYER_FORFEITED":
+			return false
+	return true
+
+
 func _send(message: Dictionary) -> void:
+	if send_hook.is_valid():
+		send_hook.call(message)
+		return
 	if _socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		connection_changed.emit(false, "Connect to the online server first.")
 		return
