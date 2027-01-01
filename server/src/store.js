@@ -18,6 +18,8 @@ class JsonStore {
       reports: "reports.json",
       league: "league.json",
       live_settings: "live-settings.json",
+      backups: "backups.json",
+      match_key: "match-key.json",
     };
   }
 

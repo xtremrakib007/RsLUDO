@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const { readAll } = require("../src/records");
 const { createGameServer } = require("../src/game_server");
 const { createFcmSender, readServiceAccount } = require("../src/push");
 const { MemoryStore } = require("../src/store");
@@ -62,7 +63,7 @@ test("an invite reaches a friend whose app is closed", async () => {
   assert.deepEqual([answer.display_name, answer.on_phone], ["Bob", true]);
   assert.ok(!JSON.stringify(ann.ws.inbox).includes(phone("bob")), "nobody else sees the phone's token");
   assert.ok(!JSON.stringify(bob.ws.last("AUTH_OK")).includes("phones"));
-  assert.equal(store.load("accounts").find((a) => a.id === bob.account_id).phones.length, 1, "kept over a restart");
+  assert.equal(readAll(store, "accounts").find((a) => a.id === bob.account_id).phones.length, 1, "kept over a restart");
 });
 
 test("not twice in a row, and not without end", async () => {
@@ -106,7 +107,7 @@ test("blocking and removing end it", async () => {
 test("a phone belongs to the account signed in on it, until signing out", async () => {
   const { sent, friends, signedIn, store } = setup();
   const [ann, bob] = await friends();
-  const phones = (c) => (store.load("accounts").find((a) => a.id === c.account_id).phones || []).map((x) => x.token);
+  const phones = (c) => (readAll(store, "accounts").find((a) => a.id === c.account_id).phones || []).map((x) => x.token);
   await bob.send({ type: "PUSH_ON", token: phone("shared") });
   const cat = await signedIn("Cat");
   await cat.send({ type: "PUSH_ON", token: phone("shared") });
@@ -145,7 +146,7 @@ test("phones that lost the app are forgotten, and failures are told", async () =
   answers[phone("old")] = "gone";
   advance(61_000);
   assert.equal(await ann.error({ type: "INVITE_PLAYER", account_id: bob.account_id }), "INVITE_NOT_DELIVERED");
-  assert.deepEqual(store.load("accounts").find((a) => a.id === bob.account_id).phones, []);
+  assert.deepEqual(readAll(store, "accounts").find((a) => a.id === bob.account_id).phones, []);
   assert.equal((await ann.friend()).on_phone, false);
 });
 

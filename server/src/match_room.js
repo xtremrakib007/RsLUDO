@@ -8,6 +8,7 @@
 // before a player sees it, and it never keeps a timer running: `nextDue()` says when it
 // wants to be woken.
 const { createGameServer } = require("./game_server");
+const { readAll } = require("./records");
 
 const COMMANDS = new Set([
   "ROLL_REQUEST", "MOVE_REQUEST", "RESYNC_REQUEST", "FORFEIT", "LEAVE_ROOM", "PING",
@@ -26,10 +27,9 @@ const RETRY_MS = [2_000, 5_000, 15_000, 60_000, 5 * 60_000];
 function matchStore(store, live) {
   return {
     load(name, fallback) {
-      if (name === "live_settings") return live || fallback;
-      return name === "history" ? store.load("history", fallback) : fallback;
+      return name === "live_settings" ? live || fallback : fallback;
     },
-    save(name, value) { if (name === "history") store.save("history", value); },
+    save() {},
     loadItems: (kind) => store.loadItems(kind),
     saveItems: (kind, puts, gone) => store.saveItems(kind, puts, gone),
   };
@@ -90,7 +90,7 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
   }
 
   /** The finished match, until it is handed over. */
-  function result() { return setup && !handover.done ? store.load("history", [])[0] || null : null; }
+  function result() { return setup && !handover.done ? readAll(store, "history")[0] || null : null; }
   function saveHandover(change) { handover = { ...handover, ...change }; store.save("handover", handover); }
   async function handOver() {
     const finished = result();
