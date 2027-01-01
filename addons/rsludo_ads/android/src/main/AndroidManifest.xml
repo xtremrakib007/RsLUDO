@@ -3,6 +3,9 @@
     <!-- Reminders (com.rsludo.reminders): showing them, and planning them again after a restart. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Voice chat (com.rsludo.voice): hands-free sound, so the phone takes the echo out.
+         The microphone itself is asked for by the game's export settings. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- The back button the older way, which every Android version sends to the game. Apps for
          Android 16 have to ask for it. -->
     <application android:enableOnBackInvokedCallback="false">
@@ -16,6 +19,9 @@
         <meta-data
             android:name="org.godotengine.plugin.v2.RsLudoShare"
             android:value="com.rsludo.share.RsLudoShare" />
+        <meta-data
+            android:name="org.godotengine.plugin.v2.RsLudoVoice"
+            android:value="com.rsludo.voice.RsLudoVoice" />
         <!-- Friends' invites while the game is closed (com.rsludo.push). Firebase waits until the player turns them on. -->
         <meta-data
             android:name="org.godotengine.plugin.v2.RsLudoPush"
