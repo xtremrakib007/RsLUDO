@@ -415,3 +415,32 @@ test("with files, as the Node server keeps them: a match goes on after a restart
   assert.equal(w.hub._internals.history().length, 1);
   fs.rmSync(dir, { recursive: true });
 });
+
+test("a match that opens too late ends at once and counts for nobody", async () => {
+  const w = world();
+  let go;
+  w.broken.open = (setup) => new Promise((done) => { go = () => done(w.host.matches.open(setup)); });
+  const quiet = console.error; console.error = () => {};
+  const people = [await w.join("Ann"), await w.join("Bob")];
+  await w.start(people);
+  await new Promise((done) => setTimeout(done, 50));
+  console.error = quiet;
+  assert.ok(people[0].ws.last("MATCH_STARTED").room.state, "played on the hub");
+  go();
+  await settle(); await settle();
+  assert.equal([...w.host._open.values()][0].game._internals.rooms.values().next().value.status, "COMPLETED");
+  assert.equal(w.hub._internals.history().length, 0);
+});
+
+test("stopped halfway through opening, a match can be opened again", async () => {
+  const w = world();
+  const setup = { match_id: "m-half-opened", host_id: "a", players: ["a", "b"].map((id, seat) => ({ id, name: id, ticket_hash: id, seat: seat * 2 })) };
+  const store = new MemoryStore();
+  w.stores.set(setup.match_id, store);
+  const save = store.saveItems.bind(store);
+  store.saveItems = (kind, ...rest) => { if (kind === "room") throw Error("STOPPED"); save(kind, ...rest); };
+  await assert.rejects(w.host.matches.open(setup), /STOPPED/);
+  store.saveItems = save;
+  w.startHost();
+  assert.equal((await w.host.matches.open(setup)).room.status, "PLAYING");
+});

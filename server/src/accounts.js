@@ -76,6 +76,12 @@ class AccountService {
     for (const id of new Set(ids)) if (this.byId.has(id)) this.records.put(id, this.byId.get(id));
   }
   saveSessions() { this.signIns.sync(this.sessionMap()); }
+  /** Ends these sign-ins, by the hash of their token. */
+  dropSessions(hashes) {
+    for (const hash of hashes) delete this.sessions[hash];
+    this.signIns.drop(hashes);
+  }
+  sessionsWhere(test) { return Object.entries(this.sessions).filter(([, s]) => test(s)).map(([hash]) => hash); }
   sessionMap() { return new Map(Object.entries(this.sessions)); }
   /** The whole lists in one piece: once a day, or `now` when something was deleted for good. */
   backup(now = false) {
@@ -190,9 +196,8 @@ class AccountService {
     if (account.password_hash && !(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
     account.password_hash = await hashPassword(newPassword, this.passwordMethod);
     // Sign out every other device.
-    for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
+    this.dropSessions(this.sessionsWhere((s) => s.account_id === accountId));
     this.saveAccounts(accountId);
-    this.saveSessions();
   }
 
   /** True when `password` is this account's password. */
@@ -205,17 +210,17 @@ class AccountService {
   remove(accountId) {
     this.accounts = this.accounts.filter((a) => a.id !== accountId);
     this.byId.delete(accountId);
-    for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
+    this.dropSessions(this.sessionsWhere((s) => s.account_id === accountId));
     this.saveAccounts();
-    this.saveSessions();
   }
 
   createSession(accountId) {
     const token = crypto.randomBytes(32).toString("hex");
     const now = this.clock();
-    this.sessions[sha256(token)] = { account_id: accountId, created_at: now, last_used_at: now };
+    const hash = sha256(token);
+    this.sessions[hash] = { account_id: accountId, created_at: now, last_used_at: now };
+    this.signIns.put(hash, this.sessions[hash]);
     this.pruneSessions();
-    this.saveSessions();
     return token;
   }
 
@@ -225,8 +230,7 @@ class AccountService {
     if (!session) return null;
     const now = this.clock();
     if (now - session.last_used_at > SESSION_TTL_MS) {
-      delete this.sessions[sha256(token)];
-      this.saveSessions();
+      this.dropSessions([sha256(token)]);
       return null;
     }
     // Kept about once a day, so someone who plays every week stays signed in.
@@ -239,12 +243,12 @@ class AccountService {
   revokeSession(token) {
     if (typeof token !== "string") return;
     const hash = sha256(token);
-    if (this.sessions[hash]) { delete this.sessions[hash]; this.saveSessions(); }
+    if (this.sessions[hash]) this.dropSessions([hash]);
   }
 
   pruneSessions() {
     const now = this.clock();
-    for (const [hash, session] of Object.entries(this.sessions)) if (now - session.last_used_at > SESSION_TTL_MS) delete this.sessions[hash];
+    this.dropSessions(this.sessionsWhere((s) => now - s.last_used_at > SESSION_TTL_MS));
   }
 
   setDisplayName(accountId, name) {

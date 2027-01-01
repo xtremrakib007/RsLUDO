@@ -157,7 +157,9 @@ export class GameHub extends DurableObject {
     const { rooms, tournaments } = this.game._internals;
     const waiting = [...rooms.values()].some((r) => (r.status === "PLAYING" && !r.own) || r.status === "LOBBY")
       || [...tournaments.values()].some((t) => (t.status === "REGISTRATION" && t.starts_at) || t.status === "IN_PROGRESS");
-    if (waiting) this.ctx.storage.setAlarm(Date.now() + IDLE_WAKE_MS);
+    // A match on its own sends its result by itself; it is only asked after now and then.
+    const looks = [...rooms.values()].filter((r) => r.status === "PLAYING" && r.own && r.own.look_at).map((r) => r.own.look_at);
+    if (waiting || looks.length) this.ctx.storage.setAlarm(Math.max(Date.now() + IDLE_WAKE_MS, waiting ? 0 : Math.min(...looks)));
   }
 
   async alarm() {

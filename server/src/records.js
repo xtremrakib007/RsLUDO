@@ -5,7 +5,8 @@
 // Until 2027 each was one document. The first start takes the document over and leaves it
 // where it is, as the first backup. From then on the document is the backup: written anew
 // once a day, and at once when something had to be deleted. A server from before this change
-// can start from it, and when one has run, the next start notices and takes its changes over.
+// can start from it, and when one has run, the next start notices and takes over what it
+// changed, added or deleted; everything it left alone stays as the records have it.
 const { hash } = require("./live_saver");
 
 const BACKUP_MS = 24 * 60 * 60_000;
@@ -45,11 +46,12 @@ function createRecords({ store, name, clock = Date.now, backups = true }) {
       backupAt = note ? note.at : 0;
       return items;
     }
-    // Written by a server from before this change. What only the records know stays.
-    const pairs = new Map(note ? items : []);
-    for (const [id, value] of fromDoc(doc)) pairs.set(id, value);
+    // Written by a server from before this change, starting from the last backup.
+    const pairs = new Map(note ? items : []), then = (note && note.entries) || {}, now = new Map(fromDoc(doc));
+    for (const [id, value] of now) if (then[id] !== hash(JSON.stringify(value))) pairs.set(id, value);
+    for (const id of Object.keys(then)) if (!now.has(id)) pairs.delete(id);
     sync(pairs);
-    remember(doc);
+    backup(pairs);
     return [...pairs].sort((a, b) => (name === "history" && a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : 0));
   }
   function write(pairs, gone) {
@@ -68,15 +70,13 @@ function createRecords({ store, name, clock = Date.now, backups = true }) {
   /** Compares everything: writes what changed and removes what is no longer there. */
   function sync(map) { write(map, [...saved.keys()].filter((id) => !map.has(id))); }
 
-  function remember(doc) {
-    backupAt = clock();
-    store.save("backups", { ...store.load("backups", {}), [name]: { at: backupAt, hash: hash(JSON.stringify(doc)) } });
-  }
   function backup(map) {
     if (!backups) return;
     const doc = toDoc([...map]);
     store.save(name, doc);
-    remember(doc);
+    backupAt = clock();
+    const entries = Object.fromEntries([...map].map(([id, value]) => [id, hash(JSON.stringify(value))]));
+    store.save("backups", { ...store.load("backups", {}), [name]: { at: backupAt, hash: hash(JSON.stringify(doc)), entries } });
   }
   const backupDue = () => backups && clock() - backupAt >= BACKUP_MS;
   return { load, put, drop, sync, backup, backupDue };
