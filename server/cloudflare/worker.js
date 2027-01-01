@@ -11,6 +11,7 @@
 // (/match/<id>, docs/MATCH_ROOMS.md): their rolls and moves never pass the hub.
 import { DurableObject } from "cloudflare:workers";
 import { createGameServer } from "../src/game_server.js";
+import { nextIdleWake } from "../src/idle_wake.js";
 import { parseEntries } from "../src/coins.js";
 import { createFirebaseAuth } from "../src/firebase.js";
 import { createFcmSender, readServiceAccount } from "../src/push.js";
@@ -22,8 +23,6 @@ import { MatchRoom } from "./match_room.js";
 
 const MAX_FRAME = 16 * 1024;
 const HUB = "main";
-/** While nobody is connected, wake up this often if something is waiting on a timer. */
-const IDLE_WAKE_MS = 30_000;
 
 const MATCH_PATH = /^\/match\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
@@ -154,10 +153,8 @@ export class GameHub extends DurableObject {
 
   /** With nobody connected, only wake for matches waiting on forfeits or scheduled tournaments. */
   scheduleIdleWake() {
-    const { rooms, tournaments } = this.game._internals;
-    const waiting = [...rooms.values()].some((r) => (r.status === "PLAYING" && !r.own) || r.status === "LOBBY")
-      || [...tournaments.values()].some((t) => (t.status === "REGISTRATION" && t.starts_at) || t.status === "IN_PROGRESS");
-    if (waiting) this.ctx.storage.setAlarm(Date.now() + IDLE_WAKE_MS);
+    const at = nextIdleWake(this.game._internals, Date.now());
+    if (at) this.ctx.storage.setAlarm(at);
   }
 
   async alarm() {

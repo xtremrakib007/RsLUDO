@@ -77,7 +77,6 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
     }
     const { players, live_settings, ...room } = next;
     setup = { match_id: next.match_id, live_settings: live_settings || null };
-    store.save("setup", setup);
     store.saveItems("session", players.map((p) => [p.id, JSON.stringify({
       id: p.id, token_hash: p.ticket_hash, name: p.name, account_id: null, room_id: next.match_id, seat: p.seat,
       look: p.look, avatar: p.avatar, bot: p.bot, blocked_players: p.blocked_players, chat_muted_until: p.chat_muted_until,
@@ -89,6 +88,8 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
     run();
     game._internals.startMatch(theRoom());
     game._internals.saver.tick();
+    // Last: stopped before this, the match was never opened and can be opened again.
+    store.save("setup", setup);
     return { created: true, room: view() };
   }
 

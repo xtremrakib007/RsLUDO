@@ -55,7 +55,7 @@ Tested by killing the server without warning: 4 times with the live server's own
 
 **Rollback:** the version before keeps rooms in another place. Going back to it ends the matches being played and signs guests out of theirs; accounts, coins, friends and history are not affected. Going forward again is safe.
 
-**Rollback of phase 4:** a server from before it starts from the daily copy, so accounts, coins and history can be up to a day old while it runs. Nothing newer is lost: going forward again puts both together (an account deleted in between must be deleted again). To stop only the separate matches, set them to OFF; no older server is needed.
+**Rollback of phase 4:** a server from before it starts from the daily copy, so accounts, coins and history can be up to a day old while it runs. Going forward again takes over what the older server changed, added or deleted and keeps the newer records of everyone else. Only for someone who changed on both sides does the older server's version win, so that player can lose up to a day of changes. To stop only the separate matches, set them to OFF; no older server is needed.
 
 ## PRD requirements
 

@@ -76,7 +76,11 @@ function createOwnMatches({ matches, ...hooks }) {
     for (const flag of ["quick", "team", "quick_game", "kill_game", "snakes_game", "entry"]) if (room[flag]) setup[flag] = room[flag];
     let timer;
     const late = new Promise((_, no) => { timer = setTimeout(() => no(Error("NO_ANSWER")), hooks.openMs ?? OPEN_MS); });
-    return Promise.race([Promise.resolve().then(() => matches.open(setup)), late]).then((answer) => {
+    let given_up = false;
+    const opening = Promise.resolve().then(() => matches.open(setup));
+    // Open after all, but it is played on the hub by now: everyone leaves, so it ends at once.
+    opening.then(() => { if (given_up) for (const p of setup.players) if (!p.bot) matches.leave(setup.match_id, p.id).catch(problem("close")); }, () => {});
+    return Promise.race([opening, late]).then((answer) => {
       clearTimeout(timer);
       if (rooms.get(room.id) !== room || room.own !== own) return;
       room.own = { opened_at: clock(), look_at: clock() + LOOK_MS };
@@ -84,7 +88,7 @@ function createOwnMatches({ matches, ...hooks }) {
       for (const p of people(room)) if (p.room_id === room.id) sendTo(p, { type: "MATCH_STARTED", match_id: room.match_id, sequence: 0, room: answer.room, own: seat(room, p) });
       for (const playerId of own.left) leave(room, playerId);
     }, (e) => {
-      // Should it have opened after all, nobody comes, it ends by itself, and its result is for no room here.
+      given_up = true;
       clearTimeout(timer);
       problem("played on the hub instead")(e);
       restUntil = clock() + REST_MS;

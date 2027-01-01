@@ -89,15 +89,19 @@ test("after going back to an older server and forward again nobody is missing", 
   w.game._internals.accounts.accounts.push({ id: "a4", created_at: "2026-02-01", stats: {} });
   w.game._internals.accounts.byId.set("a4", w.game._internals.accounts.accounts.at(-1));
   w.game._internals.accounts.saveAccounts("a4");
-  // The older server starts from the document, changes one account and adds one.
+  w.game._internals.accounts.get("a2").stats.coins_won = 99;
+  w.game._internals.accounts.saveAccounts("a2");
+  // The older server starts from the document, changes one account, deletes one and adds one.
   const doc = store.load("accounts");
   doc[0].display_name = "Changed";
+  doc.splice(2, 1); // and deletes a3
   doc.push({ id: "a5", created_at: "2026-02-02", stats: {} });
   store.save("accounts", doc);
   w = world(store);
-  assert.deepEqual(w.game._internals.accounts.accounts.map((a) => a.id), ["a1", "a2", "a3", "a4", "a5"]);
+  assert.deepEqual(w.game._internals.accounts.accounts.map((a) => a.id), ["a1", "a2", "a4", "a5"]);
   assert.equal(w.game._internals.accounts.get("a1").display_name, "Changed");
-  assert.equal(readAll(store, "accounts").length, 5);
+  assert.equal(w.game._internals.accounts.get("a2").stats.coins_won, 99, "newer than the document, and untouched by the older server");
+  assert.equal(readAll(store, "accounts").length, 4);
 });
 
 test("a deleted account is gone from the records and the backup at once", async () => {
@@ -140,4 +144,17 @@ test("history stays in order and within its limit, also in files", () => {
   rows.drop(["2026-01-01|r01"]);
   assert.deepEqual(readAll(store, "history").map((r) => r.result_id), ["r02", "r03"]);
   fs.rmSync(dir, { recursive: true });
+});
+
+test("a sign-in writes and ends only itself", async () => {
+  const w = world(new CountingStore());
+  const ann = await w.join("Ann"), bob = await w.join("Bob");
+  await ann.signUp();
+  w.now += 1000;
+  await w.join("Ann", { session_token: ann.ws.last("AUTH_OK").session_token }); // used again
+  w.store.puts = [];
+  await bob.signUp();
+  assert.equal(w.store.puts.filter((x) => x.startsWith("sign_in:")).length, 1);
+  await bob.send({ type: "LOGOUT", session_token: bob.ws.last("AUTH_OK").session_token });
+  assert.equal(Object.keys(readAll(w.store, "sessions")).length, 1);
 });
