@@ -21,12 +21,12 @@ export class MatchRoom extends DurableObject {
     const sockets = this.ctx.getWebSockets().filter((ws) => ws.readyState === 1)
       .map((ws) => ({ ws, ...ws.deserializeAttachment() })).filter((s) => s.id).sort((a, b) => a.since - b.since);
     this.match = createMatchRoom({
-      store: new SqlStore(this.ctx.storage.sql), sockets, deliver: (result) => this.deliver(result),
+      store: new SqlStore(this.ctx.storage.sql, { later: true }), sockets, deliver: (result) => this.deliver(result),
       rollTimeoutMs: Number(this.env.RSLUDO_ROLL_SECONDS || 10) * 1000,
       moveTimeoutMs: Number(this.env.RSLUDO_MOVE_SECONDS || 15) * 1000,
     });
     this.conns = new Map(sockets.map((s) => [s.ws, this.match.connect(s.ws, s.ip)]));
-    for (const s of sockets) if (s.last_rx) s.ws.lastRx = s.last_rx;
+    for (const s of sockets) if (s.pings && s.last_rx) s.ws.lastRx = s.last_rx;
   }
 
   /** Opens the match (called by whoever makes matches, never by an app). */
@@ -58,7 +58,7 @@ export class MatchRoom extends DurableObject {
     if (ws.player && (!known || ws.sendsPings)) {
       this.since = Math.max(Date.now(), (this.since || 0) + 1);
       const was = known ? ws.deserializeAttachment() : null;
-      if (!was || Date.now() - was.last_rx > 5000) ws.serializeAttachment({ id: ws.player.id, ip: ws.clientIp, since: was ? was.since : this.since, last_rx: Date.now() });
+      if (!was || !was.pings !== !ws.sendsPings || Date.now() - was.last_rx > 5000) ws.serializeAttachment({ pings: !!ws.sendsPings, id: ws.player.id, ip: ws.clientIp, since: was ? was.since : this.since, last_rx: Date.now() });
     }
     this.wakeWhenDue();
     await work;

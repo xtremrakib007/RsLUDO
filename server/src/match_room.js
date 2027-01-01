@@ -38,7 +38,8 @@ function matchStore(store, live) {
 /**
  * `store`: this match's own. `deliver(result)`: hands the result to whoever counts wins and
  * coins; resolves once it is safely there, and may be called again with the same result.
- * `sockets`: [{ ws, id, last_rx }] that stayed connected while it was asleep.
+ * `sockets`: [{ ws, id, last_rx, pings }] that stayed connected while it was asleep. Only
+ * those that send pings can be noticed to have fallen silent.
  */
 function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...options }) {
   const reconnectMs = options.reconnectMs ?? RECONNECT_MS;
@@ -57,7 +58,7 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
       onlyMatch: { commands: COMMANDS, sockets },
     });
     const { players, chat } = game._internals;
-    for (const { ws, last_rx } of sockets) Object.assign(ws, { lastRx: last_rx || clock(), sendsPings: true });
+    for (const { ws, last_rx, pings } of sockets) Object.assign(ws, { lastRx: (pings && last_rx) || clock(), sendsPings: !!pings });
     chat.restore(setup.match_id, store.load("chat", {}), (id) => !!(players.get(id) || {}).connected);
   }
   const theRoom = () => (game ? game._internals.rooms.get(setup.match_id) : null);

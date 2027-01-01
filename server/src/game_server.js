@@ -428,7 +428,7 @@ function createGameServer(options = {}) {
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!(m.account_id || (p && p.account_id)), party: !!m.party, bot: !!(p && p.bot), look: (p && p.look) || "classic", ...(p && p.avatar ? { avatar: p.avatar } : {}) };
+    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!((onlyMatch && m.account_id) || (p && p.account_id)), party: !!m.party, bot: !!(p && p.bot), look: (p && p.look) || "classic", ...(p && p.avatar ? { avatar: p.avatar } : {}) };
     // Mid-match: how long a player who lost their connection still has to come back.
     if (room.status === "PLAYING" && !view.connected && !seatOut && m.absent_since != null) {
       view.away_ms_left = Math.max(0, RECONNECT_MS - (clock() - m.absent_since));
@@ -1284,7 +1284,8 @@ function createGameServer(options = {}) {
       session.phone = null;
       session.account_id = null;
       send(ws, { type: "LOGGED_OUT", player_id: session.id });
-      schedulePresence();
+      const room = rooms.get(session.room_id);
+      if (room) sendRoom(room); else schedulePresence();
     },
     /** Deletes a password account. Accounts with Google linked use SOCIAL_SIGN_IN_START { delete: true }. */
     async DELETE_ACCOUNT(ws, session, msg) {
