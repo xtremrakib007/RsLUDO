@@ -6,9 +6,16 @@
   "compatibility_flags": ["nodejs_compat"],
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   "durable_objects": {
-    "bindings": [{ "name": "GAME_HUB", "class_name": "GameHub" }]
+    "bindings": [
+      { "name": "GAME_HUB", "class_name": "GameHub" },
+      // One object per match played on its own (docs/MATCH_ROOMS.md).
+      { "name": "LIVE_MATCH", "class_name": "LiveMatch" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameHub"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GameHub"] },
+    { "tag": "v2", "new_sqlite_classes": ["LiveMatch"] }
+  ],
   "vars": {
     "RSLUDO_ROLL_SECONDS": "10",
     "RSLUDO_MOVE_SECONDS": "15",

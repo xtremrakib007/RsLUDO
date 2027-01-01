@@ -4,8 +4,10 @@
 // random 256-bit values and only their SHA-256 hash is stored.
 const crypto = require("node:crypto");
 const { buildLeaderboard } = require("./coins");
+const { createRecords } = require("./records");
 
-const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const SESSION_TTL_MS = 30 * DAY_MS;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 // PBKDF2 through WebCrypto, for platforms where scrypt is too slow (Cloudflare Workers).
 const PBKDF2_ITERATIONS = 100_000;
@@ -59,15 +61,27 @@ class AccountService {
     this.store = store;
     this.clock = clock;
     this.passwordMethod = options.passwordHash || "scrypt";
-    this.accounts = store.load("accounts", []);
-    this.sessions = store.load("sessions", {});
-    this.byId = new Map(this.accounts.map((a) => [a.id, a]));
+    this.records = createRecords({ store, name: "accounts", clock, backups: options.backups });
+    this.signIns = createRecords({ store, name: "sessions", clock, backups: options.backups });
+    this.byId = new Map(this.records.load());
+    this.accounts = [...this.byId.values()].sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+    this.sessions = Object.fromEntries(this.signIns.load());
     // A fixed dummy hash so a login for an unknown email costs the same time.
     this.dummyHash = null;
   }
 
-  saveAccounts() { this.store.save("accounts", this.accounts); }
-  saveSessions() { this.store.save("sessions", this.sessions); }
+  /** Writes these accounts, or without any named every one that changed. */
+  saveAccounts(...ids) {
+    if (!ids.length) { this.records.sync(this.byId); return; }
+    for (const id of new Set(ids)) if (this.byId.has(id)) this.records.put(id, this.byId.get(id));
+  }
+  saveSessions() { this.signIns.sync(this.sessionMap()); }
+  sessionMap() { return new Map(Object.entries(this.sessions)); }
+  /** The whole lists in one piece: once a day, or `now` when something was deleted for good. */
+  backup(now = false) {
+    if (now || this.records.backupDue()) this.records.backup(this.byId);
+    if (now || this.signIns.backupDue()) this.signIns.backup(this.sessionMap());
+  }
 
   get(id) { return this.byId.get(id) || null; }
   findByEmail(email) { return email ? this.accounts.find((a) => a.email === email) || null : null; }
@@ -86,7 +100,7 @@ class AccountService {
     };
     this.accounts.push(account);
     this.byId.set(account.id, account);
-    this.saveAccounts();
+    this.saveAccounts(account.id);
     return account;
   }
 
@@ -135,12 +149,12 @@ class AccountService {
       if (target.firebase_uid && target.firebase_uid !== uid) throw Error("SOCIAL_ALREADY_LINKED");
       target.firebase_uid = uid;
       remember(target);
-      this.saveAccounts();
+      this.saveAccounts(target.id);
       return { account: target, created: false, linked: true };
     }
     if (known) {
       remember(known);
-      this.saveAccounts();
+      this.saveAccounts(known.id);
       return { account: known, created: false, linked: false };
     }
     const verifiedEmail = claims.email_verified === true && typeof claims.email === "string" ? normalizeEmail(claims.email) : null;
@@ -154,7 +168,7 @@ class AccountService {
     };
     this.accounts.push(account);
     this.byId.set(account.id, account);
-    this.saveAccounts();
+    this.saveAccounts(account.id);
     return { account, created: true, linked: false };
   }
 
@@ -165,7 +179,7 @@ class AccountService {
     if (!account.password_hash || !account.email) throw Error("SET_PASSWORD_FIRST");
     delete account.firebase_uid;
     account.social_providers = [];
-    this.saveAccounts();
+    this.saveAccounts(accountId);
   }
 
   async changePassword(accountId, oldPassword, newPassword) {
@@ -177,7 +191,7 @@ class AccountService {
     account.password_hash = await hashPassword(newPassword, this.passwordMethod);
     // Sign out every other device.
     for (const [hash, session] of Object.entries(this.sessions)) if (session.account_id === accountId) delete this.sessions[hash];
-    this.saveAccounts();
+    this.saveAccounts(accountId);
     this.saveSessions();
   }
 
@@ -215,7 +229,10 @@ class AccountService {
       this.saveSessions();
       return null;
     }
+    // Kept about once a day, so someone who plays every week stays signed in.
+    const keep = now - (session.kept_at || session.created_at || 0) > DAY_MS;
     session.last_used_at = now;
+    if (keep) { session.kept_at = now; this.signIns.put(sha256(token), session); }
     return this.get(session.account_id);
   }
 
@@ -234,7 +251,7 @@ class AccountService {
     const account = this.get(accountId);
     if (!account) return;
     account.display_name = name;
-    this.saveAccounts();
+    this.saveAccounts(accountId);
   }
 
   addStats(accountId, delta) {

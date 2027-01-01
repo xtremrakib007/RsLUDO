@@ -5,6 +5,7 @@ const { WebSocketServer } = require("ws");
 const rules = require("./rules");
 const { parseEntries } = require("./coins");
 const { createGameServer, safeDisplayName } = require("./game_server");
+const { createMatchHost } = require("./match_host");
 const { JsonStore } = require("./store");
 const fs = require("node:fs");
 const { createFirebaseAuth } = require("./firebase");
@@ -49,10 +50,28 @@ function loadFirebaseConfig() {
 function boot() {
   const port = Number(process.env.PORT || 8787);
   const dataDir = process.env.RSLUDO_DATA_DIR || path.join(__dirname, "..", "data");
-  const game = createGameServer({
-    store: new JsonStore(dataDir),
+  const common = {
     rollTimeoutMs: Number(process.env.RSLUDO_ROLL_SECONDS || process.env.RSLUDO_TURN_SECONDS || 10) * 1000,
     moveTimeoutMs: Number(process.env.RSLUDO_MOVE_SECONDS || process.env.RSLUDO_TURN_SECONDS || 15) * 1000,
+    // Only for local end-to-end tests, where every test player shares one address.
+    rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
+  };
+  // Matches on their own, each with a folder of its own (docs/MATCH_ROOMS.md).
+  const matchDir = path.join(dataDir, "matches");
+  const host = createMatchHost({
+    ...common, deliver: (result) => game.ownMatchResult(result),
+    stores: {
+      ids: () => { try { return fs.readdirSync(matchDir); } catch (_) { return []; } },
+      open: (id) => new JsonStore(path.join(matchDir, id)),
+      drop: (id) => fs.rmSync(path.join(matchDir, id), { recursive: true, force: true }),
+    },
+  });
+  const game = createGameServer({
+    store: new JsonStore(dataDir),
+    ...common,
+    matches: host.matches,
+    // Only for tests: every new match on its own, whatever the admin set.
+    matchRoomsShare: process.env.RSLUDO_MATCH_ROOMS ? Number(process.env.RSLUDO_MATCH_ROOMS) : undefined,
     autoTournaments: process.env.RSLUDO_AUTO_TOURNAMENTS !== "0",
     // Seconds a quick match waits before bots take its empty seats (0 turns bots off).
     botFillMs: Number(process.env.RSLUDO_BOT_SECONDS ?? 20) * 1000,
@@ -63,8 +82,6 @@ function boot() {
     // Who may set up cups in the app: Google sign-in emails and/or account ids, comma-separated.
     adminEmails: String(process.env.RSLUDO_ADMIN_EMAILS || "").split(",").map((e) => e.trim()).filter(Boolean),
     adminAccounts: String(process.env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
-    // Only for local end-to-end tests, where every test player shares one address.
-    rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
     // Invites on friends' phones (docs/PUSH_SETUP.md).
     pushSend: createFcmSender({ serviceAccount: readServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT) }),
     social: createFirebaseAuth({
@@ -77,11 +94,15 @@ function boot() {
   const server = http.createServer(createHttpHandler(game, process.env.RSLUDO_ADMIN_KEY || ""));
   const wss = new WebSocketServer({ server, maxPayload: MAX_FRAME });
   wss.on("connection", (ws, request) => {
-    const conn = game.connect(ws, request.socket.remoteAddress || "unknown");
+    const ip = request.socket.remoteAddress || "unknown";
+    const { pathname } = new URL(request.url, "http://localhost");
+    const conn = pathname.startsWith("/match/") ? host.connect(pathname, ws, ip) : game.connect(ws, ip);
+    if (!conn) { ws.close(4404, "No such match"); return; }
     ws.on("message", (raw) => conn.message(raw.toString()));
     ws.on("close", () => conn.close());
   });
   setInterval(() => game.tick(), 1000).unref();
+  setInterval(() => host.tick().catch((e) => process.stderr.write("match: " + e.message + "\n")), 250).unref();
   server.listen(port, "0.0.0.0", () => process.stdout.write("RsLUDO online listening on " + port + "\n"));
   // Save rooms and matches in progress before a restart or redeploy, so players carry on afterwards.
   let stopping = false;

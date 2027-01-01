@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { readAll } = require("../src/records");
 const { createGameServer } = require("../src/game_server");
 const { MemoryStore } = require("../src/store");
 const T = require("../src/tournaments");
@@ -97,9 +98,9 @@ test("accounts and sessions survive a server restart", async () => {
   const second = setup({ store });
   const again = await second.client("?", { session_token: token });
   assert.equal(again.ws.last("WELCOME").account.display_name, "Ann");
-  const stored = JSON.stringify(store.data.accounts);
+  const stored = JSON.stringify(readAll(store, "accounts"));
   assert.ok(!stored.includes("password123"), "password is never stored in plain text");
-  assert.ok(!JSON.stringify(store.data.sessions).includes(token), "session tokens are stored hashed");
+  assert.ok(!JSON.stringify(readAll(store, "sessions")).includes(token), "session tokens are stored hashed");
 });
 
 test("presence lists players you played with, with their status", async () => {

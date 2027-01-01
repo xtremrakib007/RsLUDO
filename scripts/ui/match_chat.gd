@@ -70,7 +70,7 @@ func _ready() -> void:
 	voice.mic_unavailable.connect(_on_mic_unavailable)
 	voice.speaking_changed.connect(_on_speaking_changed)
 	OnlineService.message_received.connect(_on_message)
-	OnlineService.connection_changed.connect(_on_connection_changed)
+	OnlineService.match_connection_changed.connect(_on_connection_changed)
 	OnlineService.friends_changed.connect(_refresh_players)
 	_request_history()
 	_refresh_buttons()
@@ -83,7 +83,7 @@ func _exit_tree() -> void:
 
 
 func _request_history() -> void:
-	if not available or not OnlineService.is_connected_to_server():
+	if not available or not OnlineService.is_match_connected():
 		return
 	if not _confirmed:
 		_probe_pending = true
@@ -102,7 +102,7 @@ func _on_connection_changed(connected: bool, _detail: String) -> void:
 
 
 func _send(message: Dictionary) -> void:
-	if available and OnlineService.is_connected_to_server():
+	if available and OnlineService.is_match_connected():
 		OnlineService.send_request(message)
 
 

@@ -71,7 +71,7 @@ test("only tickets get in, for their own seat, and only match messages are answe
 test("opening the same match twice changes nothing; another match is refused", () => {
   const l = lab();
   const before = JSON.stringify(stored(l));
-  assert.deepEqual(l.room.create(l.setup), { created: false });
+  assert.equal(l.room.create(l.setup).created, false);
   assert.equal(JSON.stringify(stored(l)), before);
   assert.throws(() => l.room.create({ ...l.setup, match_id: "m2" }), /OTHER_MATCH/);
 });

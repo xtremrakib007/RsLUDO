@@ -55,6 +55,8 @@ Tested by killing the server without warning: 4 times with the live server's own
 
 **Rollback:** the version before keeps rooms in another place. Going back to it ends the matches being played and signs guests out of theirs; accounts, coins, friends and history are not affected. Going forward again is safe.
 
+**Rollback of phase 4:** a server from before it starts from the daily copy, so accounts, coins and history can be up to a day old while it runs. Nothing newer is lost: going forward again puts both together (an account deleted in between must be deleted again). To stop only the separate matches, set them to OFF; no older server is needed.
+
 ## PRD requirements
 
 | | Requirement | State |
@@ -62,12 +64,12 @@ Tested by killing the server without warning: 4 times with the live server's own
 | FR-001 to 008 | Instant feedback, server's dice, one roll, ids, matching answers, send failure, timeout | Done |
 | FR-009, 010 | Turn and move checks on the server | Already there |
 | FR-011, 012 | Order and recovery | Done: every event has a sequence and the full match state, so a missed one heals with the next. After reconnecting the server sends the state by itself, also after a restart |
-| FR-013 | A separate place for each match | Prototype on a test Worker: [Matches on their own](MATCH_ROOMS.md). Not used by the live game |
+| FR-013 | A separate place for each match | Built, switched off: [Matches on their own](MATCH_ROOMS.md). Cups stay in the shared place |
 | FR-014 | Room lifecycle | Already there |
-| FR-015 | Matchmaking and presence apart from matches | **Not done** (phase 4) |
+| FR-015 | Matchmaking and presence apart from matches | Done for matches on their own: no roll or move passes the hub. Matchmaking and presence themselves are still one queue |
 | FR-016, 017 | Presence expiry, safe rejoin | Already there (keep-alives, secret tokens stored as hashes) |
 | FR-018 | Rate limits | Done: per address, player, message type and room |
-| FR-019 | Cups do not hold up matches | **Not done**: same queue |
+| FR-019 | Cups do not hold up matches | Done for matches on their own; cup matches and the others share the hub's queue |
 | FR-020 | Metrics | Started: roll times, retries, late actions and rejoins in `/health`. No alerts or dashboard yet |
 | FR-021 | Shutdown | Done, by saving each step before it is shown. Cloudflare gives no warning, so there is no draining |
 | FR-022 | Android and web alike | Same code; not yet checked on a real phone |
@@ -90,7 +92,7 @@ Before → after phase 2. A roll now includes preparing its own save, which is w
 Every roll or move also sends about 7 KB in total to the four players, most of it the full room.
 
 1. **Voice comes first.** An open microphone sends a piece every 80 ms, 12.5 a second. If each counts towards the soft limit, about 80 people talking at once reach it, long before the dice do.
-2. **Saving.** Matches are saved one by one since phase 2. Accounts, cups and history are still saved as whole documents: the end of each match writes all accounts and the whole history again.
+2. **Saving.** Matches are saved one by one since phase 2; accounts, sign-ins, cloud saves and history since phase 4, with a copy in one piece once a day. Cups, reports and the league are still whole documents; they are small.
 3. **Presence** is worked out for everyone at each update.
 4. **One queue.** A slow moment anywhere is felt in every match.
 
@@ -109,6 +111,5 @@ Every roll and move now writes a row. At an assumed 300 steps a match, about **3
 
 ## Next steps
 
-1. Phase 4 (part): save accounts and history one by one too, with a backup first.
-2. Phase 4: move new matches over, a few at a time, behind a live setting.
-3. Phases 5 and 6: alerts and runbooks, then load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.
+1. Phase 4 is built: accounts and history are saved one by one, and [matches on their own](MATCH_ROOMS.md) wait for the admin's switch. Turn it on a little at a time once players have the new app.
+2. Phases 5 and 6: alerts and runbooks, then load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.

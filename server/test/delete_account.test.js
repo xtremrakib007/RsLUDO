@@ -3,6 +3,7 @@
 // matches and cups it shared with others carry on.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { readAll } = require("../src/records");
 const { createGameServer } = require("../src/game_server");
 const { MemoryStore } = require("../src/store");
 
@@ -50,9 +51,11 @@ async function startMatch(a, b) {
   await a.send({ type: "START_MATCH" });
   assert.ok(b.ws.last("MATCH_STARTED"), "the match started");
 }
+/** All the server saved: whole documents and single records. */
+const everything = (store) => ({ ...store.data, ...Object.fromEntries(Object.entries(store.kinds || {}).map(([kind, items]) => ["records: " + kind, [...items]])) });
 /** Nothing the server saved mentions any of these. */
 function assertGone(store, words) {
-  for (const [name, value] of Object.entries(store.data)) {
+  for (const [name, value] of Object.entries(everything(store))) {
     const text = JSON.stringify(value).toLowerCase();
     for (const w of words) assert.ok(!text.includes(w.toLowerCase()), `${w} is still in "${name}"`);
   }
@@ -83,7 +86,7 @@ test("deleting removes the account from everything the server keeps; others keep
   await startMatch(zelda, bob);
   await zelda.send({ type: "LEAVE_ROOM" });
   assert.ok(bob.ws.last("MATCH_COMPLETED"));
-  assert.ok(JSON.stringify(store.data).includes(zelda.account_id));
+  assert.ok(JSON.stringify(everything(store)).includes(zelda.account_id));
   await zelda.send({ type: "DELETE_ACCOUNT", password: "password123" });
   assert.ok(zelda.ws.last("ACCOUNT_DELETED"));
   assertGone(store, [zelda.account_id, "zelda"]);
@@ -163,7 +166,7 @@ test("Google accounts confirm by signing in again with the same Google account",
   const wrong = await game.socialAuth.complete(state, "other");
   assert.deepEqual([wrong.ok, wrong.retry], [false, true]);
   assert.ok(game._internals.accounts.get(accountId), "another Google account deletes nothing");
-  assert.equal(store.data.accounts.length, 1, "and makes no new account");
+  assert.equal(readAll(store, "accounts").length, 1, "and makes no new account");
   const done = await game.socialAuth.complete(state, "gina");
   assert.deepEqual([done.ok, done.deleted], [true, true]);
   assert.ok(app.ws.last("ACCOUNT_DELETED"));

@@ -108,7 +108,7 @@ function createLeague({ store, clock, accounts, addCoinMove, sendAccount }) {
     const account = accounts.get(accountId);
     if (!account || !account.league_result) return;
     delete account.league_result;
-    accounts.saveAccounts();
+    accounts.saveAccounts(accountId);
   }
 
   function removeAccount(accountId) {

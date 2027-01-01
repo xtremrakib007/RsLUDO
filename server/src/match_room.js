@@ -1,13 +1,14 @@
 "use strict";
 // One match on its own: the same game server (rules, bots, timers, chat, voice), but with a
-// single room, its own store and its own clock. PROTOTYPE: only the test Worker in
-// server/cloudflare/match_lab uses it. The design is in docs/MATCH_ROOMS.md.
+// single room, its own store and its own clock. The hub opens it and counts its result
+// (own_matches.js). The design is in docs/MATCH_ROOMS.md.
 //
 // It may lose its memory at any moment: put to sleep between two actions while the players
 // stay connected, or restarted, which cuts them off. Everything it needs is in the store
 // before a player sees it, and it never keeps a timer running: `nextDue()` says when it
 // wants to be woken.
 const { createGameServer } = require("./game_server");
+const { readAll } = require("./records");
 
 const COMMANDS = new Set([
   "ROLL_REQUEST", "MOVE_REQUEST", "RESYNC_REQUEST", "FORFEIT", "LEAVE_ROOM", "PING",
@@ -26,10 +27,9 @@ const RETRY_MS = [2_000, 5_000, 15_000, 60_000, 5 * 60_000];
 function matchStore(store, live) {
   return {
     load(name, fallback) {
-      if (name === "live_settings") return live || fallback;
-      return name === "history" ? store.load("history", fallback) : fallback;
+      return name === "live_settings" ? live || fallback : fallback;
     },
-    save(name, value) { if (name === "history") store.save("history", value); },
+    save() {},
     loadItems: (kind) => store.loadItems(kind),
     saveItems: (kind, puts, gone) => store.saveItems(kind, puts, gone),
   };
@@ -61,23 +61,26 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
     for (const { ws, last_rx, pings } of sockets) Object.assign(ws, { lastRx: (pings && last_rx) || clock(), sendsPings: !!pings });
     chat.restore(setup.match_id, store.load("chat", {}), (id) => !!(players.get(id) || {}).connected);
   }
+  /** Its room, without waiting for a player to ask. */
+  function view() { const room = theRoom(); return room ? game._internals.snapshot(room) : null; }
   const theRoom = () => (game ? game._internals.rooms.get(setup.match_id) : null);
 
   /**
    * Opens the match. Asked again for the same match it changes nothing, so whoever opens
-   * matches can safely retry. `players`: [{ id, name, ticket_hash, account_id, seat, look, avatar, party, bot, blocked_players }].
+   * matches can safely retry. `players`: [{ id, name, ticket_hash, account_id, seat, look, avatar, party, bot, blocked_players, chat_muted_until }].
+   * Answers with the room as the players see it.
    */
   function create(next) {
     if (setup) {
       if (setup.match_id !== next.match_id) throw Error("OTHER_MATCH");
-      return { created: false };
+      return { created: false, room: view() };
     }
     const { players, live_settings, ...room } = next;
     setup = { match_id: next.match_id, live_settings: live_settings || null };
     store.save("setup", setup);
     store.saveItems("session", players.map((p) => [p.id, JSON.stringify({
       id: p.id, token_hash: p.ticket_hash, name: p.name, account_id: null, room_id: next.match_id, seat: p.seat,
-      look: p.look, avatar: p.avatar, bot: p.bot, blocked_players: p.blocked_players,
+      look: p.look, avatar: p.avatar, bot: p.bot, blocked_players: p.blocked_players, chat_muted_until: p.chat_muted_until,
     })]), []);
     const seats = players.map((p) => ({ id: p.id, account_id: p.account_id || null, seat: p.seat, ready: true, idle_turns: 0, ...(p.party ? { party: p.party } : {}) }));
     store.saveItems("room", [[next.match_id, JSON.stringify({
@@ -86,11 +89,41 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
     run();
     game._internals.startMatch(theRoom());
     game._internals.saver.tick();
-    return { created: true };
+    return { created: true, room: view() };
   }
 
-  /** The finished match, until it is handed over. */
-  function result() { return setup && !handover.done ? store.load("history", [])[0] || null : null; }
+  /** The hub says this player gave up. */
+  async function leave(playerId) {
+    const room = theRoom();
+    if (!room || room.status !== "PLAYING" || !room.seats.some((m) => m.id === playerId)) return;
+    game._internals.leaveMatch(room, playerId);
+    game._internals.saver.tick();
+    await handOver();
+  }
+  /** The hub says what changed: { players: [{ id, name, look, avatar, blocked_players, chat_muted_until }] } or { live_settings }. */
+  function tell(news) {
+    if (!game) return;
+    const { players, live, saver, sendRoom } = game._internals;
+    if (news.live_settings) {
+      setup = { ...setup, live_settings: news.live_settings };
+      store.save("setup", setup);
+      live.replace(news.live_settings);
+    }
+    for (const { id, ...change } of news.players || []) {
+      const p = players.get(id);
+      if (p && !p.bot) { Object.assign(p, change); saver.sessionChanged(p); }
+    }
+    if (news.players && theRoom()) sendRoom(theRoom());
+    saver.tick();
+  }
+  /** What one player wrote, for a report. */
+  function chat(playerId) { return game ? (game._internals.chat._history.get(setup.match_id) || []).filter((m) => m.player_id === playerId) : []; }
+
+  /** The finished match, until it is handed over. With how long its players waited for their rolls. */
+  function result() {
+    const finished = setup && !handover.done ? readAll(store, "history")[0] : null;
+    return finished ? { ...finished, roll_ms: (theRoom() || {}).roll_ms || [] } : null;
+  }
   function saveHandover(change) { handover = { ...handover, ...change }; store.save("handover", handover); }
   async function handOver() {
     const finished = result();
@@ -148,7 +181,7 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
 
   if (setup) run();
   return {
-    create, connect, tick, nextDue, result,
+    create, connect, tick, nextDue, result, leave, tell, chat,
     get exists() { return !!setup; },
     /** True once nothing is left to play, show or hand over: the store can be emptied. */
     get over() { return !!setup && !theRoom() && !result(); },

@@ -60,7 +60,7 @@ func build() -> void:
 		_apply_room(OnlineService.room_snapshot)
 		_update_away(OnlineService.room_snapshot, Time.get_ticks_msec(), false)
 		OnlineService.message_received.connect(_on_online_message)
-		OnlineService.connection_changed.connect(_on_online_connection)
+		OnlineService.match_connection_changed.connect(_on_online_connection)
 	_rng.randomize()
 
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -533,6 +533,8 @@ func _on_online_message(message: Dictionary) -> void:
 			_drain_online_queue()
 	elif kind == "SESSION_REPLACED":
 		show_toast("You signed in on another device.")
+	elif kind == "ROOM_CLOSED":
+		_match_is_gone(false)
 
 
 ## Back online, but this match no longer has a seat for you. Without this the board would

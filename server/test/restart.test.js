@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { readAll } = require("../src/records");
 const { createGameServer } = require("../src/game_server");
 const { MemoryStore, JsonStore } = require("../src/store");
 
@@ -86,11 +87,11 @@ test("a finished match is finished after a restart, and paid once", async () => 
   for (const p of [ann, bob]) await p.send({ type: "QUICK_MATCH", player_count: 2 });
   await bob.send({ type: "FORFEIT" });
   assert.ok(ann.ws.last("MATCH_COMPLETED"));
-  const paid = store.load("accounts")[0].stats;
+  const paid = readAll(store, "accounts")[0].stats;
   const next = start(store);
   for (let i = 0; i < 200; i++) { now += 1000; next.game.tick(); }
-  assert.equal(store.load("history").length, 1);
-  assert.deepEqual(store.load("accounts")[0].stats, paid);
+  assert.equal(readAll(store, "history").length, 1);
+  assert.deepEqual(readAll(store, "accounts")[0].stats, paid);
 });
 
 test("a match saved by the server before this one is taken over", async () => {

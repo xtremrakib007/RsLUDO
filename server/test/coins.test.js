@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const { readAll } = require("../src/records");
 const { createGameServer } = require("../src/game_server");
 const { MemoryStore } = require("../src/store");
 const rules = require("../src/rules");
@@ -162,7 +163,7 @@ test("accounts made before coins existed get them from their past matches", () =
     { result_id: "r2", team: true, players: [{ account_id: "old", place: 1, won: false }, { account_id: "kept", place: 2, won: true }] },
   ]);
   setup({ store });
-  const saved = store.load("accounts", []);
+  const saved = readAll(store, "accounts");
   assert.equal(saved.find((a) => a.id === "old").stats.coins_won, 110);
   assert.equal(saved.find((a) => a.id === "kept").stats.coins_won, 7, "an existing total is left alone");
 });

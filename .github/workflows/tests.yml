@@ -131,9 +131,13 @@ jobs:
           npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-dist"
 
   online-end-to-end:
-    name: Online end-to-end (app clients and server)
+    name: Online end-to-end (app clients and server, ${{ matrix.own_matches }}% of matches on their own)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        own_matches: [0, 100]
     env:
       GODOT_VERSION: 4.6.3-stable
     steps:
@@ -150,7 +154,7 @@ jobs:
         working-directory: server
         # Every test player connects from this machine, so per-address limits are off here only.
         run: |
-          RSLUDO_RATE_LIMITS=0 RSLUDO_AUTO_TOURNAMENTS=0 RSLUDO_DATA_DIR="$RUNNER_TEMP/rsludo-data" PORT=8787 \
+          RSLUDO_MATCH_ROOMS=${{ matrix.own_matches }} RSLUDO_RATE_LIMITS=0 RSLUDO_AUTO_TOURNAMENTS=0 RSLUDO_DATA_DIR="$RUNNER_TEMP/rsludo-data" PORT=8787 \
             nohup node src/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/health && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/server.log"; exit 1
@@ -164,6 +168,7 @@ jobs:
       - name: Play online matches through the app's client
         run: |
           set -o pipefail
+          [ "${{ matrix.own_matches }}" = 100 ] && export RSLUDO_E2E_OWN=1
           RSLUDO_E2E_URL=ws://127.0.0.1:8787 timeout 600 /tmp/godot/godot --headless --path . res://tests/e2e/online_e2e.tscn 2>&1 | tee e2e.log
       - name: Fail on script errors
         run: |
