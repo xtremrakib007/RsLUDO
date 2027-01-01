@@ -76,10 +76,7 @@ test("who signs out in a room no longer shows as signed in", async () => {
   const shown = () => b.ws.last("ROOM_SNAPSHOT").room.players.find((p) => p.display_name === "Alice").signed_in;
   assert.equal(shown(), true);
   await a.send({ type: "LOGOUT", session_token: a.ws.last("AUTH_OK").session_token });
-  await a.send({ type: "SET_READY", ready: true });
-  await b.send({ type: "RESYNC_REQUEST" });
-  await b.send({ type: "SET_READY", ready: false });
-  assert.equal(shown(), false);
+  assert.equal(shown(), false, "the others are told at once");
 });
 
 test("registration validates email and password", async () => {

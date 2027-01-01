@@ -1284,7 +1284,8 @@ function createGameServer(options = {}) {
       session.phone = null;
       session.account_id = null;
       send(ws, { type: "LOGGED_OUT", player_id: session.id });
-      schedulePresence();
+      const room = rooms.get(session.room_id);
+      if (room) sendRoom(room); else schedulePresence();
     },
     /** Deletes a password account. Accounts with Google linked use SOCIAL_SIGN_IN_START { delete: true }. */
     async DELETE_ACCOUNT(ws, session, msg) {
