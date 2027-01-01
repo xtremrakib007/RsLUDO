@@ -1,6 +1,6 @@
-# Matches on their own (PRD phase 3, PR-D): prototype
+# Matches on their own (PRD phases 3 and 4)
 
-**State: a prototype on a test Worker. The live game does not use it.** The live server still runs everything in one object, `GameHub`.
+**State: built into the live server and the app, and switched off.** The admin decides how many of the new matches go ([below](#on-the-live-game-phase-4)). Until then the live server runs everything in one object, `GameHub`, as before.
 
 ## The decision
 
@@ -10,7 +10,7 @@ One Durable Object per match, named by its match id. It runs the *same* game ser
 | --- | --- |
 | Who owns a match? | The object with that match id, from opening to clean-up. Cloudflare runs [at most one per name](https://developers.cloudflare.com/durable-objects/platform/known-issues/#global-uniqueness), so two copies cannot both save steps. |
 | How does a player find it? | The match id is in the address `/match/<id>`. Nothing shared is asked on the way, for the first connection or for coming back. |
-| Who gets in? | Only the players it was opened for. The hub makes one random **ticket** per seat and gives the match only its hash. The ticket goes in the first message, never in the address. It opens one seat in one match and ends with it. (The first idea was a signed ticket. This needs no shared secret and is what guests already use to come back.) |
+| Who gets in? | Only the players it was opened for. The hub makes one secret **ticket** per seat and gives the match only its hash. The ticket goes in the first message, never in the address. It opens one seat in one match and ends with it. (The first idea was a signed ticket. This needs no shared secret and is what guests already use to come back.) |
 | What does it know? | Its own players' names, looks and blocks, and the settings at the start. No emails, passwords or coins. |
 | What does it answer? | Rolls, moves, leaving, recovery, chat, voice, keep-alive. Everything else is refused, `REMATCH` too: new matches come from the hub. |
 | What does it save? | Every step, before the players see it, as in phase 2. |
@@ -50,13 +50,30 @@ Three runs of 7 matches with 4 players each, all checks passed. "The others" are
 - **Results:** each arrived once.
 - **Cost:** Cloudflare counted 3.6 GB-s for these matches so far (its numbers arrive late). Kept awake for the whole time they would have needed about 80. Each step writes about one row.
 
-**What this does not show:** how many players the service can carry (phase 6), phones on real networks, or the real app. No app has played on it yet.
+**What this does not show:** how many players the service can carry (phase 6), phones on real networks, or the real app.
 
-## Before live matches can use it (phase 4)
+## On the live game (phase 4)
 
-- The hub opens matches this way, takes entries when they start, and turns results into coins, wins, league points and cup rounds in one step.
-- The app opens a second connection for the match. Apps without it stay on the hub, so both ways run side by side. A match never changes from one to the other.
-- Blocks between signed-in players must be sent along when the match opens; so must a chat pause by the admin.
-- Watching cup matches and how many people watch.
-- A live setting that sends only some new matches this way, and back again. Matches being played finish where they started.
-- Presence: the match tells the hub when it ends, so friends see the right status.
+**Switched off until the admin turns it on:** Admin > LIVE SETTINGS > **Separate matches**: OFF, 5%, 25% or 100% of the new matches. OFF is also the way back. Matches being played finish where they started.
+
+| Step | What happens |
+| --- | --- |
+| A match starts | The hub decides: the admin's share, and only when every player's app can do it. It opens the match, takes the entries, and tells each app the match id and its ticket (`own` in `MATCH_STARTED`). |
+| It does not open within 4 seconds | It is played on the hub as before, and so are the new ones of the next minute. |
+| During the match | The app has two connections. Rolls, moves, chat and voice go to the match; friends, reports, sign-in and settings to the hub. Either one can drop without the other. |
+| The app starts again | The hub names the match and the ticket again (`own` in `RESYNC`). Tickets are worked out from the match, the player and a secret key, so they are saved nowhere. |
+| Someone leaves | Both are told. The hub frees the player at once; the match gives up the seat. |
+| A block, a new name, a chat pause or a switched-off feature | The hub passes it on. |
+| A report | The hub asks the match for what that player wrote. |
+| The end | The players see the result from the match. The hub gets it, counts coins, prizes, wins, league and history once, and can start the rematch. |
+| A match that vanished without a result | The hub asks after 10 minutes. If it no longer exists, entries go back and everyone is free. |
+
+**Stays on the hub:** cups, because people watch them and the next round waits for them; matches with a player whose app is older. The way a result is counted is the same for both, so cups can follow later.
+
+**Not changed:** searching for a match, who is online, friends and accounts are still one queue in the hub. Whether that must be split is for the load tests to show (phase 6).
+
+Code: `server/src/own_matches.js` (the hub's side), `server/src/match_room.js` (a match), `server/cloudflare/worker.js` (`LiveMatch`), `server/src/match_host.js` (the same in the Node server), `scripts/net/match_link.gd` and `online_service.gd` (the app).
+
+**Turning it on:** first get the new app to players. Then 5% for a few days, and compare `roll_response` with `own_roll_response` in `/health`; then 25%, then 100%. `own_matches` there says how many are being played.
+
+**Checked:** whole matches with the app's own client, two to four players, bots, teams, Snakes & Ladders, a dropped connection of either kind; old app with the new server and new app with the old one; on Cloudflare's runtime on a test machine, the server was killed in the middle of a match and it went on at the same step, with one result counted. **Not checked yet:** real phones, and real players on the live server.
