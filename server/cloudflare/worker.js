@@ -2,10 +2,13 @@
 //
 // Every request (WebSocket or HTTP) goes to one Durable Object, "GameHub", which
 // runs the same game server as the Node version (../src/game_server.js): presence,
-// rooms, matches, accounts and tournaments all live in one place, which is what
-// lets players anywhere see and invite each other. Its state is kept in the
-// object's SQLite storage, so restarts and redeploys keep accounts, saved games
-// and matches in progress.
+// rooms, accounts and tournaments all live in one place, which is what lets
+// players anywhere see and invite each other. Its state is kept in the object's
+// SQLite storage, so restarts and redeploys keep accounts, saved games and matches
+// in progress.
+//
+// As many new matches as the admin chose are played in a "LiveMatch" each instead
+// (/match/<id>, docs/MATCH_ROOMS.md): their rolls and moves never pass the hub.
 import { DurableObject } from "cloudflare:workers";
 import { createGameServer } from "../src/game_server.js";
 import { parseEntries } from "../src/coins.js";
@@ -15,11 +18,31 @@ import { createRoutes } from "../src/http_routes.js";
 import signInTemplate from "../src/pages/sign_in.html";
 import firebaseWebConfig from "../firebase-web-config.json";
 import { SqlStore } from "./sql_store.js";
+import { MatchRoom } from "./match_room.js";
 
 const MAX_FRAME = 16 * 1024;
 const HUB = "main";
 /** While nobody is connected, wake up this often if something is waiting on a timer. */
 const IDLE_WAKE_MS = 30_000;
+
+const MATCH_PATH = /^\/match\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** One match. Its result goes to the hub. */
+export class LiveMatch extends MatchRoom {
+  async deliver(result) { await this.env.GAME_HUB.getByName(HUB).matchResult(result); }
+}
+
+/** How the hub opens and reaches a match. */
+function liveMatches(env) {
+  const match = (id) => env.LIVE_MATCH.getByName(id);
+  return {
+    open: (setup) => match(setup.match_id).create(setup),
+    leave: (id, playerId) => match(id).leave(playerId),
+    tell: (id, news) => match(id).tell(news),
+    chat: (id, playerId) => match(id).chat(playerId),
+    look: (id) => match(id).look(),
+  };
+}
 
 export class GameHub extends DurableObject {
   constructor(ctx, env) {
@@ -43,6 +66,7 @@ export class GameHub extends DurableObject {
     }
     this.game = createGameServer({
       store: this.store,
+      matches: env.LIVE_MATCH ? liveMatches(env) : null,
       rollTimeoutMs: Number(env.RSLUDO_ROLL_SECONDS || 10) * 1000,
       moveTimeoutMs: Number(env.RSLUDO_MOVE_SECONDS || 15) * 1000,
       autoTournaments: env.RSLUDO_AUTO_TOURNAMENTS !== "0",
@@ -73,6 +97,9 @@ export class GameHub extends DurableObject {
     });
     return this.game;
   }
+
+  /** From a match on its own, again and again until this answers; counted once. */
+  async matchResult(result) { return this.ensureGame(null).ownMatchResult(result); }
 
   async fetch(request) {
     const url = new URL(request.url);
@@ -126,7 +153,7 @@ export class GameHub extends DurableObject {
   /** With nobody connected, only wake for matches waiting on forfeits or scheduled tournaments. */
   scheduleIdleWake() {
     const { rooms, tournaments } = this.game._internals;
-    const waiting = [...rooms.values()].some((r) => r.status === "PLAYING" || r.status === "LOBBY")
+    const waiting = [...rooms.values()].some((r) => (r.status === "PLAYING" && !r.own) || r.status === "LOBBY")
       || [...tournaments.values()].some((t) => (t.status === "REGISTRATION" && t.starts_at) || t.status === "IN_PROGRESS");
     if (waiting) this.ctx.storage.setAlarm(Date.now() + IDLE_WAKE_MS);
   }
@@ -141,6 +168,11 @@ export class GameHub extends DurableObject {
 
 export default {
   async fetch(request, env) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/match/")) {
+      const id = (MATCH_PATH.exec(pathname) || [])[1];
+      return id ? env.LIVE_MATCH.getByName(id).fetch(request) : new Response("No such match", { status: 404 });
+    }
     return env.GAME_HUB.getByName(HUB).fetch(request);
   },
 };

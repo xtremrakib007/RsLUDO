@@ -1,5 +1,5 @@
 // One Durable Object per match, named by its match id (../src/match_room.js, docs/MATCH_ROOMS.md).
-// PROTOTYPE: used by the test Worker in match_lab only, not by the live server.
+// Used by the live server (LiveMatch in worker.js) and the test Worker in match_lab.
 import { DurableObject } from "cloudflare:workers";
 import { createMatchRoom } from "../src/match_room.js";
 import { SqlStore } from "./sql_store.js";
@@ -35,6 +35,12 @@ export class MatchRoom extends DurableObject {
     this.wakeWhenDue();
     return answer;
   }
+
+  // The hub's other calls (own_matches.js). A match that is over answers them with nothing.
+  async leave(playerId) { await this.match.leave(playerId); this.wakeWhenDue(); }
+  async tell(news) { this.match.tell(news); this.wakeWhenDue(); }
+  async chat(playerId) { return this.match.chat(playerId); }
+  async look() { return { exists: this.match.exists }; }
 
   async fetch(request) {
     if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") return new Response("Not found", { status: 404 });

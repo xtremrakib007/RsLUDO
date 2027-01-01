@@ -24,8 +24,8 @@ const REASONS = ["chat", "voice", "name", "cheating", "other"];
 const ACTIONS = { dismiss: {}, mute_1: { days: 1 }, mute_7: { days: 7 }, mute_30: { days: 30 }, unmute: {}, reset_name: {} };
 
 /**
- * `hooks`: { store, clock, players, rooms, accounts, history(), chatHistory(roomId), send, sendTo,
- *   sessionForAccount, playerStatus, isAdmin, schedulePresence, persistLive, roomChanged(room), reachable(account) }.
+ * `hooks`: { store, clock, players, rooms, accounts, history(), chatHistory(room, playerId), send, sendTo,
+ *   sessionForAccount, playerStatus, isAdmin, schedulePresence, persistLive, tellMatches() (blocks, names or a chat pause changed), roomChanged(room), reachable(account) }.
  */
 function createFriends(hooks) {
   const { store, clock, players, rooms, accounts, send, sendTo, sessionForAccount, isAdmin } = hooks;
@@ -276,6 +276,7 @@ function createFriends(hooks) {
         session.blocked_players = [...(session.blocked_players || []), { player_id: who.session.id, display_name: who.name }].slice(-MAX_BLOCKED);
         hooks.persistLive();
       }
+      hooks.tellMatches();
       hooks.schedulePresence();
       send(ws, { type: "PLAYER_BLOCKED", display_name: who.name, player_id: who.session ? who.session.id : null });
       send(ws, view(session));
@@ -288,10 +289,11 @@ function createFriends(hooks) {
       if (me && drop(me, "blocked", accountId)) accounts.saveAccounts();
       session.blocked_players = (session.blocked_players || []).filter((x) => x.player_id !== playerId);
       hooks.persistLive();
+      hooks.tellMatches();
       hooks.schedulePresence();
       send(ws, view(session));
     },
-    REPORT_PLAYER(ws, session, msg) {
+    async REPORT_PLAYER(ws, session, msg) {
       const who = target(session, msg);
       const reason = String(msg.reason || "");
       if (!REASONS.includes(reason)) throw Error("PICK_A_REASON");
@@ -300,7 +302,7 @@ function createFriends(hooks) {
       const reported = { player_id: who.session ? who.session.id : null, account_id: who.account ? who.account.id : null, display_name: who.name };
       const room = rooms.get(session.room_id);
       // Only what the reported player wrote in this room; nobody else's messages.
-      const messages = ((room && hooks.chatHistory(room.id)) || []).filter((m) => m.player_id === reported.player_id)
+      const messages = ((room && (await hooks.chatHistory(room, reported.player_id))) || []).filter((m) => m.player_id === reported.player_id)
         .slice(-REPORT_MESSAGES).map((m) => ({ text: m.text, at: m.at }));
       const same = reports.find((r) => r.status === "OPEN" && r.room_id === (room ? room.id : null) && samePerson(r.reporter, reporter) && samePerson(r.target, reported) && clock() - r.at < DAY_MS);
       const report = {
@@ -351,6 +353,7 @@ function createFriends(hooks) {
       }
       if (account) accounts.saveAccounts();
       if (theirs) hooks.persistLive();
+      hooks.tellMatches();
       if (action !== "unmute") {
         for (const r of reports) {
           // One mute answers every open report about that player; other answers are per report.
@@ -373,7 +376,7 @@ function createFriends(hooks) {
     saveReports();
   }
 
-  return { commands, relation, visibleTo, blockedBetween, hasBlocked, chatMuted, removeAccount, tick: purgeReports };
+  return { commands, relation, visibleTo, blockedBetween, hasBlocked, chatMuted, mutedUntil, removeAccount, tick: purgeReports };
 }
 
 module.exports = { createFriends, REASONS };

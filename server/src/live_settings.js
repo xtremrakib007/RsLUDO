@@ -14,7 +14,7 @@ const EVENT_STATS = [
 const FEATURES = ["voice", "chat", "coin_tables", "cups", "snakes_online", "six_players", "league", "instant_dice"];
 const LIMITS = { title: 32, text: 140, days: 31, target: 50, coins: 5000, daily: 2000, factor: 3 };
 
-const EMPTY = { version: 0, message: null, extra_coins: null, events: {}, daily: null, mission_factor: 1, off: [], newest_build: 0 };
+const EMPTY = { version: 0, message: null, extra_coins: null, events: {}, daily: null, mission_factor: 1, off: [], newest_build: 0, match_rooms: 0 };
 
 /** Weeks start on Monday, numbered like the app's Rewards.week_of(). */
 const weekOf = (ms) => Math.floor((Math.floor(ms / 86_400_000) + 3) / 7);
@@ -68,6 +68,8 @@ const CHECKS = {
     return [...new Set(value)];
   },
   newest_build(value) { return whole(value, 0, 10_000_000); },
+  /** Of 100 new matches, how many are played on their own (docs/MATCH_ROOMS.md). Matches being played stay where they are. */
+  match_rooms(value) { return whole(value, 0, 100); },
 };
 
 function createLiveSettings({ store, clock }) {
@@ -103,7 +105,10 @@ function createLiveSettings({ store, clock }) {
   const isOff = (feature) => settings.off.includes(feature);
   function requireOn(feature) { if (isOff(feature)) throw Error("FEATURE_OFF"); }
 
-  return { change, view, coinFactor, isOff, requireOn, audit: () => audit };
+  /** In a match on its own: what the hub's admin changed. */
+  function replace(next) { settings = { ...EMPTY, ...next }; }
+
+  return { change, replace, view, coinFactor, isOff, requireOn, audit: () => audit };
 }
 
 module.exports = { createLiveSettings, EVENT_STATS, FEATURES, weekOf };

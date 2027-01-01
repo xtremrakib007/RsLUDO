@@ -14,6 +14,7 @@ const snakes = require("./snakes");
 const coins = require("./coins");
 const { createLiveSaver } = require("./live_saver");
 const { createRecords, resultKey } = require("./records");
+const { createOwnMatches } = require("./own_matches");
 const { createLatency } = require("./latency");
 const { createLeague } = require("./league");
 const { createLiveSettings } = require("./live_settings");
@@ -200,6 +201,8 @@ function createGameServer(options = {}) {
   const AWAY_TURN_MS = options.awayTurnMs ?? 3_000;
   // An app that sends keep-alives and then goes silent this long has lost its connection,
   // even if the socket still looks open (phones often drop without closing it).
+  /** A match on its own gives its players this long to arrive before one counts as away. */
+  const JOIN_MS = 8_000;
   const SILENCE_MS = options.silenceMs ?? 40_000;
   // Missed rolls in a row before an idle player forfeits their seat.
   const MAX_IDLE_TURNS = options.maxIdleTurns ?? 5;
@@ -321,6 +324,7 @@ function createGameServer(options = {}) {
   /** Invites on the phones of friends whose app is closed; does nothing without options.pushSend. */
   const push = createPush({ send: options.pushSend || null, accounts, clock, allow: consumeRateLimit });
   const latency = createLatency({ clock });
+  const ownLatency = createLatency({ clock });
   const league = createLeague({ store, clock, accounts, addCoinMove, sendAccount });
 
   // --- live state (survives restarts) -------------------------------------
@@ -369,6 +373,8 @@ function createGameServer(options = {}) {
       if (!r || typeof r.id !== "string" || !Array.isArray(r.seats)) continue;
       const room = { ...r, action_results: new Map() };
       if (room.status === "PLAYING") {
+        // On its own: only its result is waited for. One still being opened never started.
+        if (room.own && !room.own.opening && !onlyMatch) { rooms.set(room.id, room); continue; }
         if (!room.state) continue;
         // Everyone gets a fresh turn timer and the full reconnect grace after downtime.
         // A match on its own also wakes from sleep: then nobody lost their connection, and
@@ -437,7 +443,7 @@ function createGameServer(options = {}) {
   function memberView(room, m) {
     const p = players.get(m.id);
     const seatOut = room.state && (room.state.forfeited || []).includes(m.seat);
-    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m), forfeited: !!seatOut, signed_in: !!((onlyMatch && m.account_id) || (p && p.account_id)), party: !!m.party, bot: !!(p && p.bot), look: (p && p.look) || "classic", ...(p && p.avatar ? { avatar: p.avatar } : {}) };
+    const view = { player_id: m.id, display_name: p ? p.name : "Player", seat: m.seat, ready: m.ready, connected: !isAway(room, m) || room.join_until > clock(), forfeited: !!seatOut, signed_in: !!((onlyMatch && m.account_id) || (p && p.account_id)), party: !!m.party, bot: !!(p && p.bot), look: (p && p.look) || "classic", ...(p && p.avatar ? { avatar: p.avatar } : {}) };
     // Mid-match: how long a player who lost their connection still has to come back.
     if (room.status === "PLAYING" && !view.connected && !seatOut && m.absent_since != null) {
       view.away_ms_left = Math.max(0, RECONNECT_MS - (clock() - m.absent_since));
@@ -493,6 +499,8 @@ function createGameServer(options = {}) {
   }
   function broadcast(room, message) {
     saver.roomChanged(room);
+    // On its own: the match tells its players everything itself.
+    if (own.isOwn(room)) { own.tell(room); return; }
     const payload = { ...message, room: snapshot(room) };
     for (const m of room.seats) if (m) {
       const p = players.get(m.id);
@@ -767,23 +775,37 @@ function createGameServer(options = {}) {
     if (session.account_id && [...tournaments.values()].some((t) => T.isBusyFor(t, session.account_id))) throw Error("IN_TOURNAMENT");
   }
 
+  /** What a player who is back gets to see of their room. */
+  function resync(ws, session, room) {
+    send(ws, { type: "RESYNC", room: snapshot(room), ...(own.isOwn(room) && !room.own.opening ? { own: own.seat(room, session) } : {}) });
+  }
+  /** Coin table: the entries are paid when the match starts, so a search that is cancelled costs nothing. */
+  function takeEntries(room) {
+    const paying = room.entry ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
+    for (const accountId of paying) addCoinMove(accountId, { id: room.match_id + ":entry", kind: "entry", coins: -room.entry });
+    if (paying.length) accounts.saveAccounts(...paying);
+    return paying;
+  }
+  /** Starts the match: on its own when it may be, else here. */
   function startMatch(room) {
+    if (own.takes(room)) own.open(room); else startHere(room);
+  }
+  function startHere(room) {
     room.status = "PLAYING";
     room.match_id = (onlyMatch && room.match_id) || id();
     room.started_at = clock();
     room.state = rules.freshState(rules.seatsFor(room.player_count), { team: !!room.team, quick: !!room.quick_game, kill: !!room.kill_game, snakes: room.snakes_game ? snakes.BOARDS[pickBoard(snakes.BOARDS.length)] : null });
     // A little extra for the apps to open the board.
-    setTurnDeadline(room, [{ type: "ROLLED" }]);
+    setTurnDeadline(room, [{ type: "ROLLED" }], clock(), !!onlyMatch);
     planBot(room, [{ type: "ROLLED" }]);
     for (const m of room.seats) if (m) {
       m.idle_turns = 0;
       const p = players.get(m.id);
       if (!p || !p.connected) m.absent_since = clock();
     }
-    // Coin table: the entries are paid now, so a search that is cancelled costs nothing.
-    const paying = room.entry ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
-    for (const accountId of paying) addCoinMove(accountId, { id: room.match_id + ":entry", kind: "entry", coins: -room.entry });
-    if (paying.length) accounts.saveAccounts(...paying);
+    // A match on its own opens before its players arrive: nobody is "reconnecting" yet.
+    if (onlyMatch) room.join_until = clock() + JOIN_MS;
+    const paying = takeEntries(room);
     saver.saveRoom(room, true);
     broadcast(room, { type: "MATCH_STARTED", match_id: room.match_id, sequence: 0 });
     paying.forEach(sendAccount);
@@ -808,7 +830,9 @@ function createGameServer(options = {}) {
     return message;
   }
 
-  function completeMatch(room) {
+  /** `theirs`: the result of a match that was played on its own. The places come from it, all else is counted here. */
+  function completeMatch(room, theirs = null) {
+    if (theirs) room.state = theirs.final_state;
     const state = room.state;
     const order = rules.ranking(state);
     const bySeat = new Map(room.seats.filter(Boolean).map((m) => [m.seat, m]));
@@ -837,7 +861,9 @@ function createGameServer(options = {}) {
     // leaderboard by beating bots. They pay half the coins.
     const withBots = result.players.some((row) => row.bot);
     if (withBots) result.bots = true;
-    const coinFactor = live.coinFactor();
+    if (theirs) Object.assign(result, { started_at: theirs.started_at, completed_at: theirs.completed_at });
+    // The coins the players were shown at the end.
+    const coinFactor = theirs ? theirs.coin_factor || 1 : live.coinFactor();
     if (coinFactor > 1) result.coin_factor = coinFactor;
     for (const row of result.players) row.coins = row.bot ? 0 : coins.coinsForResult(row, !!state.team, withBots) * coinFactor;
     if (room.entry) {
@@ -870,11 +896,40 @@ function createGameServer(options = {}) {
     if (room.tournament_id) onTournamentMatchDone(room, result);
     schedulePresence();
   }
+  /** A match on its own is over. Called again for the same one it changes nothing. */
+  function finishOwn(room, theirs) {
+    for (const ms of theirs.roll_ms || []) ownLatency.add(ms);
+    if (!history.some((row) => row.match_id === theirs.match_id)) { completeMatch(room, theirs); return; }
+    // Counted before a restart, but the room was not saved any more.
+    Object.assign(room, { state: theirs.final_state, status: "COMPLETED", completed_at: clock() });
+    saver.saveRoom(room, true);
+  }
+  /** A match on its own that no longer exists and never sent a result: entries go back, everyone is free. */
+  function ownLost(room) {
+    console.error("match on its own is gone:", room.match_id);
+    const paid = room.entry ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
+    for (const accountId of paid) addCoinMove(accountId, { id: room.match_id + ":back", kind: "refund", coins: room.entry });
+    if (paid.length) accounts.saveAccounts(...paid);
+    closeRoom(room, "MATCH_LOST");
+    paid.forEach(sendAccount);
+    schedulePresence();
+  }
+  function closeRoom(room, reason) {
+    for (const m of room.seats) if (m) {
+      const p = players.get(m.id);
+      if (p && p.room_id === room.id) { p.room_id = null; p.seat = null; sendTo(p, { type: "ROOM_CLOSED", reason }); }
+    }
+    rooms.delete(room.id);
+  }
   function publicResult(result) {
     const { final_state, ...rest } = result;
     return { ...rest, players: rest.players.map(({ account_id, ...p }) => p) };
   }
 
+  /** A player gives up the match, wherever it is played. */
+  function leaveMatch(room, playerId) {
+    if (own.isOwn(room)) own.leave(room, playerId); else forfeitSeat(room, findMember(room, playerId), "left");
+  }
   function forfeitSeat(room, member, reason) {
     if (room.status !== "PLAYING" || room.state.phase === 2) return;
     // A finished player keeps their place; in Team Up a finished partner who is still
@@ -1136,7 +1191,9 @@ function createGameServer(options = {}) {
   }
   function afterIdentity(ws, session) {
     const room = rooms.get(session.room_id);
-    if (room) {
+    if (own.isOwn(room)) {
+      if (ws.match_rooms) resync(ws, session, room);
+    } else if (room) {
       const m = findMember(room, session.id);
       if (m) {
         if (room.status === "PLAYING" && m.absent_since != null) latency.count("rejoins");
@@ -1222,12 +1279,16 @@ function createGameServer(options = {}) {
     league.roll();
     ws.six_arms = msg.six_arms === true;
     ws.snakes_ladders = msg.snakes_ladders === true;
+    ws.match_rooms = msg.match_rooms === true;
+    // An older app, signed in on another device, cannot go to a match on its own.
+    const room = rooms.get(session.room_id);
+    const reachable = !!room && (ws.match_rooms || !own.isOwn(room));
     send(ws, {
       type: "WELCOME", player_id: session.id, reconnect_token: session.token, protocol_version: PROTOCOL_VERSION,
       account: accountView(accounts.get(session.account_id)), auth_error: authError,
-      in_room: !!(session.room_id && rooms.has(session.room_id)),
+      in_room: reachable,
       // First time back in a match that was taken over from before a restart.
-      ...(session.restored && (rooms.get(session.room_id) || {}).status === "PLAYING" ? { restarted: true } : {}),
+      ...(session.restored && room && room.status === "PLAYING" && !room.own ? { restarted: true } : {}),
       turn_timeout_ms: ROLL_MS, roll_timeout_ms: ROLL_MS, move_timeout_ms: MOVE_MS, rejoin_grace_ms: RECONNECT_MS, coin_entries: coinEntries(), live_settings: live.view(), social_sign_in: social ? social.providers : [], server_time: new Date(clock()).toISOString(),
     });
     session.restored = false;
@@ -1558,12 +1619,12 @@ function createGameServer(options = {}) {
       }
       const room = rooms.get(session.room_id);
       if (!room) throw Error("ROOM_NOT_FOUND");
-      send(ws, { type: "RESYNC", room: snapshot(room) });
+      resync(ws, session, room);
     },
     FORFEIT(ws, session) {
       const room = rooms.get(session.room_id);
       if (!room || room.status !== "PLAYING") throw Error("MATCH_NOT_ACTIVE");
-      forfeitSeat(room, findMember(room, session.id), "left");
+      leaveMatch(room, session.id);
       send(ws, { type: "LEFT_ROOM" });
       session.room_id = null;
       session.seat = null;
@@ -1572,7 +1633,7 @@ function createGameServer(options = {}) {
     LEAVE_ROOM(ws, session) {
       const room = rooms.get(session.room_id);
       if (room && room.status === "PLAYING") {
-        forfeitSeat(room, findMember(room, session.id), "left");
+        leaveMatch(room, session.id);
         session.room_id = null;
         session.seat = null;
       } else if (room) removeFromRoom(session, room);
@@ -1591,7 +1652,7 @@ function createGameServer(options = {}) {
         else m.ready = m.id === session.id || !!p.bot;
       }
       if (!findMember(room, room.host_id) || isBot(findMember(room, room.host_id))) room.host_id = session.id;
-      Object.assign(room, { status: "LOBBY", state: null, match_id: null, turn_deadline: null, created_at: clock(), action_results: new Map(), quick: false, entry: 0 }); // a rematch is free
+      Object.assign(room, { status: "LOBBY", state: null, match_id: null, turn_deadline: null, created_at: clock(), action_results: new Map(), quick: false, entry: 0, own: null }); // a rematch is free
       sendRoom(room);
     },
 
@@ -1782,6 +1843,7 @@ function createGameServer(options = {}) {
       if (msg.changes !== undefined) {
         const settings = live.change(msg.changes, session.account_id);
         for (const p of players.values()) if (p !== session) sendTo(p, { type: "LIVE_SETTINGS", settings, coin_entries: coinEntries() });
+        own.tellSettings();
       }
       send(ws, { type: "LIVE_SETTINGS", settings: live.view(), coin_entries: coinEntries(), saved: msg.changes !== undefined });
     },
@@ -1823,9 +1885,15 @@ function createGameServer(options = {}) {
   Object.assign(COMMANDS, chat.commands);
   const friends = createFriends({
     store, clock, players, rooms, accounts, send, sendTo, sessionForAccount, playerStatus, isAdmin, accountView, reachable: push.reaches,
-    schedulePresence, persistLive: saver.saveAll, roomChanged: sendRoom, history: () => history, chatHistory: (roomId) => chat._history.get(roomId),
+    schedulePresence, persistLive: saver.saveAll, tellMatches() { for (const room of rooms.values()) own.tell(room); }, roomChanged: sendRoom, history: () => history,
+    chatHistory: (room, playerId) => (room.own ? own.chatOf(room, playerId) : chat._history.get(room.id)),
   });
   Object.assign(COMMANDS, friends.commands);
+  const own = createOwnMatches({
+    matches: options.matches || null, openMs: options.matchOpenMs, share: options.matchRoomsShare, store, clock, players, rooms, live, friends: () => friends, sendTo, randomInt, startHere,
+    started(room) { const paying = takeEntries(room); saver.saveRoom(room, true); paying.forEach(sendAccount); schedulePresence(); },
+    forfeit: leaveMatch, finish: finishOwn, lost: ownLost,
+  });
 
   function finishSocialSignIn(ws, session, result) {
     if (result.error) { fail(ws, result.error, { request: "SOCIAL_SIGN_IN" }); return; }
@@ -1909,7 +1977,7 @@ function createGameServer(options = {}) {
       send(ws, { ...room.action_results.get(actionKey), room: snapshot(room), duplicate: true });
       return;
     }
-    if (!room || room.status !== "PLAYING") throw Error("MATCH_NOT_ACTIVE");
+    if (!room || room.status !== "PLAYING" || own.isOwn(room)) throw Error("MATCH_NOT_ACTIVE");
     const member = findMember(room, session.id);
     if (!member || member.seat !== rules.currentSeat(room.state)) throw Error("NOT_YOUR_TURN");
     if (!ACTION_ID.test(actionId)) throw Error("INVALID_ACTION_ID");
@@ -1919,6 +1987,8 @@ function createGameServer(options = {}) {
     const events = apply(room.state);
     member.idle_turns = 0;
     latency.add(msg.last_ms);
+    // Told to the hub with the result: this match forgets its counts when it sleeps.
+    if (onlyMatch && Number.isInteger(msg.last_ms)) room.roll_ms = [...(room.roll_ms || []), msg.last_ms].slice(-300);
     const accepted = applyEvents(room, events, { action_id: actionId });
     room.action_results.set(actionKey, { type: accepted.type, events: accepted.events, sequence: accepted.sequence, action_id: actionId });
     if (room.action_results.size > 5000) room.action_results.delete(room.action_results.keys().next().value);
@@ -1952,7 +2022,7 @@ function createGameServer(options = {}) {
     p.disconnected_at = now;
     if (p.room_id) chat.playerGone(p, p.room_id);
     const room = rooms.get(p.room_id);
-    if (room) {
+    if (room && !own.isOwn(room)) {
       const m = findMember(room, p.id);
       if (m && room.status === "PLAYING") {
         if (m.absent_since == null) m.absent_since = now;
@@ -1977,7 +2047,8 @@ function createGameServer(options = {}) {
       try { if (typeof ws.terminate === "function") ws.terminate(); else ws.close(1001, "No keep-alive"); } catch (_) { /* already gone */ }
     }
     for (const room of [...rooms.values()]) {
-      if (room.status === "PLAYING") {
+      if (own.isOwn(room)) own.watch(room, now);
+      else if (room.status === "PLAYING") {
         // Players gone longer than the reconnect grace forfeit their seat.
         for (const m of room.seats) {
           if (!m || room.status !== "PLAYING") continue;
@@ -2019,11 +2090,7 @@ function createGameServer(options = {}) {
         const fillAt = rooms.has(room.id) ? botFillAt(room) : null;
         if (fillAt != null && now >= fillAt && humans(room).length && room.seats.some((m) => !m) && everyoneHere(room)) fillWithBots(room);
       } else if (room.status === "LOBBY" && now - room.created_at > LOBBY_TTL_MS) {
-        for (const m of room.seats) if (m) {
-          const p = players.get(m.id);
-          if (p && p.room_id === room.id) { p.room_id = null; p.seat = null; sendTo(p, { type: "ROOM_CLOSED", reason: "LOBBY_EXPIRED" }); }
-        }
-        rooms.delete(room.id);
+        closeRoom(room, "LOBBY_EXPIRED");
       } else if (room.status === "COMPLETED" && now - (room.completed_at || now) > COMPLETED_TTL_MS) {
         for (const m of room.seats) if (m) {
           const p = players.get(m.id);
@@ -2157,6 +2224,9 @@ function createGameServer(options = {}) {
       open_tournaments: [...tournaments.values()].filter((t) => t.status === "REGISTRATION" || t.status === "IN_PROGRESS").length,
       phone_invites: push.enabled,
       roll_response: latency.view(),
+      // Matches on their own (docs/MATCH_ROOMS.md); their roll times arrive with the result.
+      own_matches: [...rooms.values()].filter(own.isOwn).length,
+      own_roll_response: ownLatency.view(),
       live_cup_matches: [...rooms.values()].filter((r) => r.status === "PLAYING" && r.tournament_id).length,
     };
   }
@@ -2185,7 +2255,7 @@ function createGameServer(options = {}) {
     backup(true);
   }
 
-  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, liveSettings: () => live.view(), _internals: { players, rooms, saver, chat, startMatch, tournaments, accounts, history: () => history } };
+  return { connect, tick, flush, admin, health, socialAuth, socialEnabled: !!social, broadcastPresence, liveSettings: () => live.view(), ownMatchResult: own.result, _internals: { players, rooms, saver, chat, live, snapshot, sendRoom, startMatch, leaveMatch, tournaments, accounts, history: () => history } };
 }
 
 module.exports = { createGameServer, safeDisplayName, makeRateLimiter, PROTOCOL_VERSION };
