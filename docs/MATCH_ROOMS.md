@@ -14,7 +14,7 @@ One Durable Object per match, named by its match id. It runs the *same* game ser
 | What does it know? | Its own players' names, looks and blocks, and the settings at the start. No emails, passwords or coins. |
 | What does it answer? | Rolls, moves, leaving, recovery, chat, voice, keep-alive. Everything else is refused, `REMATCH` too: new matches come from the hub. |
 | What does it save? | Every step, before the players see it, as in phase 2. |
-| How does it end? | The result is kept in the match and handed to the hub again and again until the hub has it. The hub files it under the match id, so it counts once. The match empties its storage 10 minutes after the end, but never before the hand-over. |
+| How does it end? | The result is kept in the match and handed to the hub again and again until the hub has it. The hub first notes in the match's room that it is counted, and files it under the match id, so it counts once. The match empties its storage 10 minutes after the end, but never before the hand-over. |
 
 ## Sleep and restart
 
