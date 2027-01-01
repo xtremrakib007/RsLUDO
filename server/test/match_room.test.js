@@ -29,8 +29,8 @@ function lab({ bots = 0, players = 2, ...options } = {}) {
     return c;
   };
   /** Asleep and awake again: the memory is gone, the connections are not. */
-  l.sleep = (people) => {
-    const sockets = people.map((c) => { const ws = new FakeSocket(); ws.inbox = c.ws.inbox; c.ws = ws; return { ws, id: c.id, last_rx: l.now }; });
+  l.sleep = (people, pings = true) => {
+    const sockets = people.map((c) => { const ws = new FakeSocket(); ws.inbox = c.ws.inbox; c.ws = ws; return { ws, id: c.id, last_rx: l.now, pings }; });
     l.wake(sockets);
     for (const c of people) c.conn = l.room.connect(c.ws, "1.1.1.1");
   };
@@ -186,4 +186,27 @@ test("a phone that falls silent without closing is noticed after a sleep", async
   const { players } = people[0].ws.last("ROOM_SNAPSHOT").room;
   assert.equal(players[1].connected, false);
   assert.equal(players[0].connected, true);
+});
+test("a player whose app never pings is not cut off after a sleep", async () => {
+  const l = lab();
+  const people = [await l.join(0), await l.join(1)];
+  l.now += 5_000;
+  l.sleep(people, false);
+  l.now += 41_000;
+  await l.room.tick();
+  assert.deepEqual(people.map((c) => c.ws.closed), [null, null]);
+  assert.ok([...l.room.game._internals.players.values()].every((p) => p.connected));
+});
+test("asking for a match that was never opened writes nothing", async () => {
+  const { DatabaseSync } = require("node:sqlite");
+  const { SqlStore } = await import("../cloudflare/sql_store.js");
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(text, ...values) { const rows = db.prepare(text).all(...values); return { toArray: () => rows }; } };
+  const tables = () => db.prepare("SELECT name FROM sqlite_master").all().length;
+  const open = () => createMatchRoom({ store: new SqlStore(sql, { later: true }), deliver: async () => {} });
+  const room = open();
+  assert.equal(room.exists, false);
+  assert.equal(tables(), 0);
+  room.create({ match_id: "m1", players: [0, 2].map((seat) => ({ id: "p" + seat, name: "P", seat, ticket_hash: hash("t" + seat) })) });
+  assert.equal(open().exists, true, "and one that was opened is found again");
 });

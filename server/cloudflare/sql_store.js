@@ -6,14 +6,23 @@
 const CHUNK = 512 * 1024;
 
 export class SqlStore {
-  constructor(sql) {
+  /** `later`: writes nothing at all until something is saved. */
+  constructor(sql, { later = false } = {}) {
     this.sql = sql;
-    sql.exec("CREATE TABLE IF NOT EXISTS docs (name TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (name, part))");
+    this.ready = false;
+    if (!later || sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'items'").toArray().length) this.prepare();
+  }
+
+  prepare() {
+    if (this.ready) return;
+    this.ready = true;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS docs (name TEXT NOT NULL, part INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (name, part))");
     // Rooms and sessions: one row each, so a roll writes one small row.
-    sql.exec("CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID");
   }
 
   load(name, fallback) {
+    if (!this.ready) return fallback;
     const rows = this.sql.exec("SELECT data FROM docs WHERE name = ? ORDER BY part", name).toArray();
     if (rows.length === 0) return fallback;
     try {
@@ -25,6 +34,7 @@ export class SqlStore {
   }
 
   save(name, value) {
+    this.prepare();
     const text = JSON.stringify(value);
     // Statements without an await in between commit together.
     this.sql.exec("DELETE FROM docs WHERE name = ?", name);
@@ -34,11 +44,13 @@ export class SqlStore {
   }
 
   loadItems(kind) {
+    if (!this.ready) return [];
     return this.sql.exec("SELECT id, data FROM items WHERE kind = ?", kind).toArray().map((r) => [r.id, r.data]);
   }
 
   /** puts: [[id, text]], gone: [id]. */
   saveItems(kind, puts, gone) {
+    this.prepare();
     for (const [id, text] of puts) this.sql.exec("INSERT INTO items (kind, id, data) VALUES (?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET data = excluded.data", kind, id, text);
     for (const id of gone) this.sql.exec("DELETE FROM items WHERE kind = ? AND id = ?", kind, id);
   }

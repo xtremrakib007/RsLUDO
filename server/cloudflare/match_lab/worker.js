@@ -92,7 +92,7 @@ export default {
     const url = new URL(request.url);
     const [, area, id] = url.pathname.split("/");
     // Straight to the match: nothing shared is asked on the way.
-    if (area === "match" && /^[0-9a-f-]{36}$/.test(id || "")) return env.MATCH.getByName(id).fetch(request);
+    if (area === "match" && /^[0-9a-f-]{36}$/.test(id || "") && (request.headers.get("Upgrade") || "").toLowerCase() === "websocket") return env.MATCH.getByName(id).fetch(request);
     if (!allowed(request, env)) return new Response("Not found", { status: 404 });
     if (request.method === "POST" && area === "lab") {
       const body = await request.json().catch(() => ({}));

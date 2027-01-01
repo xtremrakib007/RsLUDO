@@ -66,6 +66,22 @@ test("guest can register, sign out and sign back in; wrong password is rejected"
   assert.equal(b.ws.last("SESSION_REPLACED").type, "SESSION_REPLACED", "older device is told it was replaced");
 });
 
+test("who signs out in a room no longer shows as signed in", async () => {
+  const { client } = setup();
+  const a = await client("Alice"), b = await client("Bob");
+  await a.send({ type: "REGISTER", email: "alice@example.com", password: "correct horse", display_name: "Alice" });
+  await a.send({ type: "CREATE_ROOM", player_count: 2 });
+  const { room } = a.ws.last("ROOM_SNAPSHOT");
+  await b.send({ type: "JOIN_ROOM", code: room.code });
+  const shown = () => b.ws.last("ROOM_SNAPSHOT").room.players.find((p) => p.display_name === "Alice").signed_in;
+  assert.equal(shown(), true);
+  await a.send({ type: "LOGOUT", session_token: a.ws.last("AUTH_OK").session_token });
+  await a.send({ type: "SET_READY", ready: true });
+  await b.send({ type: "RESYNC_REQUEST" });
+  await b.send({ type: "SET_READY", ready: false });
+  assert.equal(shown(), false);
+});
+
 test("registration validates email and password", async () => {
   const { client } = setup();
   const a = await client("A");
