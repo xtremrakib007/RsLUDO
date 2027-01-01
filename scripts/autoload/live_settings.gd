@@ -15,7 +15,8 @@ const DAY_S := 86400
 const REFRESH_MS := 30 * 60 * 1000
 const FACTOR_MAX := 3
 
-## The checked settings: message, extra_coins, events, daily, mission_factor, off, newest_build.
+## The checked settings: message, extra_coins, events, daily, mission_factor, off, newest_build,
+## match_rooms (only for the admin to see: the server decides where a match is played).
 var settings: Dictionary = {}
 ## The update reminder is shown once per launch.
 var update_prompt_shown := false
@@ -92,7 +93,7 @@ func apply(value: Variant, save: bool = true) -> void:
 
 ## Only known settings with sensible values; the rest falls back to the app's own.
 static func clean(raw: Dictionary, clock_shift: int = 0) -> Dictionary:
-	var out := {"message": {}, "extra_coins": {}, "events": {}, "daily": [], "mission_factor": 1, "off": [], "newest_build": 0}
+	var out := {"message": {}, "extra_coins": {}, "events": {}, "daily": [], "mission_factor": 1, "off": [], "newest_build": 0, "match_rooms": 0}
 	var message := _dict(raw.get("message"))
 	if not _text(message.get("title"), 32).is_empty():
 		out.message = {"title": _text(message.title, 32), "text": _text(message.get("text"), 140), "until": _whole(message.get("until")) + clock_shift}
@@ -117,6 +118,7 @@ static func clean(raw: Dictionary, clock_shift: int = 0) -> Dictionary:
 		for feature in raw.off:
 			out.off.append(str(feature))
 	out.newest_build = maxi(0, _whole(raw.get("newest_build")))
+	out.match_rooms = clampi(_whole(raw.get("match_rooms")), 0, 100)
 	return out
 
 

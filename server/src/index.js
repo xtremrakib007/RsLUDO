@@ -50,14 +50,16 @@ function loadFirebaseConfig() {
 function boot() {
   const port = Number(process.env.PORT || 8787);
   const dataDir = process.env.RSLUDO_DATA_DIR || path.join(__dirname, "..", "data");
-  const times = {
+  const common = {
     rollTimeoutMs: Number(process.env.RSLUDO_ROLL_SECONDS || process.env.RSLUDO_TURN_SECONDS || 10) * 1000,
     moveTimeoutMs: Number(process.env.RSLUDO_MOVE_SECONDS || process.env.RSLUDO_TURN_SECONDS || 15) * 1000,
+    // Only for local end-to-end tests, where every test player shares one address.
+    rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
   };
   // Matches on their own, each with a folder of its own (docs/MATCH_ROOMS.md).
   const matchDir = path.join(dataDir, "matches");
   const host = createMatchHost({
-    ...times, deliver: (result) => game.ownMatchResult(result),
+    ...common, deliver: (result) => game.ownMatchResult(result),
     stores: {
       ids: () => { try { return fs.readdirSync(matchDir); } catch (_) { return []; } },
       open: (id) => new JsonStore(path.join(matchDir, id)),
@@ -66,7 +68,7 @@ function boot() {
   });
   const game = createGameServer({
     store: new JsonStore(dataDir),
-    ...times,
+    ...common,
     matches: host.matches,
     // Only for tests: every new match on its own, whatever the admin set.
     matchRoomsShare: process.env.RSLUDO_MATCH_ROOMS ? Number(process.env.RSLUDO_MATCH_ROOMS) : undefined,
@@ -80,8 +82,6 @@ function boot() {
     // Who may set up cups in the app: Google sign-in emails and/or account ids, comma-separated.
     adminEmails: String(process.env.RSLUDO_ADMIN_EMAILS || "").split(",").map((e) => e.trim()).filter(Boolean),
     adminAccounts: String(process.env.RSLUDO_ADMIN_ACCOUNTS || "").split(",").map((e) => e.trim()).filter(Boolean),
-    // Only for local end-to-end tests, where every test player shares one address.
-    rateLimits: process.env.RSLUDO_RATE_LIMITS !== "0",
     // Invites on friends' phones (docs/PUSH_SETUP.md).
     pushSend: createFcmSender({ serviceAccount: readServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT) }),
     social: createFirebaseAuth({

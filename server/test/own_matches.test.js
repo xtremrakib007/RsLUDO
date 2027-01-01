@@ -263,6 +263,21 @@ test("an older app on another device is not sent to a match it cannot reach", as
   assert.equal(ws.last("RESYNC"), null);
 });
 
+test("who drops right after the start shows as reconnecting; who has not arrived yet does not", async () => {
+  const w = world();
+  const people = [await w.join("Ann"), await w.join("Bob"), await w.join("Cat")];
+  for (const c of people) await c.send({ type: "QUICK_MATCH", player_count: 3 });
+  await people[0].enter();
+  await people[1].enter();
+  people[1].matchConn.close();
+  await settle();
+  const connected = () => people[0].match.last("ROOM_SNAPSHOT").room.players.map((p) => p.connected);
+  assert.deepEqual(connected(), [true, false, true]);
+  await w.advance(9000);
+  await people[1].enter();
+  assert.deepEqual(connected(), [true, true, false]);
+});
+
 test("the hub restarts: the match never notices, its result is counted after", async () => {
   const w = world();
   const people = [await w.join("Ann", { account: true }), await w.join("Bob")];
@@ -378,4 +393,25 @@ test("cups stay on the hub, where people can watch them", async () => {
   w.hub._internals.startMatch(w.room(people[0]));
   await settle();
   assert.deepEqual(w.calls, []);
+});
+
+test("with files, as the Node server keeps them: a match goes on after a restart", async () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "rsludo-own-"));
+  const { JsonStore } = require("../src/store");
+  const w = world();
+  w.stores.has = () => true;
+  w.stores.get = (id) => new JsonStore(path.join(dir, id));
+  w.stores.keys = () => fs.readdirSync(dir);
+  const people = [await w.join("Ann"), await w.join("Bob")];
+  await w.start(people);
+  await people[0].play({ type: "CHAT_SEND", text: "hello" });
+  await playOn(w, people, 6);
+  w.startHost();
+  for (const c of people) await c.enter();
+  await people[1].play({ type: "CHAT_HISTORY" });
+  assert.equal(people[1].match.last("CHAT_HISTORY").messages[0].text, "hello");
+  await playOn(w, people);
+  assert.equal(w.hub._internals.history().length, 1);
+  fs.rmSync(dir, { recursive: true });
 });

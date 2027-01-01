@@ -4,6 +4,8 @@ extends Node
 ## to the signals; the server is authoritative for everything.
 
 signal connection_changed(connected: bool, detail: String)
+## The same for the match being played, which may have a connection of its own.
+signal match_connection_changed(connected: bool, detail: String)
 signal message_received(message: Dictionary)
 signal account_changed(account: Dictionary)
 signal presence_changed(online_count: int, players: Array)
@@ -35,6 +37,13 @@ const SOCIAL_POLL_MS := 3000
 const SOCIAL_TIMEOUT_MS := 10 * 60 * 1000
 ## Saved games are sent to the server at most this often (every turn would be too many requests).
 const CLOUD_SAVE_INTERVAL_MS := 4000
+## What a match on its own answers. Leaving is also told to the main server.
+const MATCH_MESSAGES: Array[String] = [
+	"ROLL_REQUEST", "MOVE_REQUEST", "RESYNC_REQUEST", "LEAVE_ROOM", "FORFEIT",
+	"CHAT_SEND", "CHAT_HISTORY", "EMOTE", "VOICE_STATE", "VOICE_DATA",
+]
+## The main server can hear of a match's end before this app does: the match may still say it itself.
+const LATE_END_MS := 3000
 ## Human-readable text for server error codes.
 const ERROR_TEXT := {
 	"INVALID_CREDENTIALS": "Email or password is incorrect.",
@@ -70,6 +79,11 @@ var _last_rx_ms := 0
 var _next_ping_ms := 0
 ## Sockets we closed that still need polling to finish the close handshake.
 var _closing_sockets: Array[WebSocketPeer] = []
+## The connection to a match that is played on its own (docs/MATCH_ROOMS.md); null for all others.
+var _link: MatchLink = null
+## The main server's word that this match ended, kept back for LATE_END_MS, and when it came.
+var _late_end: Dictionary = {}
+var _late_end_ms := 0
 ## Shown instead of the generic message when the server closed us on purpose.
 var _close_detail := ""
 
@@ -162,6 +176,7 @@ func _notification(what: int) -> void:
 func _process(_delta: float) -> void:
 	_poll_social()
 	_flush_cloud()
+	_poll_link(Time.get_ticks_msec())
 	_poll_action(Time.get_ticks_msec())
 	for old in _closing_sockets.duplicate():
 		old.poll()
@@ -183,7 +198,7 @@ func _process(_delta: float) -> void:
 			_hello_sent = true
 			_last_rx_ms = now
 			_next_ping_ms = now + HEARTBEAT_MS
-			_send({"type": "HELLO", "six_arms": true, "snakes_ladders": true, "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
+			_send({"type": "HELLO", "six_arms": true, "snakes_ladders": true, "match_rooms": true, "display_name": _display_name, "reconnect_token": _reconnect_token, "session_token": _session_token})
 		while _socket.get_available_packet_count() > 0:
 			_last_rx_ms = Time.get_ticks_msec()
 			var parsed: Variant = JSON.parse_string(_socket.get_packet().get_string_from_utf8())
@@ -205,7 +220,7 @@ func _process(_delta: float) -> void:
 		_socket_active = false
 		_hello_sent = false
 		var was_connected := _connected_once
-		if was_connected and active_match and _offline_since_ms < 0:
+		if was_connected and active_match and _link == null and _offline_since_ms < 0:
 			# The server starts holding the seat about when it last heard from us.
 			_offline_since_ms = _last_rx_ms if _last_rx_ms > 0 else Time.get_ticks_msec()
 		_connected_once = false
@@ -215,12 +230,12 @@ func _process(_delta: float) -> void:
 			_retry_attempt += 1
 			_retry_at_ms = Time.get_ticks_msec() + _retry_wait_ms(_retry_attempt)
 			var what := "Connection lost. Reconnecting" if was_connected else "Can't reach the online server yet. Trying again"
-			connection_changed.emit(false, "%s (attempt %d)..." % [what, _retry_attempt])
+			_say_connection(false, "%s (attempt %d)..." % [what, _retry_attempt])
 		elif was_connected or _want_connection:
 			_want_connection = false
 			var detail := _close_detail if not _close_detail.is_empty() else "Could not reach the online server. Check the address and try again."
 			_close_detail = ""
-			connection_changed.emit(false, detail)
+			_say_connection(false, detail)
 
 
 ## Wait before reconnect attempt `attempt` (1, 2, ...): 1 s, 2 s, 4 s ... up to 15 s.
@@ -242,8 +257,17 @@ func _drop_socket() -> void:
 	_socket = WebSocketPeer.new()
 
 
+## Everyone hears about the main server; the board only when its match is played there.
+func _say_connection(connected: bool, detail: String) -> void:
+	connection_changed.emit(connected, detail)
+	if _link == null:
+		match_connection_changed.emit(connected, detail)
+
+
 ## Back from the background: reconnect at once, and make sure an open socket still answers.
 func _check_connection_after_resume() -> void:
+	if _link != null:
+		_link.check_now()
 	if not _want_connection:
 		return
 	if _socket_active and _socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
@@ -253,7 +277,8 @@ func _check_connection_after_resume() -> void:
 		_retry_at_ms = Time.get_ticks_msec()
 
 
-func _handle(message: Dictionary) -> void:
+## `from_match`: it came over the match's own connection.
+func _handle(message: Dictionary, from_match: bool = false) -> void:
 	var kind := str(message.get("type", ""))
 	if kind == "PONG":
 		return
@@ -264,13 +289,16 @@ func _handle(message: Dictionary) -> void:
 	if bool(message.get("spectator", false)):
 		_handle_watched(kind, message)
 		return
+	if not from_match and not _hub_may_say(kind, message):
+		return
 	if message.get("room") is Dictionary:
 		room_snapshot = message.room
 		if room_snapshot.get("rejoin_grace_ms") != null:
 			rejoin_grace_ms = int(room_snapshot.rejoin_grace_ms)
 		if not pending_invite.is_empty() and str(pending_invite.get("room_code", "")) == str(room_snapshot.get("code", "-")):
 			pending_invite = {}
-	_answer_action(kind, message)
+	if from_match or _link == null:
+		_answer_action(kind, message)
 	match kind:
 		"WELCOME":
 			player_id = str(message.get("player_id", ""))
@@ -282,12 +310,13 @@ func _handle(message: Dictionary) -> void:
 			_save_profile()
 			_connected_once = true
 			_retry_attempt = 0
-			_offline_since_ms = -1
+			if _link == null:
+				_offline_since_ms = -1
 			if message.get("rejoin_grace_ms") != null:
 				rejoin_grace_ms = int(message.rejoin_grace_ms)
 			social_providers = message.get("social_sign_in", []) if message.get("social_sign_in") is Array else []
 			send_look()
-			connection_changed.emit(true, "Connected to RsLUDO online.")
+			_say_connection(true, "Connected to RsLUDO online.")
 			if is_social_sign_in_pending():
 				_social_next_poll_ms = 0
 			_start_cloud_sync()
@@ -297,7 +326,7 @@ func _handle(message: Dictionary) -> void:
 				# The seat was given up while offline (for example a search that timed out).
 				room_snapshot = {}
 				active_match = false
-			_set_in_room(false)
+			_set_in_room(_link != null)
 		"AUTH_OK":
 			player_id = str(message.get("player_id", player_id))
 			_reconnect_token = str(message.get("reconnect_token", _reconnect_token))
@@ -529,6 +558,7 @@ func disconnect_server() -> void:
 	active_match = false
 	local_seat = -1
 	room_snapshot = {}
+	_drop_link()
 	var was_open := _socket_active
 	if _socket.get_ready_state() != WebSocketPeer.STATE_CLOSED:
 		_socket.close()
@@ -539,7 +569,7 @@ func disconnect_server() -> void:
 	_hello_sent = false
 	_connected_once = false
 	if was_open:
-		connection_changed.emit(false, "Disconnected from the online server.")
+		_say_connection(false, "Disconnected from the online server.")
 
 
 func is_connected_to_server() -> bool:
@@ -551,10 +581,15 @@ func is_available() -> bool:
 	return is_connected_to_server()
 
 
+## The same for the match being played: rolls, moves, chat and voice go out.
+func is_match_connected() -> bool:
+	return _link.connected if _link != null else is_connected_to_server()
+
+
 ## Mid-match without a connection: about how long the server still keeps this
 ## player's seat (never more than it really does). -1 while connected or not in a match.
 func seat_kept_ms_left() -> int:
-	if _offline_since_ms < 0 or not active_match or is_connected_to_server():
+	if _offline_since_ms < 0 or not active_match or is_match_connected():
 		return -1
 	return maxi(0, rejoin_grace_ms - (Time.get_ticks_msec() - _offline_since_ms))
 
@@ -799,11 +834,13 @@ func move_pawn(pawn_index: int) -> bool: return _act({"type": "MOVE_REQUEST", "p
 func leave_room() -> void:
 	_pending = {}
 	_send({"type": "LEAVE_ROOM"})
+	_drop_link()
 func forfeit() -> void:
 	_pending = {}
 	active_match = false
 	_set_in_room(false)
 	_send({"type": "FORFEIT"})
+	_drop_link()
 func rematch() -> void: _send({"type": "REMATCH"})
 
 func list_tournaments() -> void: _send({"type": "TOURNAMENT_LIST"})
@@ -902,7 +939,7 @@ func _action_id() -> String:
 # The server answers a repeated action id with its first result, so nothing is rolled twice.
 
 func _act(message: Dictionary) -> bool:
-	if not _pending.is_empty() or not (is_connected_to_server() or send_hook.is_valid()):
+	if not _pending.is_empty() or not (is_match_connected() or send_hook.is_valid()):
 		return false
 	var now := Time.get_ticks_msec()
 	message["action_id"] = _action_id()
@@ -938,7 +975,7 @@ static func sequence_of(room: Dictionary) -> int:
 func _poll_action(now: int) -> void:
 	if _pending.is_empty():
 		return
-	if not is_connected_to_server() and not send_hook.is_valid():
+	if not is_match_connected() and not send_hook.is_valid():
 		_pending.resend = true
 		return
 	if now - int(_pending.sent_ms) < ACTION_RETRY_MS:
@@ -1007,10 +1044,128 @@ func _send(message: Dictionary) -> void:
 	if send_hook.is_valid():
 		send_hook.call(message)
 		return
+	if _link != null and str(message.get("type", "")) in MATCH_MESSAGES:
+		_link.send(message)
+		if not str(message.type) in ["LEAVE_ROOM", "FORFEIT"]:
+			return
 	if _socket.get_ready_state() != WebSocketPeer.STATE_OPEN:
-		connection_changed.emit(false, "Connect to the online server first.")
+		_say_connection(false, "Connect to the online server first.")
 		return
 	_socket.send_text(JSON.stringify(message))
+
+
+# --- A match on its own -----------------------------------------------------
+# The main server makes the match and counts it; the match itself answers on a second
+# connection. While that is open, the board listens to the match alone.
+
+func _open_link(own: Dictionary) -> void:
+	var id := str(own.get("match_id", ""))
+	if _link != null and _link.match_id == id:
+		_link.ticket = str(own.get("ticket", ""))
+		return
+	_drop_link()
+	_link = MatchLink.new(_closing_sockets)
+	_link.changed.connect(_on_link_changed)
+	_link.message_received.connect(_on_link_message)
+	_link.open(_server_url, id, str(own.get("ticket", "")))
+
+
+func _drop_link() -> void:
+	_late_end = {}
+	if _link == null:
+		return
+	var link := _link
+	_link = null
+	link.close()
+
+
+func _poll_link(now: int) -> void:
+	if _link == null:
+		return
+	_link.poll(now)
+	if not _late_end.is_empty() and now - _late_end_ms > LATE_END_MS:
+		var message := _late_end
+		_drop_link()
+		_handle(message)
+
+
+func _on_link_changed(connected: bool, detail: String) -> void:
+	if connected:
+		_offline_since_ms = -1
+	elif active_match and _offline_since_ms < 0 and _link != null and _link.last_rx_ms > 0:
+		_offline_since_ms = _link.last_rx_ms
+	match_connection_changed.emit(connected, detail)
+
+
+func _on_link_message(message: Dictionary) -> void:
+	match str(message.get("type", "")):
+		"WELCOME":
+			if message.get("rejoin_grace_ms") != null:
+				rejoin_grace_ms = int(message.rejoin_grace_ms)
+			_answer_action("WELCOME", {"in_room": true})
+			if bool(message.get("restarted", false)):
+				message_received.emit({"type": "WELCOME", "in_room": true, "restarted": true})
+			return
+		"LEFT_ROOM":
+			return
+		"SESSION_REPLACED":
+			# On another device now; the main server says so too.
+			_drop_link()
+			return
+		"ERROR":
+			if str(message.get("reason", "")) == "TICKET_INVALID":
+				if is_connected_to_server():
+					_socket.send_text(JSON.stringify({"type": "RESYNC_REQUEST"}))
+				return
+	var late := _late_end
+	_handle(message, true)
+	if str(room_snapshot.get("status", "")) == "COMPLETED":
+		_drop_link()
+		if late.get("room") is Dictionary:
+			room_snapshot = late.room
+
+
+static func _match_of(message: Dictionary) -> String:
+	var room: Variant = message.get("room")
+	return str(room.get("match_id", "")) if room is Dictionary and room.get("match_id") != null else ""
+
+
+## Whether a message from the main server counts right now. About a match on its own it only
+## says where that is, and that it is over; everything between comes from the match.
+func _hub_may_say(kind: String, message: Dictionary) -> bool:
+	if message.get("own") is Dictionary:
+		if str(message.own.get("match_id", "")) == str(last_result.get("match_id", "-")):
+			return false # Just finished; the main server has not counted it yet.
+		_open_link(message.own)
+		_set_in_room(true)
+		return kind == "MATCH_STARTED"
+	if _link == null:
+		if kind == "MATCH_COMPLETED" and _match_of(message) == str(last_result.get("match_id", "-")):
+			room_snapshot = message.room # The result is on the screen already.
+			return false
+		return true
+	if kind in ["LEFT_ROOM", "ROOM_CLOSED", "SESSION_REPLACED"]:
+		_drop_link()
+		return true
+	if kind == "WELCOME" and message.has("in_room") and not bool(message.in_room):
+		if _link.connected:
+			message["in_room"] = true
+		else:
+			_drop_link()
+		return true
+	if not message.get("room") is Dictionary:
+		return true
+	if _match_of(message) != _link.match_id:
+		_drop_link()
+		return true
+	if str(message.room.get("status", "")) != "COMPLETED":
+		return false
+	if _link.connected:
+		_late_end = message
+		_late_end_ms = Time.get_ticks_msec()
+		return false
+	_drop_link()
+	return true
 
 
 # --- Cloud save ------------------------------------------------------------

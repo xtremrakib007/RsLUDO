@@ -63,6 +63,7 @@ func rebuild() -> void:
 	_build_event()
 	_build_daily()
 	_build_switches()
+	_build_match_rooms()
 	_build_update()
 
 
@@ -187,6 +188,17 @@ func _build_switches() -> void:
 		row.add_child(b)
 
 
+## How many of the new matches run apart from the main server (docs/MATCH_ROOMS.md).
+func _build_match_rooms() -> void:
+	var box := _card("Separate matches")
+	_note(box, "How many new online matches run apart from the main server, so a busy or restarting server does not stop them. Start small. Matches being played stay where they are.")
+	var row := _row(box)
+	for share in [0, 5, 25, 100]:
+		var on: bool = int(LiveSettings.settings.match_rooms) == share
+		var b := _button(row, "OFF" if share == 0 else "%d%%" % share, UIKit.ButtonKind.PRIMARY if on else UIKit.ButtonKind.SECONDARY, _send.bind({"match_rooms": share}))
+		b.name = "MatchRooms_%d" % share
+
+
 func _build_update() -> void:
 	var box := _card("Ask players to update")
 	_note(box, "The build number of the app that is out on Google Play, such as 1510. Players with an older one are asked to update. 0 asks nobody.")
@@ -222,12 +234,13 @@ func _row(box: Control) -> HBoxContainer:
 	return row
 
 
-func _button(box: Control, text: String, kind: int, action: Callable) -> void:
+func _button(box: Control, text: String, kind: int, action: Callable) -> Button:
 	var b := UIKit.button(text, kind, 50)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", 17)
 	b.pressed.connect(action)
 	box.add_child(b)
+	return b
 
 
 func _edit(box: Control, caption: String, placeholder: String, value: String, limit: int) -> LineEdit:

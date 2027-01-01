@@ -67,6 +67,8 @@ export class GameHub extends DurableObject {
     this.game = createGameServer({
       store: this.store,
       matches: env.LIVE_MATCH ? liveMatches(env) : null,
+      // Only for tests: this share of the new matches on their own, whatever the admin set.
+      matchRoomsShare: env.RSLUDO_MATCH_ROOMS ? Number(env.RSLUDO_MATCH_ROOMS) : undefined,
       rollTimeoutMs: Number(env.RSLUDO_ROLL_SECONDS || 10) * 1000,
       moveTimeoutMs: Number(env.RSLUDO_MOVE_SECONDS || 15) * 1000,
       autoTournaments: env.RSLUDO_AUTO_TOURNAMENTS !== "0",

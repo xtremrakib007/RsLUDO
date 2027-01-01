@@ -23,9 +23,10 @@ class JsonStore {
     };
   }
 
+  fileOf(name) { return path.join(this.dir, this.files[name] || name + ".json"); }
   load(name, fallback) {
     try {
-      const value = JSON.parse(fs.readFileSync(path.join(this.dir, this.files[name]), "utf8"));
+      const value = JSON.parse(fs.readFileSync(this.fileOf(name), "utf8"));
       return value ?? fallback;
     } catch (_) {
       return fallback;
@@ -34,7 +35,7 @@ class JsonStore {
 
   save(name, value) {
     fs.mkdirSync(this.dir, { recursive: true });
-    const file = path.join(this.dir, this.files[name]);
+    const file = this.fileOf(name);
     fs.writeFileSync(file + ".tmp", JSON.stringify(value, null, 2));
     fs.renameSync(file + ".tmp", file);
   }

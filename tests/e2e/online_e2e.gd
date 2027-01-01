@@ -10,11 +10,15 @@ extends Node
 ## bots fill after 20 seconds (then played to the end against the bot), and plays matches
 ## to the end. Exits 0 when everything passed, 1 otherwise. Needs a server started
 ## with RSLUDO_RATE_LIMITS=0, since every test player shares one address.
+## With RSLUDO_E2E_OWN=1 and a server started with RSLUDO_MATCH_ROOMS=100 the same is played
+## in matches on their own (docs/MATCH_ROOMS.md).
 
 const ServiceScript := preload("res://scripts/net/online_service.gd")
 const TIMEOUT_MS := 20000
 
 var _url := ""
+## Every match is expected to be on its own.
+var _own := OS.get_environment("RSLUDO_E2E_OWN") == "1"
 var _failures: Array[String] = []
 var _inbox := {}
 
@@ -26,7 +30,7 @@ func _ready() -> void:
 	_url = OS.get_environment("RSLUDO_E2E_URL")
 	if _url.is_empty():
 		_url = "ws://127.0.0.1:8787"
-	print("Online end-to-end tests against ", _url)
+	print("Online end-to-end tests against ", _url, ", matches on their own" if _own else "")
 	await _run("random match, 2 players, played to the end", _quick_match.bind(2))
 	await _run("random match, 4 players, played to the end", _quick_match.bind(4))
 	await _run("Quick mode, 3 players: two pawns each, the first home wins", _quick_mode.bind(3))
@@ -143,6 +147,8 @@ func _play(clients: Array, max_actions: int = 4000) -> bool:
 			if not await _wait(func() -> bool: return str(clients[0].room_snapshot.get("status", "")) == "COMPLETED", "the match result"):
 				return false
 			return true
+		if not await _wait(func() -> bool: return clients.all(func(c: Node) -> bool: return c.is_match_connected()), "every player to be in the match"):
+			return false
 		var seat := int(state.seats[int(state.turn_index)])
 		var actor: Node = null
 		for c in clients:
@@ -292,11 +298,21 @@ func _friends_room() -> void:
 		return
 	# A few turns, then the friend's connection drops without warning.
 	await _play([host, friend], 12)
+	var link: MatchLink = friend.get("_link")
+	_check((link != null) == _own, "the match is played where the server was told to")
+	if link != null:
+		# Without the main server nobody notices anything; then the match's connection goes too.
+		friend.call("_drop_socket")
+		_check(await _wait(func() -> bool: return not friend.is_connected_to_server(), "the main server's connection to drop"), "the main server is gone")
+		await _play([host, friend], 6)
+		_check(friend.is_match_connected(), "the match went on without the main server")
+		link.call("_lost")
 	var welcomes := _count(friend, "WELCOME")
 	friend.call("_drop_socket")
 	_check(await _wait(func() -> bool: return friend.seat_kept_ms_left() > 0, "the friend's app to say the seat is kept"), "the dropped player sees how long the seat is kept")
 	if not await _wait(func() -> bool: return _count(friend, "WELCOME") > welcomes and friend.is_connected_to_server(), "the friend to reconnect by itself"):
 		return
+	await _wait(func() -> bool: return friend.is_match_connected(), "the friend to be back in the match")
 	_check(friend.seat_kept_ms_left() == -1, "back online: no countdown")
 	var saw_away := false
 	for m in _inbox[host]:
