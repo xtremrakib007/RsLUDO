@@ -483,6 +483,10 @@ func connect_server(url: String, display_name: String) -> Error:
 	_want_connection = true
 	_retry_attempt = 0
 	_save_profile()
+	if OS.has_feature("web"):
+		# Browsers allow sound only after a tap: with the voices ready this early, the
+		# taps on the way to a match unlock them.
+		VoiceDevice.make()
 	return _open_socket()
 
 

@@ -441,3 +441,101 @@ func test_the_microphone_takes_out_rumble_and_hiss() -> void:
 func test_the_web_version_keeps_enough_sound_in_reserve() -> void:
 	assert_true(int(ProjectSettings.get_setting("audio/driver/output_latency.web", 0)) >= 100, "at least 100 ms for browsers")
 	assert_true(int(ProjectSettings.get_setting("audio/driver/output_latency", 15)) <= 20, "phones keep the short delay")
+
+
+## Stands in for the phone's or browser's own voice sound.
+class FakeDevice:
+	extends VoiceDevice
+	var state := "idle"
+	var echo_free := true
+	var recorded := PackedFloat32Array()
+	var played: Dictionary = {}
+
+	func start_mic() -> void: state = "on"
+	func stop_mic() -> void: state = "idle"
+	func mic_state() -> String: return state
+	func cancels_echo() -> bool: return echo_free
+	func skip_recorded() -> void: recorded.clear()
+	func stop(id: String) -> void: played.erase(id)
+	func waiting_ms(id: String) -> float: return played.get(id, PackedFloat32Array()).size() * 1000.0 / VoiceCodec.RATE
+	func read() -> PackedFloat32Array:
+		var out := recorded
+		recorded = PackedFloat32Array()
+		return out
+	func play(id: String, samples: PackedFloat32Array) -> void:
+		var all: PackedFloat32Array = played.get(id, PackedFloat32Array())
+		all.append_array(samples)
+		played[id] = all
+
+
+func _voice_with_device(sent: Array[Dictionary]) -> VoiceChat:
+	var voice := VoiceChat.new()
+	voice.device = FakeDevice.new()
+	voice.send_request = func(message: Dictionary) -> void: sent.append(message)
+	voice.set_server_piece_ms(80)
+	tree.root.add_child(voice)
+	return voice
+
+
+func _mono(seconds: float, amplitude: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for f in _tone(seconds, VoiceCodec.RATE, amplitude, 300.0):
+		out.append(f.x)
+	return out
+
+
+func test_the_devices_own_voice_sound_is_used_where_there_is_one() -> void:
+	var sent: Array[Dictionary] = []
+	var voice := _voice_with_device(sent)
+	var device: FakeDevice = voice.device
+	voice.set_mic(true)
+	assert_eq(device.state, "on", "the device records")
+	device.recorded = _mono(0.4, 0.2)
+	voice._process(0.0)
+	var pieces := sent.filter(func(m: Dictionary) -> bool: return m.type == "VOICE_DATA")
+	assert_eq(pieces.size(), 5, "everything it recorded is sent")
+	for piece in pieces:
+		var message: Dictionary = piece.duplicate()
+		message["player_id"] = "p2"
+		voice.receive(message)
+	assert_true(voice.is_speaking("p2"), "a voice shows as talking while the device plays it")
+	assert_true(absf(device.waiting_ms("p2") - 400.0 - VoiceChat.MIN_PAD_MS) < 20.0, "played one after the other, after a short wait")
+	voice.set_muted("p2", true)
+	assert_false(device.played.has("p2"), "muting stops it in the device")
+	voice.set_mic(false)
+	assert_eq(device.state, "idle", "the microphone is let go")
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_a_device_microphone_that_fails_is_explained() -> void:
+	var sent: Array[Dictionary] = []
+	var voice := _voice_with_device(sent)
+	var reasons: Array[String] = []
+	voice.mic_unavailable.connect(func(reason: String) -> void: reasons.append(reason))
+	voice.set_mic(true)
+	voice.device.state = "asking"
+	voice._process(0.0)
+	assert_true(voice.mic, "waits for the answer")
+	voice.device.state = "NotAllowedError"
+	voice._process(0.0)
+	assert_false(voice.mic, "the mic goes off")
+	assert_eq(reasons.size(), 1, "and the player is told why, once")
+	voice.queue_free()
+	await tree.process_frame
+
+
+func test_talking_at_once_works_where_the_device_takes_out_the_echo() -> void:
+	for echo_free in [true, false]:
+		var sent: Array[Dictionary] = []
+		var voice := _voice_with_device(sent)
+		voice.echo_guard = true
+		voice.device.echo_free = echo_free
+		voice.set_listening(true)
+		voice.receive({"type": "VOICE_DATA", "player_id": "p2", "seq": 1, "data": Marshalls.raw_to_base64(VoiceCodec.encode(_mono(0.25, 0.2)))})
+		voice.set_mic(true)
+		voice.feed_voice(_mono(0.16, 0.15))
+		var talked := sent.any(func(m: Dictionary) -> bool: return m.type == "VOICE_DATA")
+		assert_eq(talked, echo_free, "a voice as loud as the others is sent only when it can't be their echo")
+		voice.queue_free()
+		await tree.process_frame

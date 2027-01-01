@@ -3,7 +3,11 @@ extends Node
 ## Voice chat for an online match, live like a phone call. Microphone audio
 ## (VoiceMic) is turned into 16 kHz ADPCM (VoiceCodec) and sent to the game server
 ## in short pieces, only while the player is actually talking. Other players'
-## voices play through one AudioStreamGenerator each.
+## voices play after each other without holes.
+##
+## Recording and playing are done by the phone or browser itself (VoiceDevice), which
+## also takes out echo and noise. Without one (computers, apps built without the
+## Android plugin) the engine's microphone and one AudioStreamGenerator per player are used.
 ##
 ## The microphone is opened only when the player turns their mic on; on Android
 ## that is when the app asks for the microphone permission.
@@ -67,6 +71,11 @@ var mic := false
 ## player id -> true for players this player muted.
 var muted: Dictionary = {}
 
+## The phone's or browser's own voice sound; null where voice uses the engine's.
+var device: VoiceDevice
+var _device_mic := false
+var _device_silent_ms := 0
+var _device_heard := false
 var _mic_input: VoiceMic
 var _downsampler: VoiceCodec.Downsampler
 var _piece_ms := OLD_SERVER_PIECE_MS
@@ -87,15 +96,16 @@ var _waiting_permission := false
 ## player id -> { "player": AudioStreamPlayer, "playback": AudioStreamGeneratorPlayback, "until_ms": int,
 ## "levels": Array of [until ms, loudness] } and what _new_stream sets
 var _speakers: Dictionary = {}
-## Phones play voices through the loudspeaker without echo cancellation, so while
+## Not every phone takes the loudspeaker's echo out of the microphone, so while
 ## someone else is heard the microphone is only sent when the player is clearly
-## louder than that echo. Everybody can talk at once and nobody hears themselves.
+## louder than that echo (see _most_echo). Everybody can talk at once and nobody hears themselves.
 ## Browsers cancel echo themselves.
 var echo_guard := not OS.has_feature("web")
 
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	device = VoiceDevice.make()
 
 
 ## Voice streams of players that just stopped, kept for a moment (see _retire_player).
@@ -107,6 +117,8 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED:
 		# Sound from before the app went to the background is no longer live.
 		_pending = PackedFloat32Array()
+		if _device_mic:
+			device.skip_recorded()
 		if _mic_input != null:
 			_mic_input.skip_recorded()
 
@@ -114,8 +126,7 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	_stop_mic()
 	for id in _speakers:
-		var entry: Dictionary = _speakers[id]
-		_retire_player(entry.player)
+		_silence(id)
 	_speakers.clear()
 
 
@@ -178,7 +189,10 @@ func set_muted(player_id: String, value: bool) -> void:
 		muted[player_id] = true
 		if _speakers.has(player_id):
 			var entry: Dictionary = _speakers[player_id]
-			entry.player.stop()
+			if device != null:
+				device.stop(player_id)
+			else:
+				entry.player.stop()
 			entry.until_ms = 0
 			entry.levels.clear()
 			speaking_changed.emit(player_id, false)
@@ -230,6 +244,12 @@ func _open_microphone() -> void:
 	_lead_in.clear()
 	_hangover = 0
 	_echo_pieces = 0
+	if device != null:
+		_device_mic = true
+		_device_silent_ms = Time.get_ticks_msec()
+		_device_heard = false
+		device.start_mic()
+		return
 	if _mic_input == null:
 		_mic_input = VoiceMic.shared(get_tree())
 		_mic_input.failed.connect(_on_mic_failed)
@@ -243,6 +263,9 @@ func _on_mic_failed(reason: String) -> void:
 
 func _stop_mic() -> void:
 	_waiting_permission = false
+	if _device_mic:
+		_device_mic = false
+		device.stop_mic()
 	if _mic_input != null:
 		_mic_input.failed.disconnect(_on_mic_failed)
 		_mic_input.close()
@@ -250,7 +273,28 @@ func _stop_mic() -> void:
 	_set_local_speaking(false)
 
 
+## The device's microphone: takes what it recorded, and tells the player when it does not work.
+func _read_device() -> void:
+	var recorded := device.read()
+	if not recorded.is_empty():
+		# A blocked microphone gives exact silence.
+		_device_heard = _device_heard or VoiceCodec.rms(recorded) > 0.0
+		if _device_heard:
+			_device_silent_ms = Time.get_ticks_msec()
+		feed_voice(recorded)
+	var state := device.mic_state()
+	var problem := VoiceMic.web_problem(state)
+	if state != "on":
+		_device_silent_ms = Time.get_ticks_msec() # Still waiting for the player's answer.
+	elif Time.get_ticks_msec() - _device_silent_ms > VoiceMic.SILENT_MS:
+		problem = "No sound from the microphone. Check that it is not blocked or in use by another app."
+	if not problem.is_empty():
+		_on_mic_failed(problem)
+
+
 func _process(_delta: float) -> void:
+	if _device_mic and mic:
+		_read_device()
 	if _mic_input != null and mic:
 		var recorded := _mic_input.read()
 		if not recorded.is_empty():
@@ -268,7 +312,12 @@ func _process(_delta: float) -> void:
 func feed_microphone(frames: PackedVector2Array) -> void:
 	if _downsampler == null:
 		_downsampler = VoiceCodec.Downsampler.new(AudioServer.get_mix_rate(), VoiceCodec.RATE)
-	_pending.append_array(_downsampler.push(frames))
+	feed_voice(_downsampler.push(frames))
+
+
+## Microphone sound as it is sent: 16 kHz mono.
+func feed_voice(samples: PackedFloat32Array) -> void:
+	_pending.append_array(samples)
 	var size := piece_samples()
 	while _pending.size() >= size:
 		var piece := _pending.slice(0, size)
@@ -308,8 +357,9 @@ func _handle_piece(piece: PackedFloat32Array) -> void:
 	elif _hangover > 0:
 		_hangover -= 1
 		# The soft end of a word is kept, the pause after it is turned down, then faded out.
+		# A device has taken the noise out already: soft sounds in a pause are speech.
 		var ending := _hangover_pieces() - _hangover <= 2
-		_send_piece(piece, 0.0 if _hangover == 0 else (_gain if ending else _gain * PAUSE_GAIN))
+		_send_piece(piece, 0.0 if _hangover == 0 else (_gain if ending or device != null else _gain * PAUSE_GAIN))
 	else:
 		_lead_in.append(piece)
 		if _lead_in.size() > ceili(float(LEAD_IN_MS) / _piece_ms):
@@ -325,12 +375,18 @@ func _hangover_pieces() -> int:
 ## the echo is: with headphones it soon expects none, and never blocks the player.
 func _is_echo(level: float, played: float) -> bool:
 	var ratio := level / played
+	_echo_ratio = minf(_echo_ratio, _most_echo())
 	var talking := _hangover > 0
 	var echo := ratio < _echo_ratio * (KEEP_OVER_ECHO if talking else VOICE_OVER_ECHO)
 	# What is heard while the player talks says little about the echo.
 	if not talking:
-		_echo_ratio = clampf(lerpf(_echo_ratio, ratio, 0.15 if echo else 0.01), 0.005, 4.0)
+		_echo_ratio = clampf(lerpf(_echo_ratio, ratio, 0.15 if echo else 0.01), 0.005, _most_echo())
 	return echo
+
+
+## Where the phone takes the echo out, only a soft rest of it can be left.
+func _most_echo() -> float:
+	return 0.2 if device != null and device.cancels_echo() else 4.0
 
 
 ## Brings every voice to about the same loudness, without lifting the noise with it.
@@ -414,7 +470,7 @@ func receive(message: Dictionary) -> void:
 			entry.pad_ms = minf(pad + 60.0, MAX_PAD_MS)
 			pad = 20.0
 		# A little silence first, so late pieces do not cause gaps.
-		var silence := PackedVector2Array()
+		var silence := PackedFloat32Array()
 		silence.resize(int(pad * VoiceCodec.RATE / 1000.0))
 		_play(entry, silence)
 		entry.last_value = 0.0
@@ -429,26 +485,31 @@ func receive(message: Dictionary) -> void:
 	entry.bridged = false
 	entry.last_value = samples[samples.size() - 1]
 	entry.tail = samples if level > MIN_VOICE else PackedFloat32Array()
-	var frames := PackedVector2Array()
-	frames.resize(samples.size())
-	for i in samples.size():
-		frames[i] = Vector2(samples[i], samples[i])
-	_play(entry, frames)
+	_play(entry, samples)
 	entry.levels.append([int(entry.until_ms), level])
 
 
 ## Milliseconds of this voice still to be played.
 func _waiting_ms(entry: Dictionary) -> float:
+	if device != null:
+		return device.waiting_ms(entry.id)
 	var playback: AudioStreamGeneratorPlayback = entry.playback
 	if playback == null:
 		return 0.0
 	return maxf(0.0, (int(entry.capacity) - playback.get_frames_available()) * 1000.0 / VoiceCodec.RATE)
 
 
-func _play(entry: Dictionary, frames: PackedVector2Array) -> void:
-	var playback: AudioStreamGeneratorPlayback = entry.playback
-	if playback != null and playback.can_push_buffer(frames.size()):
-		playback.push_buffer(frames)
+func _play(entry: Dictionary, samples: PackedFloat32Array) -> void:
+	if device != null:
+		device.play(entry.id, samples)
+	else:
+		var playback: AudioStreamGeneratorPlayback = entry.playback
+		if playback != null and playback.can_push_buffer(samples.size()):
+			var frames := PackedVector2Array()
+			frames.resize(samples.size())
+			for i in samples.size():
+				frames[i] = Vector2(samples[i], samples[i])
+			playback.push_buffer(frames)
 	entry.until_ms = Time.get_ticks_msec() + int(_waiting_ms(entry))
 
 
@@ -500,20 +561,20 @@ static func _repeat_length(samples: PackedFloat32Array, from: int, length: int) 
 
 
 ## About to run out in the middle of a word: repeats the last sound while fading it.
+## (A device does this itself, in time also while the game is busy.)
 func _bridge_gap(entry: Dictionary) -> void:
-	if entry.bridged or not entry.joined or not entry.player.playing or _waiting_ms(entry) > RUNNING_DRY_MS:
+	if device != null or entry.bridged or not entry.joined or not entry.player.playing or _waiting_ms(entry) > RUNNING_DRY_MS:
 		return
 	entry.bridged = true
 	var tail: PackedFloat32Array = entry.tail
 	if tail.size() < 480:
 		return
 	var repeat := _repeat_length(tail, tail.size() - 400, 160)
-	var frames := PackedVector2Array()
-	frames.resize(STRETCH_MS * VoiceCodec.RATE / 1000)
-	for i in frames.size():
-		var v := tail[tail.size() - repeat + i % repeat] * (1.0 - float(i) / frames.size())
-		frames[i] = Vector2(v, v)
-	_play(entry, frames)
+	var drawn_out := PackedFloat32Array()
+	drawn_out.resize(STRETCH_MS * VoiceCodec.RATE / 1000)
+	for i in drawn_out.size():
+		drawn_out[i] = tail[tail.size() - repeat + i % repeat] * (1.0 - float(i) / drawn_out.size())
+	_play(entry, drawn_out)
 	entry.last_value = 0.0
 	entry.joined = false
 	entry.pad_ms = minf(float(entry.pad_ms) + 40.0, MAX_PAD_MS)
@@ -529,18 +590,28 @@ static func _smooth_start(samples: PackedFloat32Array, last_value: float) -> voi
 
 ## A stream that has just started playing.
 func _new_stream(entry: Dictionary) -> void:
-	entry.playback = entry.player.get_stream_playback()
-	entry.capacity = entry.playback.get_frames_available() if entry.playback != null else 0
+	if device == null:
+		entry.playback = entry.player.get_stream_playback()
+		entry.capacity = entry.playback.get_frames_available() if entry.playback != null else 0
 	entry.merge({"last_seq": -1, "last_value": 0.0, "joined": false, "bridged": true, "tail": PackedFloat32Array(), "lowest_ms": INF, "watched": 0, "spare_ms": 0.0}, true)
 
 
 func _speaker(id: String) -> Dictionary:
 	if _speakers.has(id):
 		var known: Dictionary = _speakers[id]
-		if not known.player.playing:
+		if device == null and not known.player.playing:
 			known.player.play()
 			_new_stream(known)
 		return known
+	var entry := {"id": id, "player": null, "until_ms": 0, "speaking": false, "levels": [], "pad_ms": MIN_PAD_MS}
+	if device == null:
+		entry.player = _engine_player()
+	_new_stream(entry)
+	_speakers[id] = entry
+	return entry
+
+
+func _engine_player() -> AudioStreamPlayer:
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = VoiceCodec.RATE
 	generator.buffer_length = 1.5
@@ -550,10 +621,14 @@ func _speaker(id: String) -> Dictionary:
 	player.bus = _speaker_bus()
 	add_child(player)
 	player.play()
-	var entry := {"player": player, "until_ms": 0, "speaking": false, "levels": [], "pad_ms": MIN_PAD_MS}
-	_new_stream(entry)
-	_speakers[id] = entry
-	return entry
+	return player
+
+
+func _silence(id: String) -> void:
+	if device != null:
+		device.stop(id)
+	else:
+		_retire_player(_speakers[id].player)
 
 
 ## Voices share a bus with a limiter, so several talking at once do not crackle. The bus
@@ -581,8 +656,7 @@ func speaker_ids() -> Array:
 func forget_speaker(id: String) -> void:
 	if not _speakers.has(id):
 		return
-	var entry: Dictionary = _speakers[id]
-	_retire_player(entry.player)
+	_silence(id)
 	_speakers.erase(id)
 	speaking_changed.emit(id, false)
 
