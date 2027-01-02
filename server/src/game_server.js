@@ -873,6 +873,9 @@ function createGameServer(options = {}) {
         if (row.account_id) addCoinMove(row.account_id, { id: room.match_id + ":prize", kind: "prize", coins: row.prize });
       }
     }
+    // First of all: should this stop halfway, the match hands its result in again, maybe
+    // when the history no longer has it. Its room here stays until then and remembers.
+    if (theirs) { room.own.counted = true; saver.saveRoom(room); }
     history.push(result);
     results.put(resultKey(result), result);
     if (history.length > HISTORY_LIMIT) {
@@ -899,7 +902,7 @@ function createGameServer(options = {}) {
   /** A match on its own is over. Called again for the same one it changes nothing. */
   function finishOwn(room, theirs) {
     for (const ms of theirs.roll_ms || []) ownLatency.add(ms);
-    if (!history.some((row) => row.match_id === theirs.match_id)) { completeMatch(room, theirs); return; }
+    if (!room.own.counted && !history.some((row) => row.match_id === theirs.match_id)) { completeMatch(room, theirs); return; }
     // Counted before a restart, but the room was not saved any more.
     Object.assign(room, { state: theirs.final_state, status: "COMPLETED", completed_at: clock() });
     saver.saveRoom(room, true);
@@ -907,7 +910,7 @@ function createGameServer(options = {}) {
   /** A match on its own that no longer exists and never sent a result: entries go back, everyone is free. */
   function ownLost(room) {
     console.error("match on its own is gone:", room.match_id);
-    const paid = room.entry ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
+    const paid = room.entry && !room.own.counted ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
     for (const accountId of paid) addCoinMove(accountId, { id: room.match_id + ":back", kind: "refund", coins: room.entry });
     if (paid.length) accounts.saveAccounts(...paid);
     closeRoom(room, "MATCH_LOST");

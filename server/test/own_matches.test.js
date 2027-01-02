@@ -444,3 +444,49 @@ test("stopped halfway through opening, a match can be opened again", async () =>
   w.startHost();
   assert.equal((await w.host.matches.open(setup)).room.status, "PLAYING");
 });
+
+/** The hub stops halfway through counting Ann and Bob's match, and starts again. */
+async function stoppedWhileCounting(w, people) {
+  await w.start(people, { entry: 100 });
+  w.hubDown = true;
+  const quiet = console.error; console.error = () => {};
+  await playOn(w, people);
+  const save = w.store.saveItems;
+  w.store.saveItems = function (kind, puts, gone) {
+    if (kind === "room" && puts.some(([, text]) => JSON.parse(text).status === "COMPLETED")) throw Error("STOPPED");
+    return save.call(this, kind, puts, gone);
+  };
+  w.hubDown = false;
+  const theirs = [...w.host._open.values()][0].result();
+  assert.throws(() => w.hub.ownMatchResult(structuredClone(theirs)), /STOPPED/);
+  w.store.saveItems = save;
+  console.error = quiet;
+  w.startHub();
+  return theirs;
+}
+
+test("stopped while counting, and out of the history since: still counted once", async () => {
+  const w = world({ historyLimit: 1 });
+  const people = [await w.join("Ann", { account: true }), await w.join("Bob", { account: true })];
+  const theirs = await stoppedWhileCounting(w, people);
+  const accounts = () => people.map((c) => structuredClone(w.hub._internals.accounts.get(c.account_id)));
+  const before = accounts();
+  assert.deepEqual(before.map((a) => a.stats.games_played), [1, 1]);
+  w.hub._internals.history().length = 0; // newer results pushed it out
+  w.hub.ownMatchResult(structuredClone(theirs));
+  assert.deepEqual(accounts(), before);
+  assert.equal(w.hub.health().own_matches, 0, "and nobody waits for it any more");
+});
+
+test("stopped while counting, and the match is gone since: no entries back on top of the prize", async () => {
+  const w = world();
+  const people = [await w.join("Ann", { account: true }), await w.join("Bob", { account: true })];
+  await stoppedWhileCounting(w, people);
+  w.broken.look = async () => ({ exists: false });
+  const deliver = w.hubDown; w.hubDown = true;
+  const quiet = console.error; console.error = () => {};
+  await w.advance(11 * MIN);
+  console.error = quiet; w.hubDown = deliver;
+  assert.equal(w.hub.health().own_matches, 0);
+  for (const c of people) assert.ok(!w.hub._internals.accounts.get(c.account_id).coin_moves.some((m) => m.kind === "refund"));
+});
