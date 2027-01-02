@@ -2,7 +2,7 @@
 // How much work the game server does as more people play at once, on one CPU core and
 // without any network. It fills real matches of four, plays them, and times each job.
 //
-//   node server/tools/load.js 100 1000 5000
+//   node --expose-gc server/tools/load.js 100 1000 5000
 //
 // This finds what gets slow in the code. It is not proof that the live service can carry
 // that many players: that needs real sockets, regions and Cloudflare's own limits
@@ -39,6 +39,8 @@ async function measure(playerCount, actions = 2000) {
   let now = 1_700_000_000_000;
   const game = createGameServer({ store, clock: () => now, rateLimits: false, presenceDelayMs: 3_600_000, autoTournaments: false, animationGrace: false, botFillMs: 0 });
   const people = [];
+  const heap = () => { if (!global.gc) return NaN; global.gc(); return process.memoryUsage().heapUsed / 1048576; };
+  const heapBefore = heap();
   const joinStart = performance.now();
   for (let i = 0; i < playerCount; i++) {
     const ws = new Socket(count);
@@ -71,6 +73,8 @@ async function measure(playerCount, actions = 2000) {
     times.push(performance.now() - started);
   }
   times.sort((a, b) => a - b);
+  for (const p of people) p.ws.last = null;
+  const heapMb = heap() - heapBefore;
   const perAction = { messages: count.messages / times.length, bytes: count.bytes / times.length };
 
   const ticks = [];
@@ -94,7 +98,7 @@ async function measure(playerCount, actions = 2000) {
   return {
     players: playerCount, matches: matches.length, "join ms": joinMs, "action p50 ms": pick(times, 0.5), "action p95 ms": pick(times, 0.95), "action p99 ms": pick(times, 0.99),
     "KB per action": perAction.bytes / 1024, "tick ms": pick(ticks, 0.5), "saved MB per tick": store.bytes / ticks.length / 1048576,
-    "presence ms": presenceMs, "presence MB": count.bytes / 1048576,
+    "memory MB": heapMb, "presence ms": presenceMs, "presence MB": count.bytes / 1048576,
   };
 }
 

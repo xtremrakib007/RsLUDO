@@ -19,6 +19,8 @@ const REGIONS = new Set(["AF", "AN", "AS", "EU", "NA", "OC", "SA"]);
 /** A day on Cloudflare's free plan, shared by everything in the account. Past one of them the game stops until 00:00 UTC. */
 const FREE_PLAN = { requests: 100_000, rows: 100_000, gb_s: 13_000 };
 const MEMORY_GB = 0.128;
+/** All accounts are in memory, about 5 MB for 1,000, and there is room for 128 MB (docs/CAPACITY.md). */
+const MANY_ACCOUNTS = 15_000;
 
 /**
  * Starting values: with real players they should be set again from what is normal.
@@ -63,7 +65,7 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
   const saved = store.load("monitor", null) || {};
   let slots = Array.isArray(saved.slots) ? saved.slots : [];
   let alerts = saved.alerts || {}; // id -> { text, since, last }
-  let savedAt = clock(), checkedAt = 0, tickedAt = null, rowsSeen = rows(), dirty = false;
+  let accountsNow = 0, savedAt = clock(), checkedAt = 0, tickedAt = null, rowsSeen = rows(), dirty = false;
 
   function current() {
     const at = Math.floor(clock() / SLOT) * SLOT;
@@ -115,8 +117,9 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
   }
 
   /** Once a second while the server is awake. */
-  function tick({ players, matches }) {
+  function tick({ players, matches, accounts = 0 }) {
     const now = clock();
+    accountsNow = accounts;
     if (players > 0) {
       const gap = tickedAt === null ? 0 : now - tickedAt;
       if (gap > LATE_MS) { count("late_ticks"); peak("max_late_ms", gap - 1000); }
@@ -161,6 +164,7 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
     checkedAt = now;
     const w = recent(), found = {};
     for (const [id, rule] of Object.entries(RULES)) { const text = rule(w); if (text) found[id] = text; }
+    if (accountsNow >= MANY_ACCOUNTS) found.many_accounts = accountsNow + " accounts: the server's memory is filling up. When it is full, the online game stops.";
     const used = today();
     if (used.limits) {
       for (const [what, limit] of Object.entries(used.limits)) {
