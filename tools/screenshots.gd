@@ -247,6 +247,12 @@ func _setup_cup_messages() -> void:
 
 ## The Admin screen with join requests waiting.
 func _setup_admin() -> void:
+	(_current.find_child("HealthPanel", true, false) as HealthPanel).show_report({
+		"build": "4f1c2ab", "connected_players": 38, "active_matches": 11, "own_matches": 2, "alerts": [{"id": "daily_limit", "text": "At least 72% of Cloudflare's free saves for today is used. At 100% the online game stops until 00:00 UTC.", "now": true}],
+		"hours": [{"peak_players": 46, "counts": {"started": 212, "finished": 198, "abandoned": 31, "searches": 170, "wait_s": 1530, "dropped": 24, "back": 19, "errors": 1}}],
+		"week": {"rolls": {"rolls": 48210, "p95_ms": 300}, "own_rolls": {"rolls": 2104, "p95_ms": 200}, "regions": {"AS": {"rolls": 45100, "p95_ms": 300}, "EU": {"rolls": 3110, "p95_ms": 150}}},
+		"builds": [{"build": "4f1c2ab", "counts": {"finished": 198, "dropped": 24, "errors": 1}, "rolls": {"rolls": 21000, "p95_ms": 300}}, {"build": "65a63dd", "counts": {"finished": 340, "dropped": 51, "errors": 0}, "rolls": {"rolls": 27210, "p95_ms": 400}}],
+		"today": {"requests": 21000, "rows": 72400, "gb_s": 7100, "limits": {"requests": 100000, "rows": 100000, "gb_s": 13000}}})
 	_current.call("_on_message", {"type": "ADMIN_TOURNAMENTS", "tournaments": [
 		{"tournament_id": "t2", "name": "Sunday Grand Cup", "status": "REGISTRATION", "capacity": 8, "entrant_count": 5, "starts_at": _iso_in(25 * 3600), "unread_messages": 1,
 			"requests": [{"account_id": "a6", "display_name": "Mim", "wins": 18, "games_played": 40, "cups": 1, "unread": 1}, {"account_id": "a7", "display_name": "Sabbir", "wins": 4, "games_played": 11, "cups": 0, "unread": 0}],

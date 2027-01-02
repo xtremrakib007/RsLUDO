@@ -33,8 +33,10 @@ function createMatchHost({ stores, deliver, clock = Date.now, ...options }) {
   }
   async function tick() {
     for (const [id, match] of open) {
-      const due = match.nextDue();
-      if (due !== null && due <= clock()) await match.tick();
+      try {
+        const due = match.nextDue();
+        if (due !== null && due <= clock()) await match.tick();
+      } catch (e) { console.error("match:", id, String((e && e.message) || e)); } // the others go on
       if (match.over) { open.delete(id); stores.drop(id); }
     }
   }

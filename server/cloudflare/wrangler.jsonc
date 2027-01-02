@@ -22,7 +22,9 @@
     "RSLUDO_BOT_SECONDS": "20",
     "RSLUDO_COIN_ENTRIES": "100,500,1000",
     "RSLUDO_CHECKIN_MINUTES": "5",
-    "RSLUDO_SIGN_IN_PROVIDERS": "google"
+    "RSLUDO_SIGN_IN_PROVIDERS": "google",
+    // "paid" once the account is on Workers Paid: turns off the warnings about daily limits.
+    "RSLUDO_CLOUDFLARE_PLAN": "free"
   },
   "observability": { "enabled": true }
 }

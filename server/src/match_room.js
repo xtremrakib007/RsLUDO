@@ -21,6 +21,8 @@ const SILENCE_MS = 40_000;
 /** How long a finished match can still be looked at. */
 const COMPLETED_TTL_MS = 10 * 60_000;
 /** Waits between tries to hand over the result. */
+/** Failed tries in a row (about three minutes) after which a broken match is given up. */
+const GIVE_UP_TRIES = 8;
 const RETRY_MS = [2_000, 5_000, 15_000, 60_000, 5 * 60_000];
 
 /** Only this match's own documents reach the store; the game server's other ones stay empty. */
@@ -46,6 +48,7 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
   const silenceMs = options.silenceMs ?? SILENCE_MS;
   const completedTtlMs = options.completedTtlMs ?? COMPLETED_TTL_MS;
   let setup = store.load("setup", null);
+  let trouble = store.load("trouble", { tries: 0, next_at: 0 });
   let handover = store.load("handover", { done: false, tries: 0, next_at: 0 });
   let delivering = false;
   let game = null;
@@ -123,7 +126,7 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
   /** The finished match, until it is handed over. With how long its players waited for their rolls. */
   function result() {
     const finished = setup && !handover.done ? readAll(store, "history")[0] : null;
-    return finished ? { ...finished, roll_ms: (theRoom() || {}).roll_ms || [] } : null;
+    return finished ? { ...finished, roll_ms: (theRoom() || {}).roll_ms || [], counts: (theRoom() || {}).counts || {} } : null;
   }
   function saveHandover(change) { handover = { ...handover, ...change }; store.save("handover", handover); }
   async function handOver() {
@@ -155,15 +158,27 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
     };
   }
 
+  function saveTrouble(next) {
+    trouble = next;
+    try { store.save("trouble", next); } catch (_) { /* kept in memory */ }
+  }
+
   /** Plays whatever is due: bots, time that ran out, players gone too long. */
   async function tick() {
     if (!game) return;
-    game.tick();
+    try {
+      game.tick();
+      if (trouble.tries) saveTrouble({ tries: 0, next_at: 0 });
+    } catch (_) { // told by the game server already
+      const tries = trouble.tries + 1;
+      saveTrouble({ tries, next_at: clock() + Math.min(30_000, 5000 * tries) });
+    }
     await handOver();
   }
 
   /** When to wake up next, or null when there is nothing left to do. */
   function nextDue() {
+    if (trouble.tries) return result() ? Math.min(handover.next_at, trouble.next_at) : trouble.next_at;
     const room = theRoom();
     const due = [];
     if (result()) due.push(handover.next_at);
@@ -183,9 +198,11 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
   if (setup) run();
   return {
     create, connect, tick, nextDue, result, leave, tell, chat,
+    get _game() { return game; }, // for tests
     get exists() { return !!setup; },
     /** True once nothing is left to play, show or hand over: the store can be emptied. */
-    get over() { return !!setup && !theRoom() && !result(); },
+    // One that stays broken is given up: the hub finds it gone and gives the entries back.
+    get over() { return !!setup && !result() && (!theRoom() || trouble.tries >= GIVE_UP_TRIES); },
     get game() { return game; },
   };
 }

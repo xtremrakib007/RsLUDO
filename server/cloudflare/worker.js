@@ -65,6 +65,9 @@ export class GameHub extends DurableObject {
     }
     this.game = createGameServer({
       store: this.store,
+      build: env.RSLUDO_BUILD || null,
+      // "free": warn before the free plan's daily limits. After an upgrade: "paid".
+      cloudflarePlan: env.RSLUDO_CLOUDFLARE_PLAN || null,
       matches: env.LIVE_MATCH ? liveMatches(env) : null,
       // Only for tests: this share of the new matches on their own, whatever the admin set.
       matchRoomsShare: env.RSLUDO_MATCH_ROOMS ? Number(env.RSLUDO_MATCH_ROOMS) : undefined,
@@ -109,7 +112,7 @@ export class GameHub extends DurableObject {
     if ((request.headers.get("Upgrade") || "").toLowerCase() === "websocket") {
       const [client, server] = Object.values(new WebSocketPair());
       server.accept();
-      const conn = game.connect(server, ip);
+      const conn = game.connect(server, ip, request.cf ? request.cf.continent : null);
       this.sockets.add(server);
       server.addEventListener("message", (event) => {
         const text = typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data);
@@ -126,6 +129,7 @@ export class GameHub extends DurableObject {
       this.updateTimers();
       return new Response(null, { status: 101, webSocket: client });
     }
+    game.monitor.count("http");
     const out = await this.routes({
       method: request.method, url, ip, authorization: request.headers.get("Authorization"),
       readBody: async (limit) => {
@@ -141,7 +145,7 @@ export class GameHub extends DurableObject {
   updateTimers() {
     if (this.sockets.size > 0 && !this.timer) {
       this.timer = setInterval(() => {
-        try { this.game.tick(); } catch (e) { console.error("tick failed", e); }
+        try { this.game.tick(); } catch (e) { this.game.monitor.error("tick", e); }
       }, 1000);
     } else if (this.sockets.size === 0 && this.timer) {
       clearInterval(this.timer);

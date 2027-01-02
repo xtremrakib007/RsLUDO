@@ -24,6 +24,7 @@ func build() -> void:
 	add_header("Admin")
 	_status = UIKit.label("", 16, Palette.TEXT_MUTED, HORIZONTAL_ALIGNMENT_CENTER, true)
 	content.add_child(_status)
+	content.add_child(HealthPanel.new())
 	content.add_child(ReportsPanel.new())
 	content.add_child(LivePanel.new())
 

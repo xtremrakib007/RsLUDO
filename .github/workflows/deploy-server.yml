@@ -24,6 +24,11 @@ on:
       - "server/firebase-web-config.json"
       - ".github/workflows/deploy-server.yml"
   workflow_dispatch:
+    inputs:
+      commit:
+        description: "Only to go back (docs/RUNBOOK.md): the full commit id of the version to run. Empty: the newest."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -55,6 +60,18 @@ jobs:
       - name: Check out repository
         if: steps.token.outputs.ready == 'true'
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Go back to the version asked for
+        if: steps.token.outputs.ready == 'true' && inputs.commit != ''
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Give the full commit id: 40 letters and digits."; exit 1; }
+          git merge-base --is-ancestor "$COMMIT" origin/main || { echo "::error::That commit was never on main."; exit 1; }
+          git checkout --quiet "$COMMIT"
+          # Older versions do not know the separate matches Cloudflare keeps, nor the way accounts are saved now.
+          grep -q LiveMatch server/cloudflare/wrangler.jsonc || { echo "::error::Too old: from before accounts were saved one by one. See docs/RUNBOOK.md."; exit 1; }
       - name: Set up Node.js
         if: steps.token.outputs.ready == 'true'
         uses: actions/setup-node@v4
@@ -88,11 +105,11 @@ jobs:
           else
             echo "::notice title=Invites on phones are off::Add the FIREBASE_SERVICE_ACCOUNT repository secret. See docs/PUSH_SETUP.md."
           fi
-          npx wrangler deploy "${secrets[@]}" --var "RSLUDO_BUILD:${GITHUB_SHA::7}" --var "RSLUDO_ADMIN_EMAILS:${RSLUDO_ADMIN_EMAILS:-}"
+          npx wrangler deploy "${secrets[@]}" --var "RSLUDO_BUILD:$(git rev-parse HEAD | cut -c1-7)" --var "RSLUDO_ADMIN_EMAILS:${RSLUDO_ADMIN_EMAILS:-}"
       - name: Check the live server runs this commit
         if: steps.token.outputs.ready == 'true'
         run: |
-          want="${GITHUB_SHA::7}"
+          want="$(git rev-parse HEAD | cut -c1-7)"
           # The old server keeps running for a few minutes while players are connected to it.
           for i in $(seq 1 60); do
             body=$(curl -sf "$SERVER_URL/health" || true)
