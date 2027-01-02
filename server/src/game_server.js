@@ -942,7 +942,10 @@ function createGameServer(options = {}) {
   }
   /** Ends a match that cannot be finished: everyone is free, and their entries go back. */
   function dropMatch(room, refund) {
-    const paid = room.entry && refund ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
+    const entered = room.entry && refund ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
+    // Stopped while it was being counted: once a prize is out, nothing goes back.
+    const prizeOut = entered.some((accountId) => ((accounts.get(accountId) || {}).coin_moves || []).some((x) => x.id === room.match_id + ":prize"));
+    const paid = prizeOut ? [] : entered;
     for (const accountId of paid) addCoinMove(accountId, { id: room.match_id + ":back", kind: "refund", coins: room.entry });
     if (paid.length) accounts.saveAccounts(...paid);
     closeRoom(room, "MATCH_LOST");

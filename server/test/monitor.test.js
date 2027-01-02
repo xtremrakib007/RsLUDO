@@ -248,3 +248,21 @@ test("a room that stays broken is told once, and closed after half a minute with
     assert.ok(w.game._internals.accounts.get(c.ws.last("AUTH_OK").account.account_id).coin_moves.some((m) => m.kind === "refund" && m.coins === 100));
   }
 });
+
+test("a broken match whose prize is paid gives no entry back as well", async () => {
+  const w = server({ coinEntries: [100] }), people = [];
+  for (const name of ["Ann", "Bob"]) {
+    const c = await w.join(name);
+    await c.send({ type: "EMAIL_CONTINUE", email: name + "@example.com", password: "password123" });
+    await c.send({ type: "QUICK_MATCH", player_count: 2, entry: 100 });
+    people.push(c);
+  }
+  const room = [...w.game._internals.rooms.values()][0];
+  assert.equal(room.entry, 100);
+  room.state = null;
+  const winner = w.game._internals.accounts.get(people[0].ws.last("AUTH_OK").account.account_id);
+  winner.coin_moves.push({ id: room.match_id + ":prize", kind: "prize", coins: 180 });
+  quietly(() => { for (let i = 0; i < 40; i++) { w.now += 1000; w.game.tick(); } });
+  assert.equal(w.game._internals.rooms.size, 0);
+  for (const c of people) assert.equal(w.game._internals.accounts.get(c.ws.last("AUTH_OK").account.account_id).coin_moves.some((m) => m.kind === "refund"), false);
+});
