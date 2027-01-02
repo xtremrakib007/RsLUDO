@@ -80,6 +80,13 @@ The main server has more to do than it can.
 2. When all players have the new app and separate matches have been fine so far, raise **Separate matches**: those leave the main server alone.
 3. Write down players and matches at that moment from SERVER HEALTH: this is the real limit, and phase 6 needs it.
 
+### `many_accounts`
+
+Every account is kept in the main server's memory, and Cloudflare gives it 128 MB. This warning comes at 15,000 accounts; about 20,000 to 25,000 may fill it ([how this was measured](CAPACITY.md#accounts)).
+
+1. Nothing is broken yet. Do not switch anything off.
+2. Plan the change that loads accounts only when they are needed, now. It has to be live before 20,000.
+
 ### `errors`
 
 Requests fail because of a mistake in the program.

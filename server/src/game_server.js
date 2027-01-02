@@ -213,6 +213,8 @@ function createGameServer(options = {}) {
   // even if the socket still looks open (phones often drop without closing it).
   /** A match on its own gives its players this long to arrive before one counts as away. */
   const JOIN_MS = 8_000;
+  /** Who is online goes out at least this often when it changes, to so many people in one go. */
+  const PRESENCE_MAX_MS = 10_000, PRESENCE_PORTION = 200;
   /** Seconds in a row a room's timers may fail before it is closed. */
   const BROKEN_TICKS = 30;
   const SILENCE_MS = options.silenceMs ?? 40_000;
@@ -280,7 +282,8 @@ function createGameServer(options = {}) {
     if (now || cloudRecords.backupDue()) cloudRecords.backup(cloud);
   }
   const tournaments = new Map(store.load("tournaments", []).map((t) => [t.id, T.upgrade(t)]));
-  let presenceTimer = null;
+  let presenceTimer = null, presenceSending = false, presenceAgain = false;
+  let presenceNow = null, toldOnline = 0; // the last round: what it said, and to how many
 
   // --- helpers -----------------------------------------------------------
   function send(ws, obj) { if (ws && ws.readyState === OPEN) ws.send(JSON.stringify(obj)); }
@@ -446,15 +449,33 @@ function createGameServer(options = {}) {
       players: visible(session).slice(0, 100).map(({ player: p, relation }) => ({ player_id: p.id, display_name: p.name, signed_in: !!p.account_id, status: playerStatus(p), relation })),
     });
   }
+  /** Who is online is told to everyone: with many people less often, and so that rolls fit in between. */
   function schedulePresence() {
-    if (presenceTimer || onlyMatch) return;
-    presenceTimer = setTimeout(() => { presenceTimer = null; broadcastPresence(); }, options.presenceDelayMs ?? 500);
+    if (onlyMatch) return;
+    if (presenceSending) { presenceAgain = true; return; }
+    if (presenceTimer) return;
+    presenceTimer = setTimeout(() => {
+      presenceTimer = null;
+      presenceSending = true;
+      broadcastPresence(() => { presenceSending = false; if (presenceAgain) { presenceAgain = false; schedulePresence(); } });
+    }, options.presenceDelayMs ?? Math.min(PRESENCE_MAX_MS, Math.max(500, toldOnline * 2)));
     if (presenceTimer.unref) presenceTimer.unref();
   }
-  function broadcastPresence() {
-    const messageFor = presenceFor();
-    for (const p of players.values()) if (p.connected && !p.bot) sendTo(p, messageFor(p));
+  function broadcastPresence(done = () => {}) {
+    const messageFor = presenceFor(), people = [...players.values()].filter((p) => p.connected && !p.bot);
+    toldOnline = people.length;
+    presenceNow = messageFor;
+    const portion = (from) => {
+      for (const p of people.slice(from, from + PRESENCE_PORTION)) {
+        // One player's trouble must not end it for the others, or for good.
+        try { if (p.connected) sendTo(p, messageFor(p)); } catch (e) { monitor.error("presence", e); }
+      }
+      if (from + PRESENCE_PORTION < people.length) setTimeout(portion, 5, from + PRESENCE_PORTION); else done();
+    };
+    portion(0);
   }
+  /** Someone new does not wait for the next round. */
+  function greetPresence(session) { if (presenceNow && toldOnline > PRESENCE_PORTION) sendTo(session, presenceNow(session)); }
 
   // --- rooms -------------------------------------------------------------
   function memberView(room, m) {
@@ -1249,6 +1270,7 @@ function createGameServer(options = {}) {
       send(ws, { type: "RESYNC", room: snapshot(room) });
     }
     saver.sessionChanged(session);
+    greetPresence(session);
     if (session.account_id) {
       for (const t of tournaments.values()) if (T.isActiveFor(t, session.account_id)) send(ws, { type: "TOURNAMENT_UPDATE", tournament: tournamentDetail(t, session.account_id) });
     }
@@ -2200,7 +2222,7 @@ function createGameServer(options = {}) {
     saver.tick();
     backup();
     const { connected_players, active_matches } = busy();
-    monitor.tick({ players: connected_players, matches: active_matches });
+    monitor.tick({ players: connected_players, matches: active_matches, accounts: accounts.byId.size });
   }
 
   // --- admin ---------------------------------------------------------------

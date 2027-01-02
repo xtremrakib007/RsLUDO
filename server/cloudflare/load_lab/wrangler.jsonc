@@ -1,0 +1,30 @@
+{
+  // The TEST Worker for load tests (docs/CAPACITY.md). Not the live server: another name,
+  // another address and its own storage. Made-up players only.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "rsludo-load-lab",
+  "main": "worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "GAME_HUB", "class_name": "GameHub" },
+      { "name": "LIVE_MATCH", "class_name": "LiveMatch" },
+      { "name": "CROWD", "class_name": "Crowd" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameHub", "LiveMatch", "Crowd"] }],
+  "vars": {
+    "RSLUDO_ROLL_SECONDS": "10",
+    "RSLUDO_MOVE_SECONDS": "15",
+    "RSLUDO_BOT_SECONDS": "20",
+    "RSLUDO_AUTO_TOURNAMENTS": "0",
+    // The share of the matches that are played on their own.
+    "RSLUDO_MATCH_ROOMS": "0",
+    // The free plan's daily allowance is shared with the live game. 40 players for 2 minutes
+    // use a few hundred rows and requests. On Workers Paid these can go up to 20000 and 3600.
+    "LAB_MOST_PLAYERS": "40",
+    "LAB_MOST_SECONDS": "120"
+  }
+}

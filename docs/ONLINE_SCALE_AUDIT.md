@@ -2,7 +2,7 @@
 
 What the PRD "Complete Online Multiplayer Responsiveness, Reliability & Scalability" v2.0 asks for, what the code did when it was checked (31 December 2026), what has changed, and what is next.
 
-**No number of concurrent players has been proven yet.** The measurements below are of the code on one test machine. They show where it gets slow; they are not a capacity.
+**No number of concurrent players has been proven for the live service yet.** What was measured in phase 6, and what is missing: [CAPACITY.md](CAPACITY.md). The measurements below are of the code on one test machine. They show where it gets slow; they are not a capacity.
 
 ## Why the dice felt slow
 
@@ -113,7 +113,7 @@ Every roll or move also sends about 7 KB in total to the four players, most of i
 
 1. **Voice comes first.** An open microphone sends a piece every 80 ms, 12.5 a second. If each counts towards the soft limit, about 80 people talking at once reach it, long before the dice do.
 2. **Saving.** Matches are saved one by one since phase 2; accounts, sign-ins, cloud saves and history since phase 4, with a copy in one piece once a day. Cups, reports and the league are still whole documents; they are small.
-3. **Presence** is worked out for everyone at each update.
+3. **Presence** is worked out for everyone at each update. Since phase 6 less often and in portions when many are online: p95 at 5,000 players went from 168 to about 10 ms.
 4. **One queue.** A slow moment anywhere is felt in every match.
 
 ## Decision proposed for phases 3 and 4
@@ -132,4 +132,5 @@ Every roll and move now writes a row. At an assumed 300 steps a match, about **3
 ## Next steps
 
 1. Phase 4 is built: accounts and history are saved one by one, and [matches on their own](MATCH_ROOMS.md) wait for the admin's switch. Turn it on a little at a time once players have the new app.
-2. Phase 6: load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.
+2. Phase 6: tested on a computer up to 9,000 players ([results](CAPACITY.md)). The same stages on Cloudflare need Workers Paid. Only what those runs show may be called the capacity.
+3. Load accounts only when they are needed, before there are 20,000.

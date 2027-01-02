@@ -341,3 +341,17 @@ test("online list: 1,000 players with 5,000 matches is quick to send", async () 
   console.log("broadcast ms:", took);
   assert.ok(took < 1500, "took " + took + " ms");
 });
+
+test("with many people online, who is online is told in portions, and a newcomer at once", async () => {
+  const { client, game } = setup();
+  const crowd = [];
+  for (let i = 0; i < 450; i++) crowd.push(await client("P" + i));
+  const told = () => crowd.filter((c) => (c.ws.last("PRESENCE") || {}).online_count === 450).length;
+  game.broadcastPresence();
+  assert.equal(told(), 200, "the others wait, so that rolls fit in between");
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(told(), 450);
+  const late = await client("Late");
+  assert.ok(late.ws.last("PRESENCE").online_count >= 450);
+  assert.equal(late.ws.last("PRESENCE").players.length, 0);
+});

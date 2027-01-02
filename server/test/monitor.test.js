@@ -119,7 +119,15 @@ test("a week is kept, in hours, and stays small", () => {
 
 test("every warning has its chapter in the runbook", () => {
   const book = fs.readFileSync(path.join(__dirname, "..", "..", "docs", "RUNBOOK.md"), "utf8");
-  for (const id of [...Object.keys(RULES), "daily_limit", "server_down", "website_down"]) assert.ok(book.includes("### `" + id + "`"), id);
+  for (const id of [...Object.keys(RULES), "daily_limit", "many_accounts", "server_down", "website_down"]) assert.ok(book.includes("### `" + id + "`"), id);
+});
+
+test("many accounts warn before the memory is full", () => {
+  const w = setup();
+  quietly(() => { w.now += 2 * MIN; w.monitor.tick({ players: 1, matches: 0, accounts: 14_999 }); });
+  assert.deepEqual(w.ids(), []);
+  quietly(() => { w.now += 2 * MIN; w.monitor.tick({ players: 1, matches: 0, accounts: 15_000 }); });
+  assert.deepEqual(w.ids(), ["many_accounts"]);
 });
 
 // --- in the game server ---
