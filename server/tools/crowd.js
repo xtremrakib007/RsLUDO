@@ -16,6 +16,8 @@ const MIX = {
   cutEverySeconds: 900, // one player's connection breaks about this often
   voice: 0, // share of the people in matches whose microphone is open
 };
+/** Answers to chat or an emote that was sent just as the match ended. */
+const AFTER_THE_END = new Set(["ROOM_NOT_FOUND", "MATCH_NOT_ACTIVE"]);
 const PING_MS = 20_000, RETRY_MS = 3000, GIVE_UP_MS = 9000;
 const VOICE_PIECE = "A".repeat(872); // 80 ms of speech
 
@@ -71,7 +73,7 @@ function createCrowd({ connect, address, mix = {}, prefix = "Load" }) {
         count("received");
         count("received_kb", data.length / 1024);
         const msg = JSON.parse(data);
-        if (msg.type === "WELCOME") { clearTimeout(greeted); this.open = true; this.tries = 0; time("connect", performance.now() - asked); }
+        if (msg.type === "WELCOME") { clearTimeout(greeted); this.open = true; this.openAt = performance.now(); this.tries = 0; time("connect", performance.now() - asked); }
         this.person.heard(this, msg);
       });
       ws.addEventListener("close", () => { clearTimeout(greeted); if (ws === this.ws) this.lost(); });
@@ -103,14 +105,16 @@ function createCrowd({ connect, address, mix = {}, prefix = "Load" }) {
     get game() { return this.match || this.hub; }
     get playing() { return !!this.room && this.room.status === "PLAYING"; }
     search() {
-      if (stopped || this.left || this.room || this.searching || !this.hub.open) return;
+      if (stopped || this.left || this.room || this.searching) return;
+      if (this.leaving || !this.hub.open) { this.later(); return; }
       this.searching = true;
       this.searchedAt = performance.now();
       count("searches");
       this.hub.send({ type: "QUICK_MATCH", player_count: (this.i * 0.7548777) % 1 < m.fours ? 4 : 2 });
     }
     later() { if (this.plays) setTimeout(() => this.search(), between(m.between)); }
-    leave() { this.hub.send({ type: "LEAVE_ROOM" }); this.free(); }
+    /** Until the server confirms it, this player is still in the room. */
+    leave() { this.leaving = true; this.hub.send({ type: "LEAVE_ROOM" }); this.free(); }
     free() {
       if (this.room) this.before = this.room.room_id; // word of it may still be on its way
       this.room = null; this.searching = false; this.ownId = null; this.seen = -1;
@@ -137,18 +141,23 @@ function createCrowd({ connect, address, mix = {}, prefix = "Load" }) {
       if (line === this.hub && msg.type === "WELCOME") {
         if (this.token && msg.reconnect_token !== this.token) problem("came back as someone else");
         this.token = msg.reconnect_token; this.id = msg.player_id;
+        if (this.leaving) { if (msg.in_room) this.hub.send({ type: "LEAVE_ROOM" }); else this.leaving = false; }
+        // It had confirmed that they left, and forgot it: only when it was killed before it was saved.
+        else if (msg.in_room && !this.room && !this.searching && this.greeted) { count("back_where_they_left"); this.leave(); }
         if (!msg.in_room) { if (this.room || this.searching) { count("lost_their_room"); this.free(); } else if (!this.greeted) this.later(); }
         this.greeted = true;
       }
       if (line.downAt && (msg.type === "RESYNC" || (msg.type === "WELCOME" && !msg.in_room))) { time("back", performance.now() - line.downAt); line.downAt = 0; count("came_back"); }
-      if (msg.own) this.enter(msg.own);
+      if (msg.type === "LEFT_ROOM" && line === this.hub) this.leaving = false;
+      if (msg.own && !this.leaving) this.enter(msg.own);
       if (msg.type === "MATCH_STARTED") { time("start", performance.now() - this.searchedAt); count("seats_started"); this.searching = false; this.seen = msg.sequence || 0; this.talk(); }
       if ((line === this.game || !this.match) && !(msg.room && msg.room.room_id === this.before)) this.follow(line, msg);
       if (msg.type === "ROOM_CLOSED" && this.room) { count("room_closed_" + msg.reason); this.free(); }
-      if (msg.type === "MATCH_COMPLETED" && this.room) { count("seats_finished"); this.hub.send({ type: "LEAVE_ROOM" }); this.free(); }
+      if (msg.type === "MATCH_COMPLETED" && this.room) { count("seats_finished"); this.leave(); }
       if (msg.type === "ERROR") {
         if (msg.reason === "RATE_LIMITED") problem("refused: too many " + (msg.request || "messages"));
-        else if (this.asked && msg.action_id === this.asked.id) { count("taps_too_late"); this.answered(false); } else count("error_" + msg.reason);
+        else if (this.asked && msg.action_id === this.asked.id) { count("taps_too_late"); this.answered(false); }
+        else if (AFTER_THE_END.has(msg.reason)) count("error_" + msg.reason); else problem("refused: " + msg.reason);
         if (this.searching && !this.room) { this.searching = false; this.later(); }
       }
     }
@@ -188,7 +197,7 @@ function createCrowd({ connect, address, mix = {}, prefix = "Load" }) {
       const again = () => {
         this.retry = setTimeout(() => {
           if (!this.asked || this.asked.id !== msg.action_id) return;
-          if (performance.now() - this.asked.at > GIVE_UP_MS) { if (this.game.open) problem("no answer in 9 s"); this.asked = null; this.game.send({ type: "RESYNC_REQUEST" }); return; }
+          if (this.game.open && performance.now() - Math.max(this.asked.at, this.game.openAt) > GIVE_UP_MS) { problem("no answer in 9 s"); this.asked = null; this.game.send({ type: "RESYNC_REQUEST" }); return; }
           count("sent_again"); this.game.send(msg); again();
         }, RETRY_MS);
       };
