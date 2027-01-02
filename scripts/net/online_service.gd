@@ -886,6 +886,8 @@ func request_cup_messages(tournament_id: String, account_id: String = "") -> voi
 	_send(message)
 ## Admin: changes live settings for every player (see LiveSettings and LivePanel).
 func admin_change_live_settings(changes: Dictionary) -> void: _send({"type": "ADMIN_LIVE_SETTINGS", "changes": changes})
+## Admin: how the server is doing (see HealthPanel).
+func admin_server_health() -> void: _send({"type": "ADMIN_HEALTH"})
 func admin_list_tournaments() -> void: _send({"type": "ADMIN_TOURNAMENTS"})
 func admin_approve_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_APPROVE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})
 func admin_decline_request(tournament_id: String, account_id: String) -> void: _send({"type": "ADMIN_DECLINE_REQUEST", "tournament_id": tournament_id, "account_id": account_id})

@@ -123,7 +123,7 @@ function createMatchRoom({ store, deliver, clock = Date.now, sockets = [], ...op
   /** The finished match, until it is handed over. With how long its players waited for their rolls. */
   function result() {
     const finished = setup && !handover.done ? readAll(store, "history")[0] : null;
-    return finished ? { ...finished, roll_ms: (theRoom() || {}).roll_ms || [] } : null;
+    return finished ? { ...finished, roll_ms: (theRoom() || {}).roll_ms || [], errors: (theRoom() || {}).errors || 0 } : null;
   }
   function saveHandover(change) { handover = { ...handover, ...change }; store.save("handover", handover); }
   async function handOver() {

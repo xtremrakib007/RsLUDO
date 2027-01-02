@@ -10,6 +10,8 @@ export class SqlStore {
   constructor(sql, { later = false } = {}) {
     this.sql = sql;
     this.ready = false;
+    /** Rows written since the start: Cloudflare counts them per day. */
+    this.rows = 0;
     if (!later || sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'items'").toArray().length) this.prepare();
   }
 
@@ -40,6 +42,7 @@ export class SqlStore {
     this.sql.exec("DELETE FROM docs WHERE name = ?", name);
     for (let i = 0, part = 0; i < text.length || part === 0; i += CHUNK, part++) {
       this.sql.exec("INSERT INTO docs (name, part, data) VALUES (?, ?, ?)", name, part, text.slice(i, i + CHUNK));
+      this.rows += 2; // the old part and the new one
     }
   }
 
@@ -51,6 +54,7 @@ export class SqlStore {
   /** puts: [[id, text]], gone: [id]. */
   saveItems(kind, puts, gone) {
     this.prepare();
+    this.rows += puts.length + gone.length;
     for (const [id, text] of puts) this.sql.exec("INSERT INTO items (kind, id, data) VALUES (?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET data = excluded.data", kind, id, text);
     for (const id of gone) this.sql.exec("DELETE FROM items WHERE kind = ? AND id = ?", kind, id);
   }

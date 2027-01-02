@@ -360,6 +360,8 @@ function createFriends(hooks) {
           if (r === report || (days && r.status === "OPEN" && samePerson(r.target, report.target))) Object.assign(r, { status: "CLOSED", outcome: action });
         }
       }
+      // Who decided what, also after the answer was changed.
+      report.audit = [...(report.audit || []), { at: clock(), by: session.account_id, action }].slice(-20);
       saveReports();
       send(ws, reportList());
     },
@@ -373,6 +375,7 @@ function createFriends(hooks) {
     const theirs = (person) => person.account_id === accountId || playerIds.has(person.player_id);
     reports = reports.filter((r) => !theirs(r.target));
     for (const r of reports) if (theirs(r.reporter)) r.reporter = { player_id: "deleted-" + crypto.randomUUID(), account_id: null, display_name: ghostName };
+    for (const r of reports) for (const x of r.audit || []) if (x.by === accountId) x.by = "deleted";
     saveReports();
   }
 

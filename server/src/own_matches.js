@@ -91,6 +91,7 @@ function createOwnMatches({ matches, ...hooks }) {
       given_up = true;
       clearTimeout(timer);
       problem("played on the hub instead")(e);
+      hooks.failed();
       restUntil = clock() + REST_MS;
       if (rooms.get(room.id) !== room || room.own !== own) return;
       room.own = null;

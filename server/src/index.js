@@ -68,6 +68,7 @@ function boot() {
   });
   const game = createGameServer({
     store: new JsonStore(dataDir),
+    build: process.env.RSLUDO_BUILD || null,
     ...common,
     matches: host.matches,
     // Only for tests: every new match on its own, whatever the admin set.
@@ -101,7 +102,7 @@ function boot() {
     ws.on("message", (raw) => conn.message(raw.toString()));
     ws.on("close", () => conn.close());
   });
-  setInterval(() => game.tick(), 1000).unref();
+  setInterval(() => { try { game.tick(); } catch (e) { game.monitor.error("tick", e); } }, 1000).unref();
   setInterval(() => host.tick().catch((e) => process.stderr.write("match: " + e.message + "\n")), 250).unref();
   server.listen(port, "0.0.0.0", () => process.stdout.write("RsLUDO online listening on " + port + "\n"));
   // Save rooms and matches in progress before a restart or redeploy, so players carry on afterwards.

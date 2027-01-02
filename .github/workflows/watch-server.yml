@@ -1,0 +1,36 @@
+name: Watch the live server
+
+# Looks at the online server and rsludo.com about every 15 minutes, from outside. When
+# something is wrong it opens an issue with the label "server-alert", which GitHub sends to
+# the repository's owner as an email, and closes it when all is well again.
+# What to do about each alert: docs/RUNBOOK.md
+#
+# GitHub starts scheduled runs late when it is busy, and switches them off after 60 days
+# without a commit (it writes an email before; Actions > this workflow > Enable).
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: watch-server
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Look at the server and the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: server/tools
+      - name: Check, and tell the owner when something is wrong
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node server/tools/watch.js

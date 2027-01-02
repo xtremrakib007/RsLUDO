@@ -224,7 +224,7 @@ test("a report keeps only the reported player's words, and only the admin sees i
 });
 
 test("the admin can pause a player's chat, undo it, and reset a bad name", async () => {
-  const { signedIn, admin, advance } = setup();
+  const { signedIn, admin, advance, store } = setup();
   const [ann, bob, boss] = [await signedIn("Ann"), await signedIn("Bob"), await admin()];
   await together(ann, bob);
   await bob.send({ type: "VOICE_STATE", listening: true, mic: true });
@@ -255,6 +255,9 @@ test("the admin can pause a player's chat, undo it, and reset a bad name", async
   await act("reset_name");
   assert.match(bob.ws.last("PROFILE_UPDATED").display_name, /^Player \d{4}$/);
   assert.match(bob.ws.last("PROFILE_UPDATED").account.display_name, /^Player \d{4}$/);
+  const { audit } = store.data.reports.find((r) => r.id === id);
+  assert.ok(audit.length >= 2 && audit.every((x) => x.by === boss.ws.last("AUTH_OK").account.account_id && x.at && x.action), "who decided what is kept");
+  assert.equal(JSON.stringify(boss.ws.last("ADMIN_REPORTS")).includes('"audit"'), false);
 });
 
 test("reports are deleted after 90 days", async () => {

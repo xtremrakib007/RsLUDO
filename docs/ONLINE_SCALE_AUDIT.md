@@ -70,9 +70,29 @@ Tested by killing the server without warning: 4 times with the live server's own
 | FR-016, 017 | Presence expiry, safe rejoin | Already there (keep-alives, secret tokens stored as hashes) |
 | FR-018 | Rate limits | Done: per address, player, message type and room |
 | FR-019 | Cups do not hold up matches | Done for matches on their own; cup matches and the others share the hub's queue |
-| FR-020 | Metrics | Started: roll times, retries, late actions and rejoins in `/health`. No alerts or dashboard yet |
+| FR-020 | Metrics | Done for the server: counts per quarter of an hour, alerts, Admin > SERVER HEALTH, a check from outside, and the [runbook](RUNBOOK.md). Open: see phase 5 below |
 | FR-021 | Shutdown | Done, by saving each step before it is shown. Cloudflare gives no warning, so there is no draining |
 | FR-022 | Android and web alike | Same code; not yet checked on a real phone |
+
+## Phase 5: alerts and security
+
+| PRD section 12 | State |
+| --- | --- |
+| Overall health, regions, comparing versions | Admin > SERVER HEALTH, for a week. Regions are the continents Cloudflare sees |
+| Alerts: slow rolls, lost connections, queues, errors, saving, resources | `server/src/monitor.js`; sent by `watch-server.yml` through a GitHub issue. The limits are starting values, to be set again with real players |
+| Ids to follow one action | `action_id` and `match_id` in the log lines of mistakes. No names, messages, addresses or keys |
+| Roles, rollback, telling players, evidence, review | [Runbook](RUNBOOK.md). "Deploy online server" can put an earlier version back |
+| **Open** | The phone's own frame rate and the time from tap to first movement are not sent. Separate matches report their rolls without the continent. How long one action takes inside the server cannot be measured on Cloudflare: its clock stands still while the code works. A late clock is used in its place |
+
+| PRD section 10 (security) | State |
+| --- | --- |
+| Every command checked: who, which room, whose turn | Already there |
+| Dice from a secure random source on the server | Already there (`crypto.randomInt`) |
+| No action counts twice | Rolls, moves, entries, prizes, results: done |
+| Limits on size and number of messages | Done; refused ones are counted, a flood gives an alert |
+| Keys only on the server, and what to do when one gets out | GitHub and Cloudflare secrets; steps in the runbook |
+| Admin actions kept with who did them | Cups (`audit` of each cup), live settings (the last 100) and answers to reports |
+| Nothing private in the logs | Checked by a test for the lines of mistakes |
 
 ## What stops growth
 
@@ -112,4 +132,4 @@ Every roll and move now writes a row. At an assumed 300 steps a match, about **3
 ## Next steps
 
 1. Phase 4 is built: accounts and history are saved one by one, and [matches on their own](MATCH_ROOMS.md) wait for the admin's switch. Turn it on a little at a time once players have the new app.
-2. Phases 5 and 6: alerts and runbooks, then load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.
+2. Phase 6: load tests on the test Worker at 500, 1,000, 2,500 and 5,000 players. Only what those runs show may be called the capacity.
