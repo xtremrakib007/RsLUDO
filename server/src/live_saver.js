@@ -9,6 +9,12 @@
 /** Items looked at per second besides the ones known to have changed. */
 const SWEEP = 500;
 
+/**
+ * A "session" that only says: the server that ran last keeps the records of account_index.js
+ * up to date. Servers from before that do not know it and remove it as soon as they start.
+ */
+const READY = "~accounts-by-key-1";
+
 /** 53-bit hash of a text (cyrb53): remembers what was saved without keeping it twice. */
 function hash(text) {
   let a = 0xdeadbeef, b = 0x41c6ce57;
@@ -33,6 +39,7 @@ function createLiveSaver({ store, rooms, players, views }) {
   function load(kind) {
     const out = [];
     for (const [id, text] of store.loadItems(kind)) {
+      if (id === READY) continue;
       kinds[kind].saved.set(id, hash(text));
       try { out.push(JSON.parse(text)); } catch (_) { /* removed at the next full save */ }
     }
@@ -94,4 +101,4 @@ function createLiveSaver({ store, rooms, players, views }) {
   return { load, saveRoom, roomChanged, sessionChanged, tick, saveAll };
 }
 
-module.exports = { createLiveSaver, hash };
+module.exports = { createLiveSaver, hash, READY };

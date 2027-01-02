@@ -1,6 +1,6 @@
-// Durable Object storage for the game server: each collection (accounts,
-// sessions, history, tournaments, live state, cloud saves) is one JSON
-// document in SQLite, split into chunks to stay under the row size limit.
+// Durable Object storage for the game server. Small collections (cups, reports, the
+// league, settings) are one JSON document each, split into chunks to stay under the row
+// size limit; everything there are many of (accounts, sign-ins, rooms) is one row each.
 // Same synchronous load/save interface as JsonStore in ../src/store.js.
 
 const CHUNK = 512 * 1024;
@@ -51,6 +51,25 @@ export class SqlStore {
     return this.sql.exec("SELECT id, data FROM items WHERE kind = ?", kind).toArray().map((r) => [r.id, r.data]);
   }
 
+  /** One of them; null when there is none. */
+  loadItem(kind, id) {
+    if (!this.ready) return null;
+    const row = this.sql.exec("SELECT data FROM items WHERE kind = ? AND id = ?", kind, id).toArray()[0];
+    return row ? row.data : null;
+  }
+  /** The ids that begin with `start`, in order. */
+  itemIds(kind, start = "") {
+    if (!this.ready) return [];
+    return this.sql.exec("SELECT id FROM items WHERE kind = ? AND id >= ? AND id < ? ORDER BY id", kind, start, start + "\u{10ffff}").toArray().map((r) => r.id);
+  }
+  /** The next `limit` items after the id `after`, in the order of their ids. */
+  itemsAfter(kind, after, limit) {
+    if (!this.ready) return [];
+    return this.sql.exec("SELECT id, data FROM items WHERE kind = ? AND id > ? ORDER BY id LIMIT ?", kind, after, limit).toArray().map((r) => [r.id, r.data]);
+  }
+  countItems(kind) {
+    return this.ready ? this.sql.exec("SELECT COUNT(*) AS n FROM items WHERE kind = ?", kind).toArray()[0].n : 0;
+  }
   /** puts: [[id, text]], gone: [id]. */
   saveItems(kind, puts, gone) {
     this.prepare();

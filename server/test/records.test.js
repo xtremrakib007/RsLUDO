@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createGameServer } = require("../src/game_server");
 const { createRecords, readAll } = require("../src/records");
+const { READY } = require("../src/live_saver");
 const { MemoryStore, JsonStore } = require("../src/store");
 
 const DAY = 86_400_000;
@@ -41,16 +42,16 @@ const oldDocs = () => ({
 });
 const withDocs = (docs, store = new MemoryStore()) => { for (const [name, doc] of Object.entries(docs)) store.save(name, doc); return store; };
 
-test("the first start takes the old documents over and leaves them as the backup", () => {
+test("the first start takes the old documents over; only the history keeps one", () => {
   const docs = oldDocs(), store = withDocs(docs);
   const w = world(store);
-  for (const name of Object.keys(docs)) {
-    assert.deepEqual(readAll(store, name), docs[name], name);
-    assert.deepEqual(store.load(name), docs[name], name + " as it was");
-  }
-  assert.equal(w.game._internals.history().length, 2);
+  for (const name of Object.keys(docs)) assert.deepEqual(readAll(store, name), docs[name], name);
+  assert.deepEqual(store.load("history"), docs.history);
+  assert.equal(store.load("accounts", null), null);
+  assert.equal(store.load("cloud", null), null);
   w.start();
-  assert.deepEqual(w.game._internals.accounts.accounts, docs.accounts);
+  assert.equal(w.game._internals.history().length, 2);
+  assert.deepEqual(docs.accounts.map((a) => w.game._internals.accounts.get(a.id)), docs.accounts);
 });
 
 test("one player's change writes one record", async () => {
@@ -66,42 +67,35 @@ test("one player's change writes one record", async () => {
   assert.deepEqual(w.store.docs, [], "no whole document");
 });
 
-test("the backup is renewed once a day", async () => {
+test("the copy of the history is renewed once a day, and there is none of the accounts", async () => {
   const w = world(new CountingStore());
-  const ann = await w.join("Ann");
+  const ann = await w.join("Ann"), bob = await w.join("Bob");
   await ann.signUp();
   w.game.tick();
-  assert.equal(w.store.load("accounts").length, 1);
-  await ann.send({ type: "UPDATE_PROFILE", display_name: "Annie" });
+  assert.equal(w.store.load("history").length, 0);
+  for (const p of [ann, bob]) await p.send({ type: "QUICK_MATCH", player_count: 2 });
+  await bob.send({ type: "FORFEIT" });
   w.now += DAY - 1000;
   w.game.tick();
-  assert.equal(w.store.load("accounts")[0].display_name, "Ann");
+  assert.equal(w.store.load("history").length, 0);
   w.now += 2000;
   w.game.tick();
-  assert.equal(w.store.load("accounts")[0].display_name, "Annie");
+  assert.equal(w.store.load("history").length, 1);
+  for (const name of ["accounts", "sessions", "cloud"]) assert.ok(!w.store.docs.includes(name), name);
 });
 
-test("after going back to an older server and forward again nobody is missing", () => {
+test("an older server that knows only documents cannot make anybody disappear", () => {
   const store = withDocs(oldDocs());
   let w = world(store);
-  w.game.tick();
-  // Since the backup: a new account, known only as a record.
-  w.game._internals.accounts.accounts.push({ id: "a4", created_at: "2026-02-01", stats: {} });
-  w.game._internals.accounts.byId.set("a4", w.game._internals.accounts.accounts.at(-1));
-  w.game._internals.accounts.saveAccounts("a4");
   w.game._internals.accounts.get("a2").stats.coins_won = 99;
   w.game._internals.accounts.saveAccounts("a2");
-  // The older server starts from the document, changes one account, deletes one and adds one.
-  const doc = store.load("accounts");
-  doc[0].display_name = "Changed";
-  doc.splice(2, 1); // and deletes a3
-  doc.push({ id: "a5", created_at: "2026-02-02", stats: {} });
-  store.save("accounts", doc);
+  // It finds no accounts, and somebody signs up.
+  store.save("accounts", [{ id: "a5", email: "new@example.com", created_at: "2026-02-02", stats: {} }]);
+  store.saveItems("session", [], [READY]);
   w = world(store);
-  assert.deepEqual(w.game._internals.accounts.accounts.map((a) => a.id), ["a1", "a2", "a4", "a5"]);
-  assert.equal(w.game._internals.accounts.get("a1").display_name, "Changed");
-  assert.equal(w.game._internals.accounts.get("a2").stats.coins_won, 99, "newer than the document, and untouched by the older server");
-  assert.equal(readAll(store, "accounts").length, 4);
+  assert.deepEqual(readAll(store, "accounts").map((a) => a.id), ["a1", "a2", "a3", "a5"]);
+  assert.equal(w.game._internals.accounts.get("a2").stats.coins_won, 99);
+  assert.equal(w.game._internals.accounts.findByEmail("new@example.com").id, "a5");
 });
 
 test("a deleted account is gone from the records and the backup at once", async () => {
@@ -113,7 +107,6 @@ test("a deleted account is gone from the records and the backup at once", async 
   const id = ann.ws.last("AUTH_OK").account.account_id;
   w.now += 2 * DAY;
   w.game.tick();
-  assert.ok(JSON.stringify(w.store.data).includes(id));
   await ann.send({ type: "DELETE_ACCOUNT", password: "password123" });
   assert.ok(ann.ws.last("ACCOUNT_DELETED"));
   const kept = JSON.stringify(w.store.data) + JSON.stringify(Object.values(w.store.kinds).map((m) => [...m]));

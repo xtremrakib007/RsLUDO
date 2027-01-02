@@ -82,10 +82,10 @@ The main server has more to do than it can.
 
 ### `many_accounts`
 
-Every account is kept in the main server's memory, and Cloudflare gives it 128 MB. This warning comes at 15,000 accounts; about 20,000 to 25,000 may fill it ([how this was measured](CAPACITY.md#accounts)).
+There are 90,000 accounts. The server was measured with up to 100,000 ([results](CAPACITY.md#accounts)), not with more.
 
-1. Nothing is broken yet. Do not switch anything off.
-2. Plan the change that loads accounts only when they are needed, now. It has to be live before 20,000.
+1. Nothing is broken. Do not switch anything off.
+2. Measure again with two or three times as many, and split the weekly league by group if that has not been done.
 
 ### `errors`
 
@@ -173,7 +173,7 @@ Nobody is blamed: it is about the cause.
 
 ## Accounts and coins
 
-- Every account, save and result is a record of its own. Once a day the server also keeps a copy in one piece, in the same place.
+- Every account, save and result is a record of its own. Of the match history the server also keeps a copy in one piece, renewed once a day, in the same place.
 - Cloudflare can put the whole storage back to any moment of the last 30 days ([point in time recovery](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api)). That takes a small program written for it, and all coins won since then are gone. Only for lost data, never for a single player.
 - One player's coins are wrong: see their matches first. Small gifts to everyone are easier through extra coins.
 

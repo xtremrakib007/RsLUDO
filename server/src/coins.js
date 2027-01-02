@@ -111,4 +111,4 @@ function prizeForRow(row, rows, entry) {
   return row.place === 2 && secondPaid ? second : 0;
 }
 
-module.exports = { COIN_ENTRIES, parseEntries, entryPrizes, prizeForRow, MATCH_COINS, coinsForResult, compareRanked, buildLeaderboard, playedWith, coinsFromHistory };
+module.exports = { entry, COIN_ENTRIES, parseEntries, entryPrizes, prizeForRow, MATCH_COINS, coinsForResult, compareRanked, buildLeaderboard, playedWith, coinsFromHistory };

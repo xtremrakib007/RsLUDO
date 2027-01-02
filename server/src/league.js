@@ -41,7 +41,7 @@ function outcome(tier, place, size, points) {
   return { coins, tier };
 }
 
-function createLeague({ store, clock, accounts, addCoinMove, sendAccount }) {
+function createLeague({ store, clock, accounts, addCoinMove, sendAccounts }) {
   let state = store.load("league", null) || { week: weekOf(clock()), groups: [] };
   const save = () => store.save("league", state);
   const groupOf = (accountId) => state.groups.find((g) => Object.hasOwn(g.members, accountId));
@@ -54,9 +54,9 @@ function createLeague({ store, clock, accounts, addCoinMove, sendAccount }) {
     const touched = [];
     for (const group of done.groups) {
       const rows = ranked(group);
-      rows.forEach((row, i) => {
-        const account = accounts.get(row.account_id);
-        if (!account) return;
+      const places = new Map(rows.map((row, i) => [row.account_id, { row, i }]));
+      accounts.changeEach([...places.keys()], (account) => {
+        const { row, i } = places.get(account.id);
         const result = outcome(group.tier, i + 1, rows.length, row.points);
         account.league_tier = result.tier;
         // Shown once in the app, until LEAGUE_SEEN. The coins go with the app's other coin moves.
@@ -66,9 +66,8 @@ function createLeague({ store, clock, accounts, addCoinMove, sendAccount }) {
       });
     }
     state = { week, groups: [] };
-    if (touched.length) accounts.saveAccounts();
     save();
-    for (const accountId of touched) sendAccount(accountId);
+    sendAccounts(touched);
   }
 
   /** Points from a finished match. The first ones of the week put the player in a group. */

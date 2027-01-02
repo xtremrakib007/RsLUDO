@@ -55,7 +55,11 @@ Tested by killing the server without warning: 4 times with the live server's own
 
 **Rollback:** the version before keeps rooms in another place. Going back to it ends the matches being played and signs guests out of theirs; accounts, coins, friends and history are not affected. Going forward again is safe.
 
-**Rollback of phase 4:** a server from before it starts from the daily copy, so accounts, coins and history can be up to a day old while it runs. Going forward again takes over what the older server changed, added or deleted and keeps the newer records of everyone else. Only for someone who changed on both sides does the older server's version win, so that player can lose up to a day of changes. To stop only the separate matches, set them to OFF; no older server is needed.
+### Rollback
+
+Since accounts are read only when needed (January 2027), a server of pull requests 105 to 110 can take over at any time: it reads the same records and loses nothing. Going forward again, the first start notices that an older server ran and brings the index of accounts up to date; [with many accounts that takes long](CAPACITY.md#accounts).
+
+A server from before pull request 105 finds no accounts at all, and the "Deploy online server" workflow refuses it. Should one run anyway, going forward again brings everybody back, together with whoever signed up meanwhile. To stop only the separate matches, set them to OFF; no older server is needed.
 
 ## PRD requirements
 
@@ -112,7 +116,7 @@ Before → after phase 2. A roll now includes preparing its own save, which is w
 Every roll or move also sends about 7 KB in total to the four players, most of it the full room.
 
 1. **Voice comes first.** An open microphone sends a piece every 80 ms, 12.5 a second. If each counts towards the soft limit, about 80 people talking at once reach it, long before the dice do.
-2. **Saving.** Matches are saved one by one since phase 2; accounts, sign-ins, cloud saves and history since phase 4, with a copy in one piece once a day. Cups, reports and the league are still whole documents; they are small.
+2. **Saving.** Matches are saved one by one since phase 2; accounts, sign-ins, cloud saves and history since phase 4. Cups, reports and the league are still whole documents; they are small.
 3. **Presence** is worked out for everyone at each update. Since phase 6 less often and in portions when many are online: p95 at 5,000 players went from 168 to 10 to 15 ms.
 4. **One queue.** A slow moment anywhere is felt in every match.
 
@@ -133,4 +137,4 @@ Every roll and move now writes a row. At an assumed 300 steps a match, about **3
 
 1. Phase 4 is built: accounts and history are saved one by one, and [matches on their own](MATCH_ROOMS.md) wait for the admin's switch. Turn it on a little at a time once players have the new app.
 2. Phase 6: tested on a computer up to 9,000 players ([results](CAPACITY.md)). The same stages on Cloudflare need Workers Paid. Only what those runs show may be called the capacity.
-3. Load accounts only when they are needed, before there are 20,000.
+3. Done: accounts are [loaded only when they are needed](CAPACITY.md#accounts). Next for growth: split the weekly league by group.

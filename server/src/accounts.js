@@ -2,12 +2,23 @@
 // Email/password accounts and sign-in sessions.
 // Passwords are hashed with scrypt (random salt per account); session tokens are
 // random 256-bit values and only their SHA-256 hash is stored.
+//
+// There can be far more accounts than fit in memory, so each is read from the store when it
+// is needed and let go of a while after its last use (trim). Two rules follow from that:
+// - Whoever changes an account saves it (saveAccounts) before the next `await`.
+// - Nobody keeps an account object over an `await`: get() it again afterwards.
 const crypto = require("node:crypto");
-const { buildLeaderboard } = require("./coins");
-const { createRecords } = require("./records");
+const { hash } = require("./live_saver");
+const { retireDoc } = require("./records");
+const { factsOf, rankOf, byId, whoHas, eachItem, createRanks } = require("./account_index");
 
 const DAY_MS = 24 * 60 * 60_000;
 const SESSION_TTL_MS = 30 * DAY_MS;
+/** Accounts nobody used for one to two rounds are let go of; more than this many end a round at once. */
+const ROUND_MS = 60_000;
+const ROUND_MAX = 3_000;
+/** Sign-ins looked at each round, to remove those that ran out. */
+const SWEEP = 200;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 // PBKDF2 through WebCrypto, for platforms where scrypt is too slow (Cloudflare Workers).
 const PBKDF2_ITERATIONS = 100_000;
@@ -61,36 +72,160 @@ class AccountService {
     this.store = store;
     this.clock = clock;
     this.passwordMethod = options.passwordHash || "scrypt";
-    this.records = createRecords({ store, name: "accounts", clock, backups: options.backups });
-    this.signIns = createRecords({ store, name: "sessions", clock, backups: options.backups });
-    this.byId = new Map(this.records.load());
-    this.accounts = [...this.byId.values()].sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
-    this.sessions = Object.fromEntries(this.signIns.load());
+    // id -> { account, sum (of its saved text), facts, rank }. Used this round, and the round before.
+    this.recent = new Map();
+    this.before = new Map();
+    this.roundAt = clock();
+    this.count = null;
+    this.ranks = createRanks(store);
+    this.sweepFrom = crypto.randomBytes(2).toString("hex");
     // A fixed dummy hash so a login for an unknown email costs the same time.
     this.dummyHash = null;
   }
 
-  /** Writes these accounts, or without any named every one that changed. */
-  saveAccounts(...ids) {
-    if (!ids.length) { this.records.sync(this.byId); return; }
-    for (const id of new Set(ids)) if (this.byId.has(id)) this.records.put(id, this.byId.get(id));
-  }
-  saveSessions() { this.signIns.sync(this.sessionMap()); }
-  /** Ends these sign-ins, by the hash of their token. */
-  dropSessions(hashes) {
-    for (const hash of hashes) delete this.sessions[hash];
-    this.signIns.drop(hashes);
-  }
-  sessionsWhere(test) { return Object.entries(this.sessions).filter(([, s]) => test(s)).map(([hash]) => hash); }
-  sessionMap() { return new Map(Object.entries(this.sessions)); }
-  /** The whole lists in one piece: once a day, or `now` when something was deleted for good. */
-  backup(now = false) {
-    if (now || this.records.backupDue()) this.records.backup(this.byId);
-    if (now || this.signIns.backupDue()) this.signIns.backup(this.sessionMap());
+  /**
+   * Once, at the first start after a server that did not keep the "by" and "rank" records: goes
+   * through all accounts and sign-ins and writes what is missing. `repair(account)` may change one.
+   */
+  prepare(repair = () => {}) {
+    const { store } = this;
+    for (const name of ["accounts", "sessions"]) retireDoc(store, name);
+    const put = (kind, id, text) => { if (store.loadItem(kind, id) !== text) store.saveItems(kind, [[id, text]], []); };
+    const read = (kind, id, text) => { try { return JSON.parse(text); } catch (_) { console.error("unreadable record:", kind, id); return null; } };
+    for (const [id, text] of eachItem(store, "account")) {
+      const account = read("account", id, text);
+      if (!account) continue;
+      repair(account);
+      put("account", id, JSON.stringify(account));
+      for (const fact of factsOf(account)) put("by", byId(fact, id), "");
+      const rank = rankOf(account);
+      if (rank) put("rank", id, rank);
+    }
+    for (const [id, text] of eachItem(store, "sign_in")) {
+      const session = read("sign_in", id, text);
+      if (session) put("by", byId("signed_in:" + session.account_id, id), "");
+    }
+    // What an older server deleted or changed.
+    for (const [id] of eachItem(store, "rank")) {
+      const text = store.loadItem("account", id), account = text && read("account", id, text);
+      if (!account || !rankOf(account)) store.saveItems("rank", [], [id]);
+    }
+    for (const [id] of eachItem(store, "by")) {
+      const who = id.slice(33), text = store.loadItem("account", who), signIn = text ? null : store.loadItem("sign_in", who);
+      const value = text || signIn ? read("record", who, text || signIn) : null;
+      const facts = !value ? [] : text ? factsOf(value) : ["signed_in:" + value.account_id];
+      if (![...facts].some((fact) => byId(fact, who) === id)) store.saveItems("by", [], [id]);
+    }
   }
 
-  get(id) { return this.byId.get(id) || null; }
-  findByEmail(email) { return email ? this.accounts.find((a) => a.email === email) || null : null; }
+  /** The account, read from the store when it is not in memory. */
+  get(id) {
+    if (typeof id !== "string" || !id || id.length > 64) return null;
+    let entry = this.recent.get(id);
+    if (entry) return entry.account;
+    entry = this.before.get(id);
+    if (entry) this.before.delete(id);
+    else {
+      const text = this.store.loadItem("account", id);
+      if (text === null) return null;
+      let account;
+      try { account = JSON.parse(text); } catch (_) { console.error("unreadable record: account", id); return null; }
+      entry = { account, sum: hash(text), facts: factsOf(account), rank: rankOf(account) };
+    }
+    this.recent.set(id, entry);
+    return entry.account;
+  }
+  has(id) { return typeof id === "string" && (this.recent.has(id) || this.before.has(id) || !!this.get(id)); }
+  inMemory() { return this.recent.size + this.before.size; }
+  total() { return (this.count ??= this.store.countItems("account")); }
+
+  /** Writes these accounts if they changed; without any named, everyone in memory. */
+  saveAccounts(...ids) {
+    for (const id of new Set(ids.length ? ids : [...this.before.keys(), ...this.recent.keys()])) this.write(id);
+  }
+  write(id) {
+    const entry = this.recent.get(id) || this.before.get(id);
+    if (!entry) return;
+    const text = JSON.stringify(entry.account), sum = hash(text);
+    if (sum === entry.sum) return;
+    const facts = factsOf(entry.account), rank = rankOf(entry.account);
+    const now = [...facts].filter((f) => !entry.facts.has(f)), gone = [...entry.facts].filter((f) => !facts.has(f));
+    // New ways to find it first: one that leads nowhere does no harm, a missing one would.
+    if (now.length) this.store.saveItems("by", now.map((f) => [byId(f, id), ""]), []);
+    this.store.saveItems("account", [[id, text]], []);
+    if (gone.length) this.store.saveItems("by", [], gone.map((f) => byId(f, id)));
+    if (rank !== entry.rank) {
+      this.store.saveItems("rank", rank ? [[id, rank]] : [], rank ? [] : [id]);
+      this.ranks.set(id, rank);
+    }
+    Object.assign(entry, { sum, facts, rank });
+  }
+  add(account) {
+    this.recent.set(account.id, { account, sum: null, facts: new Set(), rank: null });
+    if (this.count !== null) this.count++;
+    this.saveAccounts(account.id);
+    return account;
+  }
+  /**
+   * Changes many accounts one after the other: `change(account)`. Those that were not in
+   * memory before are let go of at once, so a whole league fits.
+   */
+  changeEach(ids, change) {
+    for (const id of ids) {
+      const here = this.recent.has(id) || this.before.has(id), account = this.get(id);
+      if (!account) continue;
+      change(account);
+      this.write(id);
+      if (!here) this.recent.delete(id);
+    }
+  }
+  /**
+   * Once a second, between requests. Lets go of accounts not used lately, after writing what was
+   * not saved yet (nothing should be), and removes sign-ins that ran out.
+   */
+  trim() {
+    const now = this.clock();
+    if (now - this.roundAt < ROUND_MS && this.recent.size < ROUND_MAX) return;
+    for (const id of this.before.keys()) this.write(id);
+    this.before = this.recent;
+    this.recent = new Map();
+    if (now - this.roundAt < ROUND_MS) return;
+    this.roundAt = now;
+    this.sweep();
+  }
+
+  // --- sign-ins ------------------------------------------------------------------
+  signIn(tokenHash) {
+    try { return JSON.parse(this.store.loadItem("sign_in", tokenHash)); } catch (_) { return null; }
+  }
+  /** Ends these sign-ins, by the hash of their token. */
+  dropSessions(accountId, hashes) {
+    if (!hashes.length) return;
+    this.store.saveItems("sign_in", [], hashes);
+    this.store.saveItems("by", [], hashes.map((h) => byId("signed_in:" + accountId, h)));
+  }
+  dropAllSessions(accountId) { this.dropSessions(accountId, whoHas(this.store, "signed_in:" + accountId)); }
+  /** Goes round all sign-ins, a few at a time. What is stored can be a day behind. */
+  sweep() {
+    const page = this.store.itemsAfter("sign_in", this.sweepFrom, SWEEP), now = this.clock();
+    this.sweepFrom = page.length < SWEEP ? "" : page[page.length - 1][0];
+    for (const [id] of page) {
+      const session = this.signIn(id);
+      if (session && now - session.last_used_at > SESSION_TTL_MS + DAY_MS) this.dropSessions(session.account_id, [id]);
+    }
+  }
+
+  // --- finding one -----------------------------------------------------------------
+  /** The accounts a fact is true for (see factsOf), the oldest first. */
+  find(fact) {
+    return whoHas(this.store, fact).map((id) => this.get(id)).filter((a) => a && factsOf(a).has(fact))
+      .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+  }
+  findByEmail(email) { return email ? this.find("email:" + email)[0] || null : null; }
+  findByFirebase(uid) { return this.find("firebase:" + uid)[0] || null; }
+  /** Everybody who has this player as a friend, asked them, was asked by them or blocked them. */
+  whoKnows(accountId) { return this.find("knows:" + accountId); }
+  withPhone(token) { return this.find("phone:" + token); }
   async register(emailInput, password, displayName) {
     const email = normalizeEmail(emailInput);
     validateEmail(email);
@@ -99,15 +234,11 @@ class AccountService {
     const passwordHash = await hashPassword(password, this.passwordMethod);
     // Re-check after the async hash in case of a concurrent registration.
     if (this.findByEmail(email)) throw Error("EMAIL_IN_USE");
-    const account = {
+    return this.add({
       id: crypto.randomUUID(), email, password_hash: passwordHash, display_name: displayName,
       created_at: new Date(this.clock()).toISOString(),
       stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0, coins_won: 0 },
-    };
-    this.accounts.push(account);
-    this.byId.set(account.id, account);
-    this.saveAccounts(account.id);
-    return account;
+    });
   }
 
   async login(emailInput, password) {
@@ -116,7 +247,9 @@ class AccountService {
     if (!this.dummyHash) this.dummyHash = await hashPassword(crypto.randomBytes(12).toString("hex"), this.passwordMethod);
     const ok = await verifyPassword(String(password || ""), account && account.password_hash ? account.password_hash : this.dummyHash);
     if (!account || !account.password_hash || !ok) throw Error("INVALID_CREDENTIALS");
-    return account;
+    const still = this.get(account.id); // it may have been deleted or changed meanwhile
+    if (!still || still.password_hash !== account.password_hash) throw Error("INVALID_CREDENTIALS");
+    return still;
   }
 
   /**
@@ -131,8 +264,6 @@ class AccountService {
     if (existing) return { account: await this.login(email, password), created: false };
     return { account: await this.register(email, password, displayName), created: true };
   }
-
-  findByFirebase(uid) { return this.accounts.find((a) => a.firebase_uid === uid) || null; }
 
   /**
    * Resolves verified Firebase claims to an account.
@@ -167,14 +298,11 @@ class AccountService {
     if (verifiedEmail && this.findByEmail(verifiedEmail)) throw Error("SOCIAL_EMAIL_EXISTS");
     const fallback = verifiedEmail ? verifiedEmail.split("@")[0] : "Player";
     const name = String(claims.name || fallback).replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 18) || "Player";
-    const account = {
+    const account = this.add({
       id: crypto.randomUUID(), email: verifiedEmail, password_hash: null, firebase_uid: uid, social_providers: [provider],
       display_name: name, created_at: new Date(this.clock()).toISOString(),
       stats: { games_played: 0, wins: 0, tournaments_played: 0, tournament_wins: 0, coins_won: 0 },
-    };
-    this.accounts.push(account);
-    this.byId.set(account.id, account);
-    this.saveAccounts(account.id);
+    });
     return { account, created: true, linked: false };
   }
 
@@ -189,14 +317,17 @@ class AccountService {
   }
 
   async changePassword(accountId, oldPassword, newPassword) {
-    const account = this.get(accountId);
-    if (!account) throw Error("ACCOUNT_NOT_FOUND");
+    const old = (this.get(accountId) || {}).password_hash;
+    if (!this.get(accountId)) throw Error("ACCOUNT_NOT_FOUND");
     validatePassword(newPassword);
     // Accounts created with Google have no password yet; they may set one while signed in.
-    if (account.password_hash && !(await verifyPassword(String(oldPassword || ""), account.password_hash))) throw Error("INVALID_CREDENTIALS");
-    account.password_hash = await hashPassword(newPassword, this.passwordMethod);
+    if (old && !(await verifyPassword(String(oldPassword || ""), old))) throw Error("INVALID_CREDENTIALS");
+    const passwordHash = await hashPassword(newPassword, this.passwordMethod);
+    const account = this.get(accountId);
+    if (!account) throw Error("ACCOUNT_NOT_FOUND");
+    account.password_hash = passwordHash;
     // Sign out every other device.
-    this.dropSessions(this.sessionsWhere((s) => s.account_id === accountId));
+    this.dropAllSessions(accountId);
     this.saveAccounts(accountId);
   }
 
@@ -208,47 +339,46 @@ class AccountService {
 
   /** Removes the account and signs it out everywhere. The game server removes what it keeps elsewhere. */
   remove(accountId) {
-    this.accounts = this.accounts.filter((a) => a.id !== accountId);
-    this.byId.delete(accountId);
-    this.dropSessions(this.sessionsWhere((s) => s.account_id === accountId));
-    this.saveAccounts();
+    const account = this.get(accountId);
+    if (!account) return;
+    const entry = this.recent.get(accountId);
+    this.recent.delete(accountId);
+    this.dropAllSessions(accountId);
+    // First off the leaderboards, which count on everyone there having an account.
+    this.store.saveItems("rank", [], [accountId]);
+    this.store.saveItems("account", [], [accountId]);
+    this.store.saveItems("by", [], [...new Set([...entry.facts, ...factsOf(account)])].map((f) => byId(f, accountId)));
+    this.ranks.set(accountId, null);
+    if (this.count !== null) this.count--;
   }
 
   createSession(accountId) {
-    const token = crypto.randomBytes(32).toString("hex");
-    const now = this.clock();
-    const hash = sha256(token);
-    this.sessions[hash] = { account_id: accountId, created_at: now, last_used_at: now };
-    this.signIns.put(hash, this.sessions[hash]);
-    this.pruneSessions();
+    const token = crypto.randomBytes(32).toString("hex"), now = this.clock(), tokenHash = sha256(token);
+    this.store.saveItems("by", [[byId("signed_in:" + accountId, tokenHash), ""]], []);
+    this.store.saveItems("sign_in", [[tokenHash, JSON.stringify({ account_id: accountId, created_at: now, last_used_at: now })]], []);
     return token;
   }
 
   resolveSession(token) {
     if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) return null;
-    const session = this.sessions[sha256(token)];
+    const tokenHash = sha256(token), session = this.signIn(tokenHash);
     if (!session) return null;
     const now = this.clock();
     if (now - session.last_used_at > SESSION_TTL_MS) {
-      this.dropSessions([sha256(token)]);
+      this.dropSessions(session.account_id, [tokenHash]);
       return null;
     }
     // Kept about once a day, so someone who plays every week stays signed in.
-    const keep = now - (session.kept_at || session.created_at || 0) > DAY_MS;
-    session.last_used_at = now;
-    if (keep) { session.kept_at = now; this.signIns.put(sha256(token), session); }
+    if (now - (session.kept_at || session.created_at || 0) > DAY_MS) {
+      this.store.saveItems("sign_in", [[tokenHash, JSON.stringify({ ...session, last_used_at: now, kept_at: now })]], []);
+    }
     return this.get(session.account_id);
   }
 
   revokeSession(token) {
     if (typeof token !== "string") return;
-    const hash = sha256(token);
-    if (this.sessions[hash]) this.dropSessions([hash]);
-  }
-
-  pruneSessions() {
-    const now = this.clock();
-    this.dropSessions(this.sessionsWhere((s) => now - s.last_used_at > SESSION_TTL_MS));
+    const tokenHash = sha256(token), session = this.signIn(tokenHash);
+    if (session) this.dropSessions(session.account_id, [tokenHash]);
   }
 
   setDisplayName(accountId, name) {
@@ -262,11 +392,6 @@ class AccountService {
     const account = this.get(accountId);
     if (!account) return;
     for (const [key, value] of Object.entries(delta)) account.stats[key] = (account.stats[key] || 0) + value;
-  }
-
-  /** Top players by coins won online (see coins.js). */
-  leaderboard(limit = 20) {
-    return buildLeaderboard(this.accounts, null, limit).entries;
   }
 
   /** Only what the signed-in player may see about themselves. */

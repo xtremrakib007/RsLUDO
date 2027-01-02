@@ -172,7 +172,7 @@ function createFriends(hooks) {
     drop(other, "friend_requests", me.id);
     if (!listOf(me, "friends").includes(other.id)) me.friends = [...listOf(me, "friends"), other.id];
     if (!listOf(other, "friends").includes(me.id)) other.friends = [...listOf(other, "friends"), me.id];
-    accounts.saveAccounts();
+    accounts.saveAccounts(me.id, other.id);
     send(ws, { type: "FRIEND_ADDED", display_name: other.display_name });
     const theirs = sessionForAccount(other.id);
     if (theirs) sendTo(theirs, { type: "FRIEND_ADDED", display_name: me.display_name });
@@ -234,7 +234,7 @@ function createFriends(hooks) {
       const hidden = listOf(other, "blocked").includes(me.id) || (theirs && hasBlocked(theirs, session));
       if (!hidden && !listOf(other, "friend_requests").includes(me.id)) {
         other.friend_requests = [...listOf(other, "friend_requests"), me.id].slice(-MAX_REQUESTS);
-        accounts.saveAccounts();
+        accounts.saveAccounts(other.id);
         if (theirs) sendTo(theirs, { type: "FRIEND_REQUESTED", display_name: me.display_name });
         push(other);
       }
@@ -249,7 +249,7 @@ function createFriends(hooks) {
     /** Declines quietly: the other player is not told. */
     FRIEND_DECLINE(ws, session, msg) {
       const me = requireAccount(session);
-      if (drop(me, "friend_requests", String(msg.account_id || ""))) accounts.saveAccounts();
+      if (drop(me, "friend_requests", String(msg.account_id || ""))) accounts.saveAccounts(me.id);
       send(ws, view(session));
     },
     FRIEND_REMOVE(ws, session, msg) {
@@ -257,7 +257,7 @@ function createFriends(hooks) {
       const other = accounts.get(String(msg.account_id || ""));
       const mine = other && drop(me, "friends", other.id);
       const theirs = other && drop(other, "friends", me.id);
-      if (mine || theirs) { accounts.saveAccounts(); push(other); hooks.schedulePresence(); }
+      if (mine || theirs) { accounts.saveAccounts(me.id, other.id); push(other); hooks.schedulePresence(); }
       send(ws, view(session));
     },
     /** No chat, voice, invites, friend requests or random matches between the two players. */
@@ -270,7 +270,7 @@ function createFriends(hooks) {
         drop(who.account, "friend_requests", me.id);
         drop(me, "friends", who.account.id);
         const wasFriend = drop(who.account, "friends", me.id);
-        accounts.saveAccounts();
+        accounts.saveAccounts(me.id, who.account.id);
         if (wasFriend) push(who.account);
       } else if (!hasBlocked(session, who.session)) {
         session.blocked_players = [...(session.blocked_players || []), { player_id: who.session.id, display_name: who.name }].slice(-MAX_BLOCKED);
@@ -286,7 +286,7 @@ function createFriends(hooks) {
       const playerId = String(msg.player_id || "");
       const p = players.get(playerId);
       const accountId = String(msg.account_id || (p && p.account_id) || "");
-      if (me && drop(me, "blocked", accountId)) accounts.saveAccounts();
+      if (me && drop(me, "blocked", accountId)) accounts.saveAccounts(me.id);
       session.blocked_players = (session.blocked_players || []).filter((x) => x.player_id !== playerId);
       hooks.persistLive();
       hooks.tellMatches();
@@ -351,7 +351,7 @@ function createFriends(hooks) {
           hooks.schedulePresence();
         }
       }
-      if (account) accounts.saveAccounts();
+      if (account) accounts.saveAccounts(account.id);
       if (theirs) hooks.persistLive();
       hooks.tellMatches();
       if (action !== "unmute") {
@@ -370,7 +370,10 @@ function createFriends(hooks) {
   /** Forgets a deleted account everywhere. `playerIds` are its sessions' ids. */
   function removeAccount(accountId, playerIds, ghostName) {
     recentFor = null;
-    for (const a of accounts.accounts) for (const key of ["friends", "friend_requests", "blocked"]) drop(a, key, accountId);
+    for (const a of accounts.whoKnows(accountId)) {
+      for (const key of ["friends", "friend_requests", "blocked"]) drop(a, key, accountId);
+      accounts.saveAccounts(a.id);
+    }
     for (const p of players.values()) for (const x of p.blocked_players || []) if (playerIds.has(x.player_id)) x.display_name = ghostName;
     const theirs = (person) => person.account_id === accountId || playerIds.has(person.player_id);
     reports = reports.filter((r) => !theirs(r.target));

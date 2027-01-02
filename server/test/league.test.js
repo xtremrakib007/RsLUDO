@@ -43,9 +43,9 @@ function setup(store = new MemoryStore(), time = { now: START }) {
 function alone(count, tier = 0) {
   const time = { now: START };
   const list = Array.from({ length: count }, (_, i) => ({ id: "p" + String(i).padStart(2, "0"), display_name: "P" + i, league_tier: tier }));
-  const accounts = { get: (id) => list.find((a) => a.id === id) || null, saveAccounts() {} };
+  const accounts = { get: (id) => list.find((a) => a.id === id) || null, saveAccounts() {}, changeEach(ids, change) { ids.map(this.get).filter(Boolean).forEach(change); } };
   const moves = [];
-  const league = createLeague({ store: new MemoryStore(), clock: () => time.now, accounts, addCoinMove: (id, move) => { if (move.coins) moves.push([id, move.coins]); }, sendAccount() {} });
+  const league = createLeague({ store: new MemoryStore(), clock: () => time.now, accounts, addCoinMove: (id, move) => { if (move.coins) moves.push([id, move.coins]); }, sendAccounts() {} });
   return { time, list, moves, league };
 }
 

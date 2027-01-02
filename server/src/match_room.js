@@ -33,6 +33,8 @@ function matchStore(store, live) {
     },
     save() {},
     loadItems: (kind) => store.loadItems(kind),
+    // Nobody has an account here.
+    loadItem: () => null, itemIds: () => [], itemsAfter: () => [], countItems: () => 0,
     saveItems: (kind, puts, gone) => store.saveItems(kind, puts, gone),
   };
 }

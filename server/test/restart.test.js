@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { readAll } = require("../src/records");
+const { READY } = require("../src/live_saver");
 const { createGameServer } = require("../src/game_server");
 const { MemoryStore, JsonStore } = require("../src/store");
 
@@ -139,7 +140,7 @@ test("rooms and players that are gone are removed from the store", async () => {
   assert.equal(store.loadItems("room").length, 0);
   now += 25 * 3_600_000;
   s.game.tick(); s.game.tick();
-  assert.equal(store.loadItems("session").length, 0);
+  assert.deepEqual(store.itemIds("session"), [READY]);
 });
 
 test("after a restart many phones behind one address get in; one room cannot flood the server", async () => {

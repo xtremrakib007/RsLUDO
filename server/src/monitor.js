@@ -19,8 +19,8 @@ const REGIONS = new Set(["AF", "AN", "AS", "EU", "NA", "OC", "SA"]);
 /** A day on Cloudflare's free plan, shared by everything in the account. Past one of them the game stops until 00:00 UTC. */
 const FREE_PLAN = { requests: 100_000, rows: 100_000, gb_s: 13_000 };
 const MEMORY_GB = 0.128;
-/** All accounts are in memory, about 5 MB for 1,000, and there is room for 128 MB (docs/CAPACITY.md). */
-const MANY_ACCOUNTS = 15_000;
+/** Measured up to 100,000 (docs/CAPACITY.md#accounts): time to measure again before there are more. */
+const MANY_ACCOUNTS = 90_000;
 
 /**
  * Starting values: with real players they should be set again from what is normal.
@@ -164,7 +164,7 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
     const w = recent(), found = {};
     for (const [id, rule] of Object.entries(RULES)) { const text = rule(w); if (text) found[id] = text; }
     const people = accounts();
-    if (people >= MANY_ACCOUNTS) found.many_accounts = people + " accounts: the server's memory is filling up. When it is full, the online game stops.";
+    if (people >= MANY_ACCOUNTS) found.many_accounts = people + " accounts: soon more than the server was ever measured with.";
     const used = today();
     if (used.limits) {
       for (const [what, limit] of Object.entries(used.limits)) {
@@ -211,7 +211,9 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
   /** The store, counting every save that fails. The failure still reaches whoever saved. */
   function watched() {
     const counted = (name) => (...args) => { try { return store[name](...args); } catch (e) { count("save_failed"); throw e; } };
-    return { load: (...args) => store.load(...args), loadItems: (...args) => store.loadItems(...args), save: counted("save"), saveItems: counted("saveItems") };
+    const plain = (name) => (...args) => store[name](...args);
+    const reads = Object.fromEntries(["load", "loadItems", "loadItem", "itemIds", "itemsAfter", "countItems"].map((name) => [name, plain(name)]));
+    return { ...reads, save: counted("save"), saveItems: counted("saveItems") };
   }
 
   return { count, roll, ownRoll, waited, error, tick, save, warnings, report, watched };

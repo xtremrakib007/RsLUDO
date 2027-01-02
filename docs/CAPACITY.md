@@ -9,7 +9,7 @@ PRD phase 6, measured on 2 January 2027. Related: [scale audit](ONLINE_SCALE_AUD
 | Does the program lose, double or mix up rolls in a crowd? | No, in every run up to 9,000 players |
 | How many until rolls get slow, on the test computer? | Between 7,000 and 9,000 on one server object |
 | How many on Cloudflare? | **Not proven.** Cloudflare's guideline of about 1,000 messages a second for one object would be reached at about 4,000 players, and much sooner with many open microphones |
-| How many accounts? | About 20,000 to 25,000 before the memory is full ([why](#accounts)). The PRD asks for 100,000 |
+| How many accounts? | 100,000 fit in memory on a test computer ([how](#accounts)), as the PRD asks. Not measured on Cloudflare |
 | How many on the free plan? | It is for testing only ([why](#the-free-plan)) |
 
 ## How it was measured
@@ -67,22 +67,30 @@ On this computer all objects share one processor core, so separate matches canno
 | Before | 3 ms | 168 ms | 185 ms | 9,814 | 70% |
 | After | 1 ms | 10 to 15 ms | 20 to 29 ms | 3,400 | 50% |
 
-**A new warning**, [`many_accounts`](RUNBOOK.md#many_accounts), at 15,000 accounts.
+**Accounts are read only when needed** ([below](#accounts)). The warning [`many_accounts`](RUNBOOK.md#many_accounts) comes at 90,000.
 
 ## What limits growth
 
 ### Accounts
 
-The main server keeps all accounts in memory (`node --expose-gc server/tools/memory.js`):
+Cloudflare gives an object [128 MB](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/). Until January 2027 the main server kept every account, sign-in and cloud save in it, and would have been full at 20,000 to 25,000 accounts. Now it reads an account when it is needed and lets go of it one to two minutes after its last use. Small records next to the accounts find them by email, Google sign-in, phone or friend, and hold the numbers of the leaderboards.
 
-| Accounts | Memory | Start |
-| --- | --- | --- |
-| 1,000 | 5 MB | 0.03 s |
-| 10,000 | 46 MB | 0.2 s |
-| 25,000 | 114 MB | 0.7 s |
-| 100,000 | 456 MB | 3.5 s |
+Measured on a computer with the live server's store on SQLite (`node --expose-gc server/tools/memory.js 1000 10000 25000 100000`):
 
-Cloudflare gives an object [128 MB](https://developers.cloudflare.com/durable-objects/observability/metrics-and-analytics/), and the players who are online need part of it. For 100,000 accounts the server has to load an account only when it is needed. That changes how players' coins and history are kept, so it needs its own plan, tests and a way back.
+| Accounts | Memory before | Now, 3,000 in use and leaderboard open | Start before | Start now | Leaderboard: first time, then |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 5 MB | 3 MB (1,000 in use) | 0.03 s | 0.001 s | 4 ms, 0.1 ms |
+| 10,000 | 46 MB | 9 MB | 0.2 s | 0.01 s | 20 ms, 1.4 ms |
+| 25,000 | 114 MB | 12 MB | 0.7 s | 0.03 s | 31 ms, 2 ms |
+| 100,000 | 456 MB | 23 MB | 3.5 s | 0.1 s | 144 ms, 5 ms |
+
+Finding someone by email took under 1 ms, deleting an account under 10 ms. This is the accounts alone: rooms, connections and the last 5,000 matches come on top, and it was not measured on Cloudflare.
+
+**What is left at this size:**
+
+- The first start after an [older server ran](ONLINE_SCALE_AUDIT.md#rollback) goes through everybody: 0.2 s at 1,000 accounts, 3 s at 10,000, 10 s at 25,000, 47 s at 100,000. Cloudflare may stop a start that long, so with more than about 20,000 accounts going back to a version before this one is no longer safe.
+- This week's league is one document, written again after every match. With tens of thousands playing each week it has to be split by group.
+- Each match writes one more row for each signed-in player (their place on the leaderboard).
 
 ### One object for everything
 
@@ -116,7 +124,7 @@ Nearly all of that time is the distance between players and server. This shows t
 ## Next
 
 1. **Workers Paid**, then the same stages on Cloudflare: 500, 1,000, 2,500, 5,000, with cuts, and an hour at one level. Raise the two limits in `load_lab/wrangler.jsonc` for it. Only what those runs show may be called the capacity.
-2. **Load accounts when needed**, before there are 20,000.
+2. **Split the weekly league by group**, before tens of thousands play each week.
 3. **Separate matches** a little at a time once players have the new app; then 10,000 and 20,000.
 4. Cups under load, and real phones on real networks in the regions where players live. Both are not measured.
 

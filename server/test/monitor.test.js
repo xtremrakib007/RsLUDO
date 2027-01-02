@@ -122,11 +122,11 @@ test("every warning has its chapter in the runbook", () => {
   for (const id of [...Object.keys(RULES), "daily_limit", "many_accounts", "server_down", "website_down"]) assert.ok(book.includes("### `" + id + "`"), id);
 });
 
-test("many accounts warn before the memory is full, also when nobody has played since a restart", () => {
+test("many accounts warn before there are more than were measured, also when nobody has played since a restart", () => {
   let accounts = 14_999;
   const w = setup({ accounts: () => accounts });
   assert.deepEqual(w.ids(), []);
-  accounts = 15_000;
+  accounts = 90_000;
   w.start();
   assert.deepEqual(w.ids(), ["many_accounts"]);
 });

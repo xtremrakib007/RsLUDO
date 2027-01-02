@@ -12,8 +12,8 @@ const { createMatchChat, cleanText } = require("./chat");
 const { createFriends } = require("./friends");
 const snakes = require("./snakes");
 const coins = require("./coins");
-const { createLiveSaver } = require("./live_saver");
-const { createRecords, resultKey } = require("./records");
+const { createLiveSaver, READY } = require("./live_saver");
+const { createRecords, retireDoc, resultKey } = require("./records");
 const { createOwnMatches } = require("./own_matches");
 const { createLatency } = require("./latency");
 const { createMonitor } = require("./monitor");
@@ -189,7 +189,7 @@ function createGameServer(options = {}) {
   const clock = options.clock || Date.now;
   // A match on its own keeps no counts of its own: the hub gets what matters with the result.
   const monitor = createMonitor({
-    accounts: () => accounts.byId.size,
+    accounts: () => accounts.total(),
     store: options.onlyMatch ? { load: (_, none) => none, save() {}, loadItems: () => [], saveItems() {} } : options.store,
     clock, build: options.build || null, plan: options.cloudflarePlan || null, rows: () => options.store.rows || 0,
   });
@@ -250,7 +250,7 @@ function createGameServer(options = {}) {
   // own players get in, and only what a match needs is answered.
   const onlyMatch = options.onlyMatch || null;
 
-  const accounts = new AccountService(store, clock, { passwordHash: options.passwordHash, backups: !onlyMatch });
+  const accounts = new AccountService(store, clock, { passwordHash: options.passwordHash });
   const HISTORY_LIMIT = options.historyLimit ?? 20_000;
   const social = options.social || null;
   // Browser sign-ins (Firebase) waiting to finish: state -> { session_id, poll_hash, link_account_id, created_at, result }
@@ -265,22 +265,24 @@ function createGameServer(options = {}) {
   const results = createRecords({ store, name: "history", clock, backups: !onlyMatch });
   let history = results.load().map(([, row]) => row);
   const historyMap = () => new Map(history.map((row, i) => [resultKey(row, i), row]));
-  // Accounts made before coins were counted get the coins their past online matches earned.
-  (function backfillCoins() {
-    const missing = accounts.accounts.filter((a) => a.stats && a.stats.coins_won === undefined);
-    if (missing.length === 0) return;
-    const totals = coins.coinsFromHistory(history);
-    for (const a of missing) a.stats.coins_won = totals.get(a.id) || 0;
-    accounts.saveAccounts();
-  })();
-  // account id -> { profile, match, updated_at }: each signed-in player's saved game and stats.
-  const cloudRecords = createRecords({ store, name: "cloud", clock, backups: !onlyMatch });
-  const cloud = new Map(cloudRecords.load());
-  /** The daily copies in one piece, or `now` (see records.js). */
+  if (!onlyMatch && store.loadItem("session", READY) === null) {
+    retireDoc(store, "cloud");
+    // Accounts made before coins were counted get the coins their past online matches earned.
+    let totals = null;
+    accounts.prepare((a) => {
+      if (!a.stats || a.stats.coins_won !== undefined) return;
+      totals ||= coins.coinsFromHistory(history);
+      a.stats.coins_won = totals.get(a.id) || 0;
+    });
+    store.saveItems("session", [[READY, "{}"]], []);
+  }
+  /** Each signed-in player's saved game and stats: { profile, match, updated_at }. */
+  function cloudSave(accountId) {
+    try { return JSON.parse(store.loadItem("cloud", accountId)); } catch (_) { console.error("unreadable record: cloud", accountId); return null; }
+  }
+  /** The daily copy of the match history in one piece, or `now` (see records.js). */
   function backup(now = false) {
-    accounts.backup(now);
     if (now || results.backupDue()) results.backup(historyMap());
-    if (now || cloudRecords.backupDue()) cloudRecords.backup(cloud);
   }
   const tournaments = new Map(store.load("tournaments", []).map((t) => [t.id, T.upgrade(t)]));
   let presenceTimer = null, presenceSending = false, presenceAgain = false;
@@ -342,7 +344,7 @@ function createGameServer(options = {}) {
   const push = createPush({ send: options.pushSend || null, accounts, clock, allow: consumeRateLimit });
   const latency = createLatency({ clock });
   const ownLatency = createLatency({ clock });
-  const league = createLeague({ store, clock, accounts, addCoinMove, sendAccount });
+  const league = createLeague({ store, clock, accounts, addCoinMove, sendAccounts });
 
   // --- live state (survives restarts) -------------------------------------
   // Sessions in a room, guests' identities and every open room and match in progress
@@ -370,7 +372,7 @@ function createGameServer(options = {}) {
     for (const s of saved.sessions) {
       if (!s || typeof s.id !== "string" || typeof s.token_hash !== "string") continue;
       const session = { id: s.id, token: null, token_hash: s.token_hash, name: safeDisplayName(s.name), account_id: s.account_id || null, ws: null, connected: false, room_id: s.room_id || null, seat: s.seat ?? null, disconnected_at: now, restored: true };
-      if (session.account_id && !accounts.get(session.account_id)) session.account_id = null;
+      if (session.account_id && !accounts.has(session.account_id)) session.account_id = null;
       if (Array.isArray(s.blocked_players)) session.blocked_players = s.blocked_players;
       if (LOOK.test(s.look || "")) session.look = s.look;
       if (AVATARS.includes(s.avatar)) session.avatar = s.avatar;
@@ -616,6 +618,11 @@ function createGameServer(options = {}) {
   function sendAccount(accountId) {
     const account = accounts.get(accountId);
     if (account) sendTo(sessionForAccount(accountId), { type: "ACCOUNT", account: accountView(account) });
+  }
+  /** To those of them who are here. */
+  function sendAccounts(accountIds) {
+    const who = new Set(accountIds);
+    if (who.size) for (const p of [...players.values()]) if (who.has(p.account_id) && p.connected) sendAccount(p.account_id);
   }
   function makeRoom(count, extra = {}) {
     if (!rules.PLAYER_COUNTS.includes(count)) throw Error("INVALID_PLAYER_COUNT");
@@ -1130,7 +1137,7 @@ function createGameServer(options = {}) {
       const place = accountId === t.champion ? "champion" : accountId === t.runner_up ? "runner_up" : "semi_finalist";
       account.cup_prize_inbox = [...(account.cup_prize_inbox || []), { tournament_id: t.id, tournament_name: t.name, coins: amount, place }].slice(-50);
     }
-    accounts.saveAccounts();
+    accounts.saveAccounts(...t.entrants.map((e) => e.account_id), ...Object.keys(t.prizes));
     persistTournaments();
     for (const e of t.entrants) {
       const p = sessionForAccount(e.account_id);
@@ -1229,7 +1236,7 @@ function createGameServer(options = {}) {
       touched.push(cleaned);
     }
     if (touched.length) persistTournaments();
-    if (cloud.delete(accountId)) cloudRecords.drop([accountId]);
+    if (store.loadItem("cloud", accountId) !== null) store.saveItems("cloud", [], [accountId]);
     for (const [key, p] of socialPending) if (p.link_account_id === accountId || (p.result && p.result.account_id === accountId)) socialPending.delete(key);
     friends.removeAccount(accountId, playerIds, DELETED_NAME);
     league.removeAccount(accountId);
@@ -1473,14 +1480,14 @@ function createGameServer(options = {}) {
     },
     CLOUD_LOAD(ws, session) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");
-      send(ws, { type: "CLOUD_DATA", save: cloud.get(session.account_id) || null });
+      send(ws, { type: "CLOUD_DATA", save: cloudSave(session.account_id) });
     },
     /** Stores the given slots ("profile", "match"); a slot set to null is cleared. */
     CLOUD_SAVE(ws, session, msg) {
       if (!session.account_id) throw Error("NOT_SIGNED_IN");
       const incoming = msg.save;
       if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) throw Error("INVALID_SAVE");
-      const current = { ...(cloud.get(session.account_id) || {}) };
+      const current = { ...(cloudSave(session.account_id) || {}) };
       let changed = false;
       for (const slot of CLOUD_SLOTS) {
         if (!(slot in incoming)) continue;
@@ -1492,8 +1499,7 @@ function createGameServer(options = {}) {
       if (!changed) throw Error("INVALID_SAVE");
       current.updated_at = new Date(clock()).toISOString();
       if (Buffer.byteLength(JSON.stringify(current)) > CLOUD_SAVE_MAX) throw Error("SAVE_TOO_LARGE");
-      cloud.set(session.account_id, current);
-      cloudRecords.put(session.account_id, current);
+      store.saveItems("cloud", [[session.account_id, JSON.stringify(current)]], []);
       send(ws, { type: "CLOUD_SAVED", updated_at: current.updated_at, slots: CLOUD_SLOTS.filter((slot) => slot in incoming), request_id: typeof msg.request_id === "string" ? msg.request_id.slice(0, 64) : null });
     },
     ACCOUNT(ws, session) {
@@ -1507,12 +1513,15 @@ function createGameServer(options = {}) {
     LEADERBOARD(ws, session, msg) {
       const meId = session.account_id || null;
       const scope = msg && msg.scope === "friends" ? "friends" : "all";
-      let pool = accounts.accounts;
+      let board;
       if (scope === "friends") {
-        const friends = meId ? coins.playedWith(history, meId) : new Set();
-        pool = meId ? pool.filter((a) => a.id === meId || friends.has(a.id)) : [];
+        const people = meId ? [meId, ...coins.playedWith(history, meId)].map((x) => accounts.get(x)).filter(Boolean) : [];
+        people.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+        board = coins.buildLeaderboard(people, meId, 20);
+      } else {
+        const { top, place, total } = accounts.ranks.byCoins(meId, 20), row = (x, rank) => coins.entry(accounts.get(x) || { id: x, display_name: "Player" }, rank);
+        board = { entries: top.map((x, i) => row(x, i + 1)), me: place ? row(meId, place) : null, total };
       }
-      const board = coins.buildLeaderboard(pool, meId, 20);
       send(ws, { type: "LEADERBOARD", scope, entries: board.entries, me: board.me, total: board.total, signed_in: !!meId });
     },
     /** This week's league group. */
@@ -1878,13 +1887,12 @@ function createGameServer(options = {}) {
     },
     /** Cup points of every signed-in player, best first. */
     TOURNAMENT_POINTS(ws, session) {
-      const ranked = accounts.accounts
-        .filter((a) => a.stats && a.stats.cup_points > 0)
-        .sort((a, b) => b.stats.cup_points - a.stats.cup_points || (b.stats.tournament_wins || 0) - (a.stats.tournament_wins || 0) || a.display_name.localeCompare(b.display_name));
-      const row = (a, i) => ({ rank: i + 1, player_id: a.id, display_name: a.display_name, points: a.stats.cup_points, cups: a.stats.tournament_wins || 0 });
-      const entries = ranked.slice(0, 20).map(row);
-      const meIndex = session.account_id ? ranked.findIndex((a) => a.id === session.account_id) : -1;
-      send(ws, { type: "TOURNAMENT_POINTS", entries, me: meIndex >= 0 ? row(ranked[meIndex], meIndex) : null });
+      const { top, place } = accounts.ranks.byPoints(session.account_id || null, 20);
+      const row = (accountId, rank) => {
+        const a = accounts.get(accountId) || { id: accountId, display_name: "Player", stats: { cup_points: 0 } };
+        return { rank, player_id: a.id, display_name: a.display_name, points: a.stats.cup_points, cups: a.stats.tournament_wins || 0 };
+      };
+      send(ws, { type: "TOURNAMENT_POINTS", entries: top.map((x, i) => row(x, i + 1)), me: place ? row(session.account_id, place) : null });
     },
     /** Watch a cup match live. Anyone can, guests too; watchers only see the board. */
     SPECTATE(ws, session, msg) {
@@ -2223,6 +2231,7 @@ function createGameServer(options = {}) {
     friends.tick();
     saver.tick();
     backup();
+    accounts.trim();
     const { connected_players, active_matches } = busy();
     monitor.tick({ players: connected_players, matches: active_matches });
   }
@@ -2363,7 +2372,6 @@ function createGameServer(options = {}) {
     saver.saveAll();
     persistTournaments();
     accounts.saveAccounts();
-    accounts.saveSessions();
     backup(true);
     monitor.save();
   }

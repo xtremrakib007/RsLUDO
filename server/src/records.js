@@ -2,11 +2,11 @@
 // Big collections (accounts, sign-ins, cloud saves, match history) kept one record each,
 // so one player's change writes one small record instead of everybody's.
 //
-// Until 2027 each was one document. The first start takes the document over and leaves it
-// where it is, as the first backup. From then on the document is the backup: written anew
-// once a day, and at once when something had to be deleted. A server from before this change
-// can start from it, and when one has run, the next start notices and takes over what it
-// changed, added or deleted; everything it left alone stays as the records have it.
+// Until 2027 each was one document. The match history still has that document, as a copy:
+// written anew once a day, and at once when something had to be deleted. Accounts, sign-ins
+// and cloud saves have none any more (retireDoc), for there can be too many of them to hold
+// at once. When an older server has run and left a document, the next start notices and takes
+// over what it changed, added or deleted; everything it left alone stays as the records have it.
 const { hash } = require("./live_saver");
 
 const BACKUP_MS = 24 * 60 * 60_000;
@@ -35,8 +35,8 @@ function createRecords({ store, name, clock = Date.now, backups = true }) {
   const saved = new Map(); // id -> hash of what is stored
   let backupAt = 0;
 
-  /** [[id, value]], oldest first for history. */
-  function load() {
+  /** [[id, value]], oldest first for history. `copy: false` writes no copy after taking a document over. */
+  function load({ copy = true } = {}) {
     const items = readItems(store, kind);
     for (const [id, value] of items) saved.set(id, hash(JSON.stringify(value)));
     if (!backups) return items;
@@ -51,7 +51,7 @@ function createRecords({ store, name, clock = Date.now, backups = true }) {
     for (const [id, value] of now) if (then[id] !== hash(JSON.stringify(value))) pairs.set(id, value);
     for (const id of Object.keys(then)) if (!now.has(id)) pairs.delete(id);
     sync(pairs);
-    backup(pairs);
+    if (copy) backup(pairs);
     return [...pairs].sort((a, b) => (name === "history" && a[0] !== b[0] ? (a[0] < b[0] ? -1 : 1) : 0));
   }
   function write(pairs, gone) {
@@ -82,7 +82,16 @@ function createRecords({ store, name, clock = Date.now, backups = true }) {
   return { load, put, drop, sync, backup, backupDue };
 }
 
+/** Takes over the document an older server left, if there is one, and then does without it. */
+function retireDoc(store, name) {
+  if (store.load(name, null) === null) return;
+  createRecords({ store, name }).load({ copy: false });
+  store.save(name, null);
+  // Should an older server write a new one: what it has comes on top, nobody else is missing.
+  store.save("backups", { ...store.load("backups", {}), [name]: { at: 0, hash: hash("null"), entries: {} } });
+}
+
 /** Everything in one piece, as the document looks (tests and tools). */
 function readAll(store, name) { return KINDS[name].toDoc(readItems(store, KINDS[name].kind)); }
 
-module.exports = { createRecords, readAll, resultKey };
+module.exports = { createRecords, retireDoc, readAll, resultKey };

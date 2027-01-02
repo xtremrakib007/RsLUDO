@@ -86,13 +86,11 @@ function createPush({ send, accounts, clock, allow }) {
   const phones = (account) => (account && Array.isArray(account.phones) ? account.phones : []).filter((x) => clock() - x.at < KEEP_MS);
 
   function forget(token, except = null) {
-    let changed = false;
-    for (const a of accounts.accounts) {
-      if (a === except || !Array.isArray(a.phones) || !a.phones.some((x) => x.token === token)) continue;
+    for (const a of accounts.withPhone(token)) {
+      if (a === except) continue;
       a.phones = a.phones.filter((x) => x.token !== token);
-      changed = true;
+      accounts.saveAccounts(a.id);
     }
-    return changed;
   }
 
   return {
@@ -101,16 +99,15 @@ function createPush({ send, accounts, clock, allow }) {
     /** This phone now belongs to `account`, and to nobody else. */
     add(account, token) {
       if (!TOKEN.test(String(token || ""))) throw Error("INVALID_PHONE");
-      let changed = forget(token, account);
+      forget(token, account);
       const known = phones(account).find((x) => x.token === token);
       // The app says so at every start; once a day is enough to write down.
       if (!known || clock() - known.at > 24 * 60 * 60_000) {
         account.phones = [...phones(account).filter((x) => x.token !== token), { token, at: clock() }].slice(-MAX_PHONES);
-        changed = true;
+        accounts.saveAccounts(account.id);
       }
-      if (changed) accounts.saveAccounts();
     },
-    remove(token) { if (forget(token)) accounts.saveAccounts(); },
+    remove(token) { forget(token); },
     /** False when these two had an invite moments ago, or this friend gets too many. */
     mayInvite: (from, to) => allow(`push:${from.id}:${to.id}`, 1, 60_000) && allow(`push-hour:${from.id}:${to.id}`, 6, 60 * 60_000) && allow(`push-all:${to.id}`, 20, 60 * 60_000),
     /** Shows the invite on the friend's phones (or just `only`). True when at least one took it. */
@@ -119,8 +116,7 @@ function createPush({ send, accounts, clock, allow }) {
       const data = { kind: "invite", from: String(from_name), code: String(room_code), party: party ? "1" : "0" };
       const tokens = phones(account).map((x) => x.token).filter((token) => !only || token === only);
       const results = await Promise.all(tokens.map((token) => send(token, data)));
-      const gone = tokens.filter((_, i) => results[i] === "gone");
-      if (gone.map((token) => forget(token)).some(Boolean)) accounts.saveAccounts();
+      tokens.filter((_, i) => results[i] === "gone").forEach((token) => forget(token));
       return results.includes("sent");
     },
   };
