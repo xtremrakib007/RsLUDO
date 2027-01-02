@@ -38,11 +38,25 @@ const line = (p, repo) => `- **${p.text}**${p.now ? "" : " (over now, it was wit
 function plan(found, issue, { repo, owner, build = null }) {
   const body = (ids) => `@${owner}\n\n${found.map((p) => line(p, repo)).join("\n")}\n\nServer version: ${build || "unknown"}. This is checked about every 15 minutes, and this issue closes by itself when all is well again.\n\n<!-- ids: ${ids.join(",")} -->`;
   if (!found.length) return issue ? { close: issue.number, comment: "All is well again. Closed automatically." } : null;
-  const ids = found.map((p) => p.id);
-  if (!issue) return found.some((p) => p.now) ? { open: { title: "Server alert: " + found[0].text.slice(0, 120), body: body(ids), labels: [LABEL] } } : null;
+  if (!issue) return found.some((p) => p.now) ? { open: { title: "Server alert: " + found[0].text.slice(0, 120), body: body(found.filter((p) => p.now).map((p) => p.id)), labels: [LABEL] } } : null;
   const known = idsIn(issue), fresh = found.filter((p) => p.now && !known.includes(p.id));
-  if (!fresh.length) return null;
-  return { update: issue.number, body: body([...new Set([...known, ...ids])]), comment: `@${owner} New since then:\n\n${fresh.map((p) => line(p, repo)).join("\n")}` };
+  // What is gone for an hour is taken off the list, so it is told again should it come back.
+  const ids = found.filter((p) => p.now || known.includes(p.id)).map((p) => p.id);
+  if (!fresh.length && known.every((id) => ids.includes(id))) return null;
+  return { update: issue.number, body: body(ids), comment: fresh.length ? `@${owner} New since then:\n\n${fresh.map((p) => line(p, repo)).join("\n")}` : null };
+}
+
+/** Writes it. The comment comes before the list of what was told: better told twice than never. */
+async function carryOut(todo, api) {
+  if (todo.open) {
+    await api("POST", "/labels", { name: LABEL, color: "b60205", description: "Written by watch-server.yml" }).catch((e) => { if (e.status !== 422) throw e; }); // 422: it is there
+    await api("POST", "/issues", todo.open);
+  }
+  if (todo.update) {
+    if (todo.comment) await api("POST", `/issues/${todo.update}/comments`, { body: todo.comment });
+    await api("PATCH", "/issues/" + todo.update, { body: todo.body });
+  }
+  if (todo.close) { await api("POST", `/issues/${todo.close}/comments`, { body: todo.comment }); await api("PATCH", "/issues/" + todo.close, { state: "closed" }); }
 }
 
 async function main() {
@@ -52,18 +66,16 @@ async function main() {
   const repo = process.env.GITHUB_REPOSITORY || "", token = repo && process.env.GITHUB_TOKEN;
   const api = async (method, path, data) => {
     const res = await fetch(`https://api.github.com/repos/${repo}${path}`, { method, body: data && JSON.stringify(data), headers: { authorization: "Bearer " + token, accept: "application/vnd.github+json", "user-agent": "rsludo-watch" } });
-    if (!res.ok) throw Error(`GitHub answered ${res.status} to ${method} ${path}`);
+    if (!res.ok) throw Object.assign(Error(`GitHub answered ${res.status} to ${method} ${path}`), { status: res.status });
     return res.json();
   };
   const issue = token ? (await api("GET", `/issues?state=open&labels=${LABEL}&per_page=10`)).find((i) => !i.pull_request) || null : null;
   const todo = plan(found, issue, { repo, owner: repo.split("/")[0], build: server.value && server.value.build });
   if (!todo) return;
   if (!token) { console.log(todo); return; }
-  if (todo.open) await api("POST", "/issues", todo.open);
-  if (todo.update) { await api("PATCH", "/issues/" + todo.update, { body: todo.body }); await api("POST", `/issues/${todo.update}/comments`, { body: todo.comment }); }
-  if (todo.close) { await api("POST", `/issues/${todo.close}/comments`, { body: todo.comment }); await api("PATCH", "/issues/" + todo.close, { state: "closed" }); }
+  await carryOut(todo, api);
 }
 
 if (require.main === module) main().catch((e) => { console.error(String(e.message || e)); process.exit(1); });
 
-module.exports = { look, problems, plan };
+module.exports = { look, problems, plan, carryOut };

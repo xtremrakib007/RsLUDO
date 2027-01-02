@@ -206,3 +206,45 @@ test("only the admin gets the report; the public address shows warnings and no m
   assert.deepEqual(admin.game.health().alerts, []);
   assert.equal(admin.game.health().hours, undefined);
 });
+
+test("counts that could not be saved are saved later", () => {
+  const w = setup(), save = w.store.save;
+  w.monitor.count("errors", 9);
+  w.store.save = () => { throw Error("SQLITE_FULL"); };
+  quietly(() => w.monitor.tick({ players: 0, matches: 0 }));
+  w.store.save = save;
+  quietly(() => w.monitor.tick({ players: 0, matches: 0 }));
+  w.start();
+  assert.deepEqual(w.ids(), ["errors"]);
+});
+
+test("a warning seen only by the check from outside also survives a restart", () => {
+  const w = setup();
+  w.monitor.count("errors", 9);
+  w.ids(); w.monitor.save();
+  w.now += 14 * MIN;
+  w.ids();
+  w.start();
+  w.now += 50 * MIN;
+  assert.deepEqual(w.ids(), ["errors (over)"]);
+});
+
+test("a room that stays broken is told once, and closed after half a minute with the entries back", async () => {
+  const w = server({ coinEntries: [100] }), people = [];
+  for (const name of ["Ann", "Bob"]) {
+    const c = await w.join(name);
+    await c.send({ type: "EMAIL_CONTINUE", email: name + "@example.com", password: "password123" });
+    await c.send({ type: "QUICK_MATCH", player_count: 2, entry: 100 });
+    people.push(c);
+  }
+  const room = [...w.game._internals.rooms.values()][0];
+  assert.equal(room.entry, 100);
+  room.state = null;
+  const lines = quietly(() => { for (let i = 0; i < 40; i++) { w.now += 1000; w.game.tick(); } });
+  assert.equal(lines.filter((l) => l.includes('"where":"room"')).length, 1);
+  assert.equal(w.game._internals.rooms.size, 0);
+  for (const c of people) {
+    assert.equal(c.ws.last("ROOM_CLOSED").reason, "MATCH_LOST");
+    assert.ok(w.game._internals.accounts.get(c.ws.last("AUTH_OK").account.account_id).coin_moves.some((m) => m.kind === "refund" && m.coins === 100));
+  }
+});

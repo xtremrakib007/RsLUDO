@@ -490,3 +490,48 @@ test("stopped while counting, and the match is gone since: no entries back on to
   assert.equal(w.hub.health().own_matches, 0);
   for (const c of people) assert.ok(!w.hub._internals.accounts.get(c.account_id).coin_moves.some((m) => m.kind === "refund"));
 });
+
+test("what happened in a match on its own reaches the hub's counts, once", async () => {
+  const w = world();
+  const people = [await w.join("Ann"), await w.join("Bob")];
+  await w.start(people);
+  await playOn(w, people, 4);
+  people[0].matchConn.close();
+  await settle();
+  await people[0].enter();
+  const deliver = [];
+  const finish = w.hub.ownMatchResult;
+  w.hub.ownMatchResult = (result) => { deliver.push(structuredClone(result)); return finish(result); };
+  await playOn(w, people);
+  const counts = () => w.hub.monitor.report().week;
+  assert.equal(counts().counts.dropped, 1);
+  assert.equal(counts().counts.back, 1);
+  assert.equal(counts().counts.own_finished, 1);
+  const before = JSON.stringify([counts().counts, counts().own_rolls]);
+  assert.ok(counts().own_rolls.rolls > 0);
+  finish(deliver[0]);
+  assert.equal(JSON.stringify([counts().counts, counts().own_rolls]), before);
+});
+
+test("a broken match on its own tries less and less often, is given up, and the coins come back", async (t) => {
+  const lines = []; t.mock.method(console, "error", (line) => lines.push(String(line)));
+  const w = world();
+  const people = [await w.join("Ann", { account: true }), await w.join("Bob", { account: true })];
+  await w.start(people, { entry: 100 });
+  const [[id, match]] = w.host._open;
+  Object.defineProperty(match._game._internals.rooms.get(id), "turn_deadline", { get() { throw Error("BROKEN"); } });
+  let tries = 0;
+  const tick = match.tick; match.tick = () => { tries++; return tick(); };
+  // Its time is asked for before the first try, and is broken too.
+  await match.tick();
+  await w.advance(60_000);
+  assert.ok(tries > 2 && tries < 7, "tries in a minute: " + tries);
+  await w.advance(3 * 60_000);
+  assert.equal(w.host._open.size, 0, "given up");
+  assert.equal(lines.filter((l) => l.includes('"where":"room"')).length, 1);
+  await w.advance(11 * 60_000);
+  for (const c of people) {
+    assert.equal(c.ws.last("ROOM_CLOSED").reason, "MATCH_LOST");
+    assert.equal(w.hub._internals.accounts.get(c.account_id).coin_moves.filter((m) => m.kind === "refund").length, 1);
+  }
+});

@@ -88,6 +88,8 @@ Requests fail because of a mistake in the program.
 2. Cloudflare > Observability, search `"event":"error"`. `request` says which button, `build` which version, `stack` where in the code. `action_id` and `match_id` tie the lines of one tap and one match together.
 3. If it is one feature, switch that off until it is fixed.
 
+A match that keeps failing ends by itself: after half a minute on the main server, after about three minutes as a separate match. Its players get their coins back (a separate match: within ten more minutes). A cup match stays open, so look at the cup in Admin.
+
 ### `not_saved`
 
 **The most serious one:** coins, accounts or matches may not be kept.

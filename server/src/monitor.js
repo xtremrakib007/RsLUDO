@@ -31,7 +31,9 @@ const RULES = {
   errors: (w) => w.n("errors") >= 5 && w.n("errors") + " requests failed because of a mistake in the server.",
   not_saved: (w) => w.n("save_failed") >= 1 && "Saving failed " + w.n("save_failed") + " times. Coins or matches could be lost.",
   dropouts: (w) => w.n("dropped") >= 10 && w.n("dropped") > w.peak_players / 2 && w.n("dropped") + " connections were lost in the middle of a match.",
-  restarts: (w) => w.n("restarts_in_match") >= 3 && "The server restarted " + w.n("restarts_in_match") + " times during matches.",
+  restarts: (w) => (w.n("restarts_in_match") >= 3 && "The server restarted " + w.n("restarts_in_match") + " times during matches.")
+    // A new version restarts each separate match once.
+    || (w.n("own_restarts") >= 10 && w.n("own_restarts") > 2 * w.n("own_finished") && "Separate matches restarted " + w.n("own_restarts") + " times while being played."),
   unfinished: (w) => w.n("finished") >= 10 && w.n("abandoned") > w.n("finished") / 2 && "Someone gave up or dropped out in " + w.n("abandoned") + " of " + w.n("finished") + " matches.",
   flood: (w) => w.n("limited") >= 1000 && w.n("limited") + " messages were refused because someone sent too many.",
   separate_matches: (w) => (w.n("own_failed") >= 3 || w.n("own_lost") >= 1) && "Separate matches have problems: " + w.n("own_failed") + " did not open, " + w.n("own_lost") + " disappeared.",
@@ -134,9 +136,10 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
   function save() {
     const written = rows() - rowsSeen;
     if (written > 0) { rowsSeen += written; count("rows", written); }
-    savedAt = clock();
-    dirty = false;
-    try { store.save("monitor", { slots, alerts }); } catch (e) { console.error(JSON.stringify({ event: "error", where: "monitor", stack: String(e) })); }
+    savedAt = clock(); // also when it fails: tried again after the usual time
+    try { store.save("monitor", { slots, alerts }); dirty = false; } catch (e) {
+      dirty = true;
+      console.error(JSON.stringify({ event: "error", where: "monitor", stack: String(e) })); }
   }
 
   /** The last 15 to 30 minutes on this version of the server. */
@@ -166,7 +169,8 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
       }
     }
     for (const [id, text] of Object.entries(found)) {
-      if (!alerts[id]) { console.error(JSON.stringify({ event: "alert", id, build, text })); dirty = true; }
+      if (!alerts[id]) console.error(JSON.stringify({ event: "alert", id, build, text }));
+      dirty = true; // so that a restart does not end it early
       alerts[id] = { since: now, ...alerts[id], text, last: now };
     }
     for (const id of Object.keys(alerts)) if (now - alerts[id].last >= SHOW_MS) { delete alerts[id]; dirty = true; }
@@ -174,6 +178,8 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
   /** [{ id, text, since, now }]: `now` is false once the cause is gone. */
   function warnings() {
     check();
+    // Asked while nobody plays, there is no tick to save it.
+    if (dirty && Object.keys(alerts).length && clock() - savedAt >= SAVE_MS) save();
     return Object.entries(alerts).map(([id, a]) => ({ id, text: a.text, since: new Date(a.since).toISOString(), now: a.last === checkedAt }));
   }
 

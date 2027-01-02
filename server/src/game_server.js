@@ -193,6 +193,10 @@ function createGameServer(options = {}) {
     clock, build: options.build || null, plan: options.cloudflarePlan || null, rows: () => options.store.rows || 0,
   });
   const store = options.onlyMatch ? options.store : monitor.watched();
+  /** Something that happened in a match; on its own it is kept with the room and told with the result. */
+  function happened(room, what) {
+    if (options.onlyMatch) { room.counts ||= {}; room.counts[what] = (room.counts[what] || 0) + 1; } else monitor.count(what);
+  }
   const pickBoard = options.pickBoard || ((count) => crypto.randomInt(count));
   const rollDie = options.rollDie || (() => crypto.randomInt(1, 7));
   const randomInt = options.randomInt || ((n) => crypto.randomInt(n));
@@ -209,6 +213,8 @@ function createGameServer(options = {}) {
   // even if the socket still looks open (phones often drop without closing it).
   /** A match on its own gives its players this long to arrive before one counts as away. */
   const JOIN_MS = 8_000;
+  /** Seconds in a row a room's timers may fail before it is closed. */
+  const BROKEN_TICKS = 30;
   const SILENCE_MS = options.silenceMs ?? 40_000;
   // Missed rolls in a row before an idle player forfeits their seat.
   const MAX_IDLE_TURNS = options.maxIdleTurns ?? 5;
@@ -391,6 +397,7 @@ function createGameServer(options = {}) {
         const cut = room.seats.filter((m) => m && !isBot(m) && !(onlyMatch && (m.absent_since != null || !isAway(room, m) || rules.isOut(room.state, m.seat))));
         if (cut.length || !onlyMatch) setTurnDeadline(room, [], now, true);
         for (const m of cut) m.absent_since = now;
+        if (onlyMatch && cut.length) happened(room, "own_restarts");
       }
       rooms.set(room.id, room);
     }
@@ -916,9 +923,13 @@ function createGameServer(options = {}) {
   }
   /** A match on its own is over. Called again for the same one it changes nothing. */
   function finishOwn(room, theirs) {
-    for (const ms of theirs.roll_ms || []) { ownLatency.add(ms); monitor.ownRoll(ms); }
-    if (theirs.errors) monitor.count("errors", theirs.errors);
-    if (!room.own.counted && !history.some((row) => row.match_id === theirs.match_id)) { completeMatch(room, theirs); return; }
+    if (!room.own.counted && !history.some((row) => row.match_id === theirs.match_id)) {
+      for (const ms of theirs.roll_ms || []) { ownLatency.add(ms); monitor.ownRoll(ms); }
+      for (const what of ["dropped", "back", "errors", "own_restarts"]) if (theirs.counts && theirs.counts[what]) monitor.count(what, theirs.counts[what]);
+      monitor.count("own_finished");
+      completeMatch(room, theirs);
+      return;
+    }
     // Counted before a restart, but the room was not saved any more.
     Object.assign(room, { state: theirs.final_state, status: "COMPLETED", completed_at: clock() });
     saver.saveRoom(room, true);
@@ -927,7 +938,11 @@ function createGameServer(options = {}) {
   function ownLost(room) {
     console.error("match on its own is gone:", room.match_id);
     monitor.count("own_lost");
-    const paid = room.entry && !room.own.counted ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
+    dropMatch(room, !room.own.counted);
+  }
+  /** Ends a match that cannot be finished: everyone is free, and their entries go back. */
+  function dropMatch(room, refund) {
+    const paid = room.entry && refund ? room.seats.filter((m) => m && m.account_id).map((m) => m.account_id) : [];
     for (const accountId of paid) addCoinMove(accountId, { id: room.match_id + ":back", kind: "refund", coins: room.entry });
     if (paid.length) accounts.saveAccounts(...paid);
     closeRoom(room, "MATCH_LOST");
@@ -1216,7 +1231,10 @@ function createGameServer(options = {}) {
     } else if (room) {
       const m = findMember(room, session.id);
       if (m) {
-        if (room.status === "PLAYING" && m.absent_since != null) { latency.count("rejoins"); monitor.count("back"); }
+        if (room.status === "PLAYING" && m.absent_since != null) {
+          latency.count("rejoins");
+          if (!onlyMatch || m.arrived) happened(room, "back"); // entering a match on its own for the first time is no return
+        }
         m.absent_since = null;
         if (onlyMatch) m.arrived = true;
         // Back on their own turn: a fresh full timer, so they can take it themselves.
@@ -1263,7 +1281,7 @@ function createGameServer(options = {}) {
       // Codes are answers ("not your turn"); anything else is a mistake in here.
       if (/^[A-Z][A-Z0-9_]*$/.test(reason)) return fail(ws, reason, about);
       const room = ws.player && rooms.get(ws.player.room_id);
-      if (onlyMatch && room) room.errors = (room.errors || 0) + 1;
+      if (onlyMatch && room) happened(room, "errors");
       monitor.error("request", e, { ...about, request: Object.hasOwn(COMMANDS, msg.type) ? msg.type : "HELLO", match_id: room ? room.match_id : null });
       fail(ws, "REQUEST_FAILED", about);
     }
@@ -2062,7 +2080,7 @@ function createGameServer(options = {}) {
     if (room && !own.isOwn(room)) {
       const m = findMember(room, p.id);
       if (m && room.status === "PLAYING") {
-        if (room.state.phase !== 2 && !rules.isOut(room.state, m.seat)) monitor.count("dropped");
+        if (room.state.phase !== 2 && !rules.isOut(room.state, m.seat)) happened(room, "dropped");
         if (m.absent_since == null) m.absent_since = now;
         // Their turn now: it plays itself shortly instead of making everyone wait it out.
         if (room.state.phase !== 2 && currentMember(room) === m && room.turn_deadline) {
@@ -2072,6 +2090,18 @@ function createGameServer(options = {}) {
       sendRoom(room);
     }
     schedulePresence();
+  }
+
+  /** Told once and not every second. What stays broken is closed, so its players can go on. */
+  function roomBroken(room, e) {
+    room.tick_failures = (room.tick_failures || 0) + 1;
+    if (room.tick_failures === 1) monitor.error("room", e, { match_id: room.match_id });
+    // A match on its own waits longer before every new try, and then gives up (match_room.js).
+    if (onlyMatch) throw e;
+    // A cup's bracket waits for its match: that is for the admin to decide.
+    if (room.tick_failures < BROKEN_TICKS || room.tournament_id) return;
+    console.error(JSON.stringify({ event: "room_closed", match_id: room.match_id, build: options.build || null }));
+    try { dropMatch(room, room.status === "PLAYING"); } finally { rooms.delete(room.id); }
   }
 
   /** One room's timers: forfeits, bots, turns that ran out, and cleaning up. */
@@ -2141,7 +2171,10 @@ function createGameServer(options = {}) {
     }
     // One broken room must not stop the clocks of all others.
     for (const room of [...rooms.values()]) {
-      try { tickRoom(room, now); } catch (e) { monitor.error("room", e, { match_id: room.match_id }); }
+      try {
+        tickRoom(room, now);
+        if (room.tick_failures) room.tick_failures = 0;
+      } catch (e) { roomBroken(room, e); }
     }
     for (const t of [...tournaments.values()]) {
       if (t.status === "REGISTRATION" && t.starts_at && now >= t.starts_at) {

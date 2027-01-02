@@ -2,7 +2,7 @@
 // The check from outside (tools/watch.js): when it writes to the owner, and when not.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { look, problems, plan } = require("../tools/watch");
+const { look, problems, plan, carryOut } = require("../tools/watch");
 
 const about = { repo: "me/game", owner: "me", build: "abc1234" };
 const well = { value: { ok: true, alerts: [] } }, site = { value: 200 };
@@ -38,4 +38,23 @@ test("a server that is down is only believed after three tries", async () => {
   const down = await look("http://x", (r) => r.json(), { fetchImpl: async () => ({ ok: false, status: 503 }), wait: 0 });
   assert.match(down.problem, /503/);
   assert.equal(problems(down, site)[0].id, "server_down");
+});
+
+test("a problem that ended and comes back while another keeps the issue open is told again", () => {
+  const both = problems(busy(), { problem: "no answer" });
+  let issue = { number: 7, body: plan(both, null, about).open.body };
+  const less = plan(problems(well, { problem: "no answer" }), issue, about);
+  assert.equal(less.comment, null);
+  issue = { number: 7, body: less.body };
+  assert.match(plan(both, issue, about).comment, /keep up/);
+});
+
+test("the label is made first, and a comment that fails is tried again the next time", async () => {
+  const calls = [], api = async (method, path) => { calls.push(method + " " + path); if (path === "/labels") throw Object.assign(Error("x"), { status: 422 }); };
+  await carryOut(plan(problems(busy(), site), null, about), api);
+  assert.deepEqual(calls, ["POST /labels", "POST /issues"]);
+  calls.length = 0;
+  const failing = async (method, path) => { calls.push(method + " " + path); throw Error("502"); };
+  await assert.rejects(carryOut({ update: 7, body: "b", comment: "c" }, failing));
+  assert.deepEqual(calls, ["POST /issues/7/comments"], "the list still does not have it");
 });
