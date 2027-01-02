@@ -355,3 +355,23 @@ test("with many people online, who is online is told in portions, and a newcomer
   assert.ok(late.ws.last("PRESENCE").online_count >= 450);
   assert.equal(late.ws.last("PRESENCE").players.length, 0);
 });
+
+test("a mistake while the online list is made does not end it for good", async () => {
+  const { client, game } = setup();
+  const a = await client("Ann");
+  const wait = () => new Promise((r) => setTimeout(r, 20));
+  await wait();
+  const { players } = game._internals, values = players.values, quiet = console.error;
+  let broke = 0;
+  console.error = () => {};
+  await client("Bob"); // the next list is on its way
+  players.values = () => { broke++; throw Error("broken"); };
+  await wait();
+  players.values = values;
+  console.error = quiet;
+  assert.equal(broke, 1);
+  const before = a.ws.count("PRESENCE");
+  await client("Cem");
+  await wait();
+  assert.ok(a.ws.count("PRESENCE") > before);
+});

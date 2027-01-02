@@ -113,7 +113,7 @@ Every roll or move also sends about 7 KB in total to the four players, most of i
 
 1. **Voice comes first.** An open microphone sends a piece every 80 ms, 12.5 a second. If each counts towards the soft limit, about 80 people talking at once reach it, long before the dice do.
 2. **Saving.** Matches are saved one by one since phase 2; accounts, sign-ins, cloud saves and history since phase 4, with a copy in one piece once a day. Cups, reports and the league are still whole documents; they are small.
-3. **Presence** is worked out for everyone at each update. Since phase 6 less often and in portions when many are online: p95 at 5,000 players went from 168 to about 10 ms.
+3. **Presence** is worked out for everyone at each update. Since phase 6 less often and in portions when many are online: p95 at 5,000 players went from 168 to 10 to 15 ms.
 4. **One queue.** A slow moment anywhere is felt in every match.
 
 ## Decision proposed for phases 3 and 4

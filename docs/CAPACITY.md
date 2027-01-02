@@ -18,39 +18,43 @@ PRD phase 6, measured on 2 January 2027. Related: [scale audit](ONLINE_SCALE_AUD
 
 - **Mix:** 20 of 100 are in the menus; the others search, play matches of two or four, chat, send emotes, lose their connection, come back, and give up. Cups are not in the mix.
 - **Speed:** a tap 0.8 to 3.2 seconds after it is one's turn.
-- **Checked all the time:** no step missing, none twice, none taken back, everyone comes back as themselves, every tap is answered. "Problems" counts all of these.
+- **Checked all the time, also while players come in:** no step missing, none twice, none taken back, everyone comes back as themselves, every tap is answered within 9 seconds of having a connection, no request refused, nobody cut off, at least 98 of 100 connected. "Problems" counts all of these.
 - **Conditions:** one computer (4 cores, Xeon 2.3 GHz) for players and server, no network in between, no phones, no region. "Time" is from sending a tap to its answer. A real player adds their own network on top.
-- **Sample:** 6,000 to 21,000 rolls and moves for each row, more for the long run. Steps of 5% in the times.
+- **Sample:** 6,000 to 21,000 rolls and moves for each row of the results, more for the long run. Steps of 5% in the times.
 - The whole service is one object here ("Separate matches" off), as on the live server today.
 
 ## Results
 
 | Players | In matches | Rolls and moves a second | Messages in a second | p50 | p95 | p99 | Processor | Problems |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2,500 | 1,965 | 337 | 580 | 1 ms | 3 ms | 12 ms | 25% | 0 |
-| 5,000 | 3,958 | 687 | 1,164 | 1 ms | 13 ms | 26 ms | 49% | 0 |
-| 7,000 | 5,523 | 962 | 1,625 | 2 ms | 30 ms | 50 ms | 71% | 0 |
-| 9,000 | 7,089 | 1,061 | 1,914 | 349 ms | 424 ms | 468 ms | 91% | 0 |
+| 2,500 | 1,975 | 341 | 587 | 1 ms | 2 ms | 11 ms | 24% | 0 |
+| 5,000 | 3,929 | 690 | 1,165 | 1 ms | 10 ms | 28 ms | 47% | 0 |
+| 7,000 | 5,530 | 960 | 1,626 | 3 ms | 52 ms | 94 ms | 76% | 0 |
+| 9,000 | 7,113 | 1,051 | 1,896 | 385 ms | 568 ms | 627 ms | 93% | 0 |
 
-The PRD asks for p95 up to 500 ms and p99 up to 1,000 ms, as the player feels it. At 9,000 the server alone uses nearly all of that and the player's network still comes on top, so 9,000 is too many for one object here. 10,000 and 20,000 were not tried: this computer runs out of open connections, and one object is already full.
+Large crowds differ from run to run. In three runs p95 was 30, 52 and 77 ms at 7,000, and 424, 568 and 1,182 ms at 9,000.
 
-**Ten minutes at 1,500 players:** 136,881 rolls and moves, p95 2 ms from start to end, no problems. The memory of the whole server process rose all the time, from 450 to 608 MB. The program itself does not keep growing when many matches are played one after the other (finished matches are forgotten after a while), so this looks like the runtime on this computer not giving memory back. That is not proven, and it has to be watched on Cloudflare.
+The PRD asks for p95 up to 500 ms and p99 up to 1,000 ms, as the player feels it. At 9,000 the server alone uses all of that or more, and the player's network still comes on top, so 9,000 is too many for one object here. 10,000 and 20,000 were not tried: this computer runs out of open connections, and one object is already full.
+
+**Ten minutes at 1,500 players:** 136,881 rolls and moves, p95 2 ms from start to end, no problems (with an earlier, less strict version of the test). The memory of the whole server process rose all the time, from 450 to 608 MB. The program itself does not keep growing when many matches are played one after the other (finished matches are forgotten after a while), so this looks like the runtime on this computer not giving memory back. That is not proven, and it has to be watched on Cloudflare.
 
 ### When something breaks
 
 | What | Result |
 | --- | --- |
-| 2,500 players, all connections cut at once | 95 of 100 back within 1.7 s, no problems |
-| 5,000 players, server killed without warning | Server up after 2.0 s, 95 of 100 back within 4.0 s, no problems. 48 taps were sent again; each counted once |
-| 5,000 players, all connections cut at once | **Not settled.** 95 of 100 back after 7 to 9 s, and in one of three runs 3 taps got no answer in 9 s. This computer ran out of open connections at that moment, so it does not show what the server would do |
+| 2,500 players, all connections cut at once | 95 of 100 back within 2.0 s, no problems |
+| 5,000 players, server killed without warning | Server up after 1.9 s, 95 of 100 back within 4.0 s, no problems. 59 taps were sent again; each counted once |
+| 5,000 players, all connections cut at once | 95 of 100 back within 7.5 s (the goal is 5), no roll lost. **But it does not show what the server would do:** this computer ran out of open files, and the runtime crashed and started again in the middle |
+
+Who leaves a match in the last second before the server stops can find themselves back in it and has to leave again: 3 to 9 players of 5,000. Leaving is saved about once a second.
 
 ### Voice and separate matches
 
 | 2,500 players | Messages in a second | p50 | p95 | p99 | Processor | Problems |
 | --- | --- | --- | --- | --- | --- | --- |
-| 5 of 100 players in matches have an open microphone | 1,850 | 1 ms | 3 ms | 12 ms | 30% | 0 |
-| Every match in an object of its own | 699 | 1 ms | 5 ms | 17 ms | 35% | 0 |
-| The same, after a kill | 790 | 1 ms | 22 ms | 882 ms | 43% | 0 (95 of 100 back within 5.6 s, the goal is 5) |
+| 5 of 100 players in matches have an open microphone | 1,789 | 1 ms | 2 ms | 12 ms | 29% | 0 |
+| Every match in an object of its own | 699 | 1 ms | 8 ms | 18 ms | 38% | 0 |
+| The same, after a kill | 801 | 1 ms | 15 ms | 972 ms | 36% | 0 (95 of 100 back within 6.5 s, the goal is 5) |
 
 On this computer all objects share one processor core, so separate matches cannot show their benefit. On Cloudflare they can be spread out.
 
@@ -61,7 +65,7 @@ On this computer all objects share one processor core, so separate matches canno
 | 5,000 players | p50 | p95 | p99 | Messages out a second | Processor |
 | --- | --- | --- | --- | --- | --- |
 | Before | 3 ms | 168 ms | 185 ms | 9,814 | 70% |
-| After | 1 ms | 10 to 15 ms | 20 to 26 ms | 3,400 | 49% |
+| After | 1 ms | 10 to 15 ms | 20 to 29 ms | 3,400 | 50% |
 
 **A new warning**, [`many_accounts`](RUNBOOK.md#many_accounts), at 15,000 accounts.
 

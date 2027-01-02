@@ -189,6 +189,7 @@ function createGameServer(options = {}) {
   const clock = options.clock || Date.now;
   // A match on its own keeps no counts of its own: the hub gets what matters with the result.
   const monitor = createMonitor({
+    accounts: () => accounts.byId.size,
     store: options.onlyMatch ? { load: (_, none) => none, save() {}, loadItems: () => [], saveItems() {} } : options.store,
     clock, build: options.build || null, plan: options.cloudflarePlan || null, rows: () => options.store.rows || 0,
   });
@@ -457,7 +458,8 @@ function createGameServer(options = {}) {
     presenceTimer = setTimeout(() => {
       presenceTimer = null;
       presenceSending = true;
-      broadcastPresence(() => { presenceSending = false; if (presenceAgain) { presenceAgain = false; schedulePresence(); } });
+      const done = () => { presenceSending = false; if (presenceAgain) { presenceAgain = false; schedulePresence(); } };
+      try { broadcastPresence(done); } catch (e) { monitor.error("presence", e); done(); }
     }, options.presenceDelayMs ?? Math.min(PRESENCE_MAX_MS, Math.max(500, toldOnline * 2)));
     if (presenceTimer.unref) presenceTimer.unref();
   }
@@ -2222,7 +2224,7 @@ function createGameServer(options = {}) {
     saver.tick();
     backup();
     const { connected_players, active_matches } = busy();
-    monitor.tick({ players: connected_players, matches: active_matches, accounts: accounts.byId.size });
+    monitor.tick({ players: connected_players, matches: active_matches });
   }
 
   // --- admin ---------------------------------------------------------------

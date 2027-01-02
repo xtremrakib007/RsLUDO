@@ -61,11 +61,11 @@ function rollsOf(steps) {
 }
 
 /** `rows()`: rows the store has written since the start. `plan`: "free" warns before Cloudflare's daily limits. */
-function createMonitor({ store, clock, build = null, plan = null, rows = () => 0 }) {
+function createMonitor({ store, clock, build = null, plan = null, rows = () => 0, accounts = () => 0 }) {
   const saved = store.load("monitor", null) || {};
   let slots = Array.isArray(saved.slots) ? saved.slots : [];
   let alerts = saved.alerts || {}; // id -> { text, since, last }
-  let accountsNow = 0, savedAt = clock(), checkedAt = 0, tickedAt = null, rowsSeen = rows(), dirty = false;
+  let savedAt = clock(), checkedAt = 0, tickedAt = null, rowsSeen = rows(), dirty = false;
 
   function current() {
     const at = Math.floor(clock() / SLOT) * SLOT;
@@ -117,9 +117,8 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
   }
 
   /** Once a second while the server is awake. */
-  function tick({ players, matches, accounts = 0 }) {
+  function tick({ players, matches }) {
     const now = clock();
-    accountsNow = accounts;
     if (players > 0) {
       const gap = tickedAt === null ? 0 : now - tickedAt;
       if (gap > LATE_MS) { count("late_ticks"); peak("max_late_ms", gap - 1000); }
@@ -164,7 +163,8 @@ function createMonitor({ store, clock, build = null, plan = null, rows = () => 0
     checkedAt = now;
     const w = recent(), found = {};
     for (const [id, rule] of Object.entries(RULES)) { const text = rule(w); if (text) found[id] = text; }
-    if (accountsNow >= MANY_ACCOUNTS) found.many_accounts = accountsNow + " accounts: the server's memory is filling up. When it is full, the online game stops.";
+    const people = accounts();
+    if (people >= MANY_ACCOUNTS) found.many_accounts = people + " accounts: the server's memory is filling up. When it is full, the online game stops.";
     const used = today();
     if (used.limits) {
       for (const [what, limit] of Object.entries(used.limits)) {
